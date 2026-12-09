@@ -32,6 +32,7 @@ describe("LlmConfigStore", () => {
     expect(empty.thinking).toBe(true);
     expect(empty.reasoningEfforts).toEqual(["default"]);
     expect(empty.reasoningEffort).toBe("default");
+    expect(empty.pricing).toBeNull();
 
     const saved = await store.update({
       baseUrl: "https://api.example.com/v1/",
@@ -87,11 +88,11 @@ describe("LlmConfigStore", () => {
 
     const derived = await store.update({
       baseUrl: "https://api.deepseek.com/v1",
-      model: "deepseek-v4-flash",
+      model: "deepseek-flash",
     });
     expect(derived.providerId).toBe("deepseek");
     expect(
-      derived.profiles.find((profile) => profile.model === "deepseek-v4-flash")
+      derived.profiles.find((profile) => profile.model === "deepseek-flash")
         ?.providerId,
     ).toBe("deepseek");
 
@@ -222,8 +223,7 @@ describe("LlmConfigStore", () => {
     expect(selected.reasoningEffort).toBe("medium");
   });
 
-  it("backfills the level list for profiles saved before it existed", async () => {
-    await writeFile(
+  it("backfills the level list for profiles saved before it existed", async () => {    await writeFile(
       file,
       JSON.stringify({
         version: 2,
@@ -256,6 +256,61 @@ describe("LlmConfigStore", () => {
     expect(raw.profiles?.[0]?.reasoningEfforts).toEqual(["default", "high"]);
   });
 
+  it("defaults DeepSeek flash pricing and persists custom prices", async () => {
+    const store = new LlmConfigStore(file);
+    await store.init();
+
+    const flash = await store.update({
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-flash",
+      apiKey: "k",
+    });
+    expect(flash.pricing).toMatchObject({
+      currency: "CNY",
+      inputPerMillion: 2,
+      outputPerMillion: 8,
+      cachedInputPerMillion: 0.04,
+      offPeakMultiplier: 0.5,
+      schedule: "deepseek-cn",
+    });
+
+    const custom = await store.update({
+      baseUrl: "https://relay.example.com/v1",
+      model: "my-model",
+      pricing: {
+        currency: "USD",
+        inputPerMillion: 1.5,
+        outputPerMillion: 6,
+      },
+    });
+    expect(custom.pricing).toMatchObject({
+      currency: "USD",
+      inputPerMillion: 1.5,
+      outputPerMillion: 6,
+    });
+
+    const reloaded = new LlmConfigStore(file);
+    await reloaded.init();
+    const profiles = reloaded.getPublic().profiles;
+    expect(
+      profiles.find((profile) => profile.model === "deepseek-flash")?.pricing,
+    ).toMatchObject({ currency: "CNY", offPeakMultiplier: 0.5 });
+    expect(
+      profiles.find((profile) => profile.model === "my-model")?.pricing,
+    ).toMatchObject({ currency: "USD" });
+
+    // An explicit null clears the price and survives a reload.
+    const cleared = await reloaded.update({
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-flash",
+      pricing: null,
+    });
+    expect(cleared.pricing).toBeNull();
+    const reloadedAgain = new LlmConfigStore(file);
+    await reloadedAgain.init();
+    expect(reloadedAgain.getInternal().pricing).toBeNull();
+  });
+
   it("migrates retired DeepSeek model aliases", async () => {
     await writeFile(
       file,
@@ -268,11 +323,26 @@ describe("LlmConfigStore", () => {
     );
     const store = new LlmConfigStore(file);
     await store.init();
-    expect(store.getInternal().model).toBe("deepseek-v4-flash");
+    expect(store.getInternal().model).toBe("deepseek-flash");
     const migrated = JSON.parse(await readFile(file, "utf8")) as {
-      profiles?: Array<{ model?: string }>;
+      profiles?: Array<{ model?: string; pricing?: { currency?: string } }>;
     };
-    expect(migrated.profiles?.[0]?.model).toBe("deepseek-v4-flash");
+    expect(migrated.profiles?.[0]?.model).toBe("deepseek-flash");
+    // The renamed flash model gets the catalog price as well.
+    expect(migrated.profiles?.[0]?.pricing?.currency).toBe("CNY");
+
+    await writeFile(
+      file,
+      JSON.stringify({
+        baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-v4-flash",
+        apiKey: "k",
+      }),
+      "utf8",
+    );
+    const flashStore = new LlmConfigStore(file);
+    await flashStore.init();
+    expect(flashStore.getInternal().model).toBe("deepseek-flash");
 
     await writeFile(
       file,
@@ -346,10 +416,10 @@ describe("LlmConfigStore", () => {
     // A second model on the same provider reuses the saved key.
     const second = await store.update({
       baseUrl: "https://api.deepseek.com/v1",
-      model: "deepseek-v4-flash",
+      model: "deepseek-flash",
     });
     expect(second.profiles).toHaveLength(2);
-    expect(second.model).toBe("deepseek-v4-flash");
+    expect(second.model).toBe("deepseek-flash");
     expect(second.hasApiKey).toBe(true);
     expect(second.activeProfileId).not.toBe(firstId);
     expect(second.profiles.find((profile) => profile.id === firstId)).toMatchObject({

@@ -64,6 +64,33 @@ export function formatSpeed(speed: number): string {
   return speed >= 100 ? String(Math.round(speed)) : speed.toFixed(1);
 }
 
+export interface SessionCost {
+  currency: string;
+  amount: number;
+}
+
+/** Sums per-request costs of persisted assistant messages, by currency. */
+export function computeSessionCost(messages: ChatMessage[]): SessionCost[] {
+  const totals = new Map<string, number>();
+  for (const message of messages) {
+    if (message.kind !== "assistant" || message.cost === undefined) continue;
+    const { currency, amount } = message.cost;
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    totals.set(currency, (totals.get(currency) ?? 0) + amount);
+  }
+  return [...totals.entries()].map(([currency, amount]) => ({
+    currency,
+    amount,
+  }));
+}
+
+/** Session costs are shown in whole cents, e.g. `¥0.00`. */
+export function formatCost(amount: number, currency: string): string {
+  const symbol =
+    currency === "CNY" ? "¥" : currency === "USD" ? "$" : `${currency} `;
+  return `${symbol}${amount.toFixed(2)}`;
+}
+
 /** Aggregates provider-reported usage across all assistant messages. */
 export function computeSessionUsage(
   messages: ChatMessage[],

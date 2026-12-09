@@ -3,8 +3,10 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   DEFAULT_REASONING_EFFORT,
+  PRESET_MODEL_PRICING,
   type LlmSettingsInput,
   type LlmSettingsPublic,
+  type ModelPricing,
   type ReasoningEffort,
 } from "@codefly/protocol";
 import { AppError, isNotFound } from "../http/errors.js";
@@ -27,6 +29,8 @@ export interface LlmInternalConfig {
   reasoningEfforts: ReasoningEffort[];
   /** Level currently in use. */
   reasoningEffort: ReasoningEffort;
+  /** Per-million-token rates; null when no price is configured. */
+  pricing: ModelPricing | null;
   updatedAt: string | null;
 }
 
@@ -48,6 +52,7 @@ export interface LlmProfileRecord {
   thinking: boolean;
   reasoningEfforts: ReasoningEffort[];
   reasoningEffort: ReasoningEffort;
+  pricing: ModelPricing | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -71,12 +76,14 @@ const DEFAULTS: LlmInternalConfig = {
   thinking: true,
   reasoningEfforts: [DEFAULT_REASONING_EFFORT],
   reasoningEffort: DEFAULT_REASONING_EFFORT,
+  pricing: null,
   updatedAt: null,
 };
 
 /** DeepSeek retired these aliases in favor of the V4 family. */
 const LEGACY_DEEPSEEK_MODELS: Record<string, string> = {
-  "deepseek-chat": "deepseek-v4-flash",
+  "deepseek-chat": "deepseek-flash",
+  "deepseek-v4-flash": "deepseek-flash",
   "deepseek-reasoner": "deepseek-v4-pro",
 };
 
@@ -112,6 +119,49 @@ function normalizeReasoningEfforts(value: unknown): string[] {
     }
   }
   return efforts;
+}
+
+/** Per-million-token rates from disk or an update; null when invalid. */
+function sanitizePricing(value: unknown): ModelPricing | null {
+  if (typeof value !== "object" || value === null) return null;
+  const parsed = value as Record<string, unknown>;
+  const currency =
+    parsed.currency === "CNY" || parsed.currency === "USD"
+      ? parsed.currency
+      : null;
+  const input = numberOrNull(parsed.inputPerMillion);
+  const output = numberOrNull(parsed.outputPerMillion);
+  if (
+    currency === null ||
+    input === null ||
+    output === null ||
+    input < 0 ||
+    output < 0
+  ) {
+    return null;
+  }
+  const cached = numberOrNull(parsed.cachedInputPerMillion);
+  const multiplier = numberOrNull(parsed.offPeakMultiplier);
+  return {
+    currency,
+    inputPerMillion: input,
+    outputPerMillion: output,
+    ...(cached !== null && cached >= 0
+      ? { cachedInputPerMillion: cached }
+      : {}),
+    ...(multiplier !== null && multiplier > 0 && multiplier <= 1
+      ? { offPeakMultiplier: multiplier }
+      : {}),
+    ...(parsed.schedule === "deepseek-cn"
+      ? { schedule: "deepseek-cn" as const }
+      : {}),
+  };
+}
+
+/** Catalog price used when a known model has no saved pricing. */
+function defaultPricing(baseUrl: string, model: string): ModelPricing | null {
+  if (!isDeepSeekHost(baseUrl)) return null;
+  return PRESET_MODEL_PRICING.deepseek?.[migrateModel(baseUrl, model)] ?? null;
 }
 
 /**
@@ -250,6 +300,7 @@ function profileToInternal(profile: LlmProfileRecord): LlmInternalConfig {
     thinking: profile.thinking,
     reasoningEfforts: profile.reasoningEfforts,
     reasoningEffort: profile.reasoningEffort,
+    pricing: profile.pricing,
     updatedAt: profile.updatedAt,
   };
 }
@@ -285,6 +336,11 @@ function sanitizeProfile(value: unknown): LlmProfileRecord | null {
     timeoutMs: sanitizeTimeoutMs(parsed.timeoutMs),
     thinking: parsed.thinking !== false,
     ...sanitizeReasoning(parsed),
+    pricing:
+      parsed.pricing === null
+        ? null
+        : (sanitizePricing(parsed.pricing) ??
+          defaultPricing(baseUrl, model)),
     createdAt,
     updatedAt:
       typeof parsed.updatedAt === "string" ? parsed.updatedAt : createdAt,
@@ -365,6 +421,12 @@ export class LlmConfigStore {
           ? (entry as Record<string, unknown>).reasoningEfforts
           : undefined;
       if (!Array.isArray(rawReasoningEfforts)) changed = true;
+      // Backfill catalog pricing for profiles saved before pricing existed.
+      const rawPricing =
+        typeof entry === "object" && entry !== null
+          ? (entry as Record<string, unknown>).pricing
+          : undefined;
+      if (rawPricing === undefined && profile.pricing !== null) changed = true;
       if (seenIds.has(profile.id)) {
         profile.id = randomUUID();
         changed = true;
@@ -439,6 +501,11 @@ export class LlmConfigStore {
       timeoutMs: sanitizeTimeoutMs(parsed.timeoutMs),
       thinking: parsed.thinking !== false,
       ...sanitizeReasoning(parsed as Record<string, unknown>),
+      pricing:
+        parsed.pricing === null
+          ? null
+          : (sanitizePricing(parsed.pricing) ??
+            defaultPricing(baseUrl, rawModel)),
       createdAt: updatedAt,
       updatedAt,
     };
@@ -469,6 +536,7 @@ export class LlmConfigStore {
       thinking: config.thinking,
       reasoningEfforts: config.reasoningEfforts,
       reasoningEffort: config.reasoningEffort,
+      pricing: config.pricing,
       activeProfileId: this.activeId,
       profiles: this.listProfilesPublic(),
       updatedAt: config.updatedAt,
@@ -496,6 +564,7 @@ export class LlmConfigStore {
         thinking: profile.thinking,
         reasoningEfforts: profile.reasoningEfforts,
         reasoningEffort: profile.reasoningEffort,
+        pricing: profile.pricing,
         active: profile.id === this.activeId,
         updatedAt: profile.updatedAt,
       }));
@@ -578,7 +647,7 @@ export class LlmConfigStore {
 
   async update(input: LlmSettingsInput): Promise<LlmSettingsPublic> {
     const baseUrl = normalizeBaseUrl(input.baseUrl);
-    const model = input.model.trim();
+    const model = migrateModel(baseUrl, input.model.trim());
     if (model === "") {
       throw new AppError("LLM_INVALID_CONFIG", "Model 不能为空", 400);
     }
@@ -635,6 +704,16 @@ export class LlmConfigStore {
       }
     }
 
+    // Pricing: an omitted value keeps the saved price (or falls back to the
+    // catalog for a new known model); null clears it explicitly.
+    const pricing =
+      input.pricing === undefined
+        ? (existing?.pricing ?? defaultPricing(baseUrl, model))
+        : input.pricing === null
+          ? null
+          : (sanitizePricing(input.pricing) ??
+            defaultPricing(baseUrl, model));
+
     const now = new Date().toISOString();
     const record: LlmProfileRecord = {
       id: existing?.id ?? randomUUID(),
@@ -660,6 +739,7 @@ export class LlmConfigStore {
         input.thinking === undefined ? basis.thinking : input.thinking,
       reasoningEfforts,
       reasoningEffort,
+      pricing,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };

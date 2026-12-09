@@ -256,6 +256,8 @@ export interface ChatMessageRecord {
   model?: string;
   /** Assistant messages: token usage reported by the provider. */
   usage?: ChatUsage;
+  /** Assistant messages: cost of this request under the model's pricing. */
+  cost?: MessageCost;
   /** Assistant messages: milliseconds from request start to stream end. */
   durationMs?: number;
   /** Assistant messages: milliseconds from request start to first visible delta. */
@@ -944,6 +946,59 @@ export const DEFAULT_REASONING_EFFORT = "default";
  */
 export type ReasoningEffort = string;
 
+export type PricingCurrency = "CNY" | "USD";
+
+/** Built-in clock that decides whether off-peak discounts apply. */
+export type ModelPricingSchedule = "deepseek-cn";
+
+/**
+ * Per-million-token rates for one model. The three rates are the peak
+ * (standard) prices; `offPeakMultiplier` discounts them outside the
+ * provider's peak windows and `schedule` names the clock that decides them.
+ */
+export interface ModelPricing {
+  currency: PricingCurrency;
+  /** Input tokens not served from the provider cache. */
+  inputPerMillion: number;
+  /** Output tokens; reasoning tokens are already included. */
+  outputPerMillion: number;
+  /** Cached input tokens; falls back to the input rate when omitted. */
+  cachedInputPerMillion?: number;
+  /** Multiplier outside peak windows (e.g. 0.5 = half price). */
+  offPeakMultiplier?: number;
+  schedule?: ModelPricingSchedule;
+}
+
+/** Cost of one model request, fixed when its usage was reported. */
+export interface MessageCost {
+  amount: number;
+  currency: PricingCurrency;
+}
+
+/**
+ * DeepSeek V4 flash peak rates (CNY per million tokens); the off-peak
+ * price is half. Peak: Beijing time Mon–Fri 9:00–12:00 and 14:00–18:00,
+ * excluding Chinese statutory holidays.
+ */
+export const DEEPSEEK_FLASH_PRICING: ModelPricing = {
+  currency: "CNY",
+  inputPerMillion: 2,
+  outputPerMillion: 8,
+  cachedInputPerMillion: 0.04,
+  offPeakMultiplier: 0.5,
+  schedule: "deepseek-cn",
+};
+
+/** Pricing shipped with the provider catalog, keyed by provider and model. */
+export const PRESET_MODEL_PRICING: Record<
+  string,
+  Record<string, ModelPricing>
+> = {
+  deepseek: {
+    "deepseek-flash": DEEPSEEK_FLASH_PRICING,
+  },
+};
+
 /**
  * A saved model configuration. Profiles are keyed by Base URL + model, so
  * configuring another model keeps the previous one available for switching.
@@ -965,6 +1020,8 @@ export interface LlmProfilePublic {
   reasoningEfforts: ReasoningEffort[];
   /** Level currently in use, always one of `reasoningEfforts`. */
   reasoningEffort: ReasoningEffort;
+  /** Per-million-token rates; null when no price is configured. */
+  pricing: ModelPricing | null;
   /** Whether this profile backs the configuration currently in use. */
   active: boolean;
   updatedAt: string;
@@ -987,6 +1044,8 @@ export interface LlmSettingsPublic {
   thinking: boolean;
   reasoningEfforts: ReasoningEffort[];
   reasoningEffort: ReasoningEffort;
+  /** Per-million-token rates; null when no price is configured. */
+  pricing: ModelPricing | null;
   /** Id of the saved profile backing the active configuration. */
   activeProfileId: string | null;
   /** Saved configurations, active first and newest first. */
@@ -1012,6 +1071,8 @@ export interface LlmSettingsInput {
   reasoningEfforts?: ReasoningEffort[];
   /** Selects a level from the model's list; otherwise the saved one is kept. */
   reasoningEffort?: ReasoningEffort;
+  /** Per-million-token rates; null clears the configured price. */
+  pricing?: ModelPricing | null;
   /**
    * Saved profile the form was loaded from. When the submitted Base URL
    * matches it, an omitted API key falls back to that profile's key.

@@ -18,6 +18,7 @@ import {
   type LlmInternalConfig,
 } from "./config-store.js";
 import type { MessageStore } from "./messages.js";
+import { computeMessageCost } from "./pricing.js";
 import type { SessionRunLock } from "./run-lock.js";
 import { config as appConfig } from "../config.js";
 
@@ -215,6 +216,11 @@ export class ChatService {
           assistantContent = result.content;
         }
         usage = result.usage;
+        const cost = computeMessageCost(
+          config.pricing,
+          result.usage,
+          new Date(startedAt),
+        );
 
         const final = await this.deps.messages.update(session.id, assistantMessage.id, {
           content: assistantContent,
@@ -223,6 +229,7 @@ export class ChatService {
           model: config.model,
           ...(assistantReasoning !== "" ? { reasoning: assistantReasoning } : {}),
           ...(result.usage !== undefined ? { usage: result.usage } : {}),
+          ...(cost !== null ? { cost } : {}),
           ...(result.durationMs !== undefined
             ? { durationMs: result.durationMs }
             : {}),
@@ -240,6 +247,7 @@ export class ChatService {
               status: "complete",
               ...(assistantReasoning !== "" ? { reasoning: assistantReasoning } : {}),
               usage: result.usage,
+              ...(cost !== null ? { cost } : {}),
               durationMs: result.durationMs,
               firstTokenMs: result.firstTokenMs,
             },

@@ -195,6 +195,16 @@ export const reasoningEffortSchema = z
   .max(64)
   .regex(/^[A-Za-z0-9._-]+$/, "思考等级只能包含字母、数字、点、下划线和短横线");
 
+/** Per-million-token rates accepted from the model settings form. */
+export const modelPricingSchema = z.object({
+  currency: z.enum(["CNY", "USD"]),
+  inputPerMillion: z.number().min(0).max(1_000_000),
+  outputPerMillion: z.number().min(0).max(1_000_000),
+  cachedInputPerMillion: z.number().min(0).max(1_000_000).optional(),
+  offPeakMultiplier: z.number().gt(0).lte(1).optional(),
+  schedule: z.literal("deepseek-cn").optional(),
+});
+
 export const llmSettingsUpdateSchema = z.object({
   /** Stable provider identifier; limited to a settings-key-safe alphabet. */
   providerId: z
@@ -216,6 +226,7 @@ export const llmSettingsUpdateSchema = z.object({
   thinking: z.boolean().optional(),
   reasoningEfforts: z.array(reasoningEffortSchema).max(20).optional(),
   reasoningEffort: reasoningEffortSchema.optional(),
+  pricing: modelPricingSchema.nullable().optional(),
   /** Saved profile the form was loaded from, for API-key inheritance. */
   profileId: z.string().trim().min(1).max(200).optional(),
 });

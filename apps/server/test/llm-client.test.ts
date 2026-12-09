@@ -42,6 +42,7 @@ function makeConfig(baseUrl: string, overrides: Partial<LlmInternalConfig> = {})
     thinking: true,
     reasoningEfforts: ["default"],
     reasoningEffort: "default",
+    pricing: null,
     updatedAt: null,
     ...overrides,
   };
@@ -213,7 +214,7 @@ describe("LlmClient", () => {
     const deltas: string[] = [];
     const result = await client.streamChat(
       makeConfig(baseUrl, {
-        model: "deepseek-v4-flash",
+        model: "deepseek-flash",
         reasoningEffort: "high",
       }),
       messages,

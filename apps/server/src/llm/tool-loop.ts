@@ -17,6 +17,7 @@ import {
 } from "./client.js";
 import type { LlmInternalConfig } from "./config-store.js";
 import type { MessageStore } from "./messages.js";
+import { computeMessageCost } from "./pricing.js";
 import type { RunKind, SessionRunLock } from "./run-lock.js";
 import type { ToolResult } from "../agent/tools.js";
 
@@ -256,6 +257,12 @@ export async function runToolLoop(
           arguments: call.arguments,
         }));
 
+      const cost = computeMessageCost(
+        profile.config.pricing,
+        result.usage,
+        new Date(stepNow),
+      );
+
       const finalAssistant = await profile.messages.update(
         profile.sessionId,
         assistantMessage.id,
@@ -266,6 +273,7 @@ export async function runToolLoop(
           ...(reasoningSoFar !== "" ? { reasoning: reasoningSoFar } : {}),
           ...(toolCalls.length > 0 ? { toolCalls } : {}),
           ...(result.usage !== undefined ? { usage: result.usage } : {}),
+          ...(cost !== null ? { cost } : {}),
           ...(result.durationMs !== undefined
             ? { durationMs: result.durationMs }
             : {}),
@@ -282,6 +290,7 @@ export async function runToolLoop(
           ...(reasoningSoFar !== "" ? { reasoning: reasoningSoFar } : {}),
           toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
           usage: result.usage,
+          ...(cost !== null ? { cost } : {}),
           durationMs: result.durationMs,
           firstTokenMs: result.firstTokenMs,
         };

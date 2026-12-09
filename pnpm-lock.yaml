@@ -29,6 +29,9 @@ importers:
       '@fastify/static':
         specifier: ^8.3.0
         version: 8.3.0
+      chinese-days:
+        specifier: 2.0.0
+        version: 2.0.0
       fast-xml-parser:
         specifier: ^5.12.0
         version: 5.12.0
@@ -939,6 +942,9 @@ packages:
 
   character-reference-invalid@2.0.1:
     resolution: {integrity: sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw==}
+
+  chinese-days@2.0.0:
+    resolution: {integrity: sha512-ZeCh4gOEaPKYVPv+qIer4Ehi4gqqyVMW6Js8ZJ3/tLDLlV+vVR6SqqL/xpwZYXWFjbJk4IUtAvYhPgjjxwSoog==}
 
   cliui@9.0.1:
     resolution: {integrity: sha512-k7ndgKhwoQveBL+/1tqGJYNz097I7WOvwbmmU2AR5+magtbjPWQTS1C5vzGkBC8Ym8UWRzfKUzUUqFLypY4Q+w==}
@@ -2629,6 +2635,8 @@ snapshots:
   character-entities@2.0.2: {}
 
   character-reference-invalid@2.0.1: {}
+
+  chinese-days@2.0.0: {}
 
   cliui@9.0.1:
     dependencies:

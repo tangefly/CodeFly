@@ -2,7 +2,9 @@ import { useMemo } from "react";
 import type { ChatMessage } from "../lib/store.js";
 import {
   computeConversationSize,
+  computeSessionCost,
   computeSessionUsage,
+  formatCost,
   formatSpeed,
   formatTokens,
 } from "../lib/token-stats.js";
@@ -17,19 +19,32 @@ export function UsageBar({ messages }: { messages: ChatMessage[] }) {
     () => computeConversationSize(messages),
     [messages],
   );
+  const sessionCost = useMemo(() => computeSessionCost(messages), [messages]);
 
   if (!sessionUsage) return null;
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 font-mono text-[10px] text-muted-foreground/55">
-      <span className="font-sans text-muted-foreground/45">本会话用量</span>
+      {sessionCost.length > 0 ? (
+        <span className="flex flex-wrap items-center gap-x-2">
+          <span className="font-sans text-foreground/70">花费</span>
+          {sessionCost.map((cost) => (
+            <span
+              key={cost.currency}
+              className="text-foreground/70"
+              title="按每次请求完成时所用模型的定价累计；思考 token 已含在输出中，缓存与空闲时段折扣会自动应用"
+            >
+              {formatCost(cost.amount, cost.currency)}
+            </span>
+          ))}
+        </span>
+      ) : null}
       {conversationSize.messages > 0 ? (
         <span
           className="text-foreground/70"
           title={`当前会话 ${conversationSize.messages} 条消息，共 ${conversationSize.chars} 字符；tokens 按字符数估算，仅供参考`}
         >
-          会话上下文 {conversationSize.messages} 条消息 · ≈
-          {formatTokens(conversationSize.tokens)} tok
+          上下文 {formatTokens(conversationSize.tokens)} tok
         </span>
       ) : null}
       {sessionUsage.promptTokens > 0 ? (

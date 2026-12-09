@@ -13,6 +13,8 @@ import {
   DEFAULT_REASONING_EFFORT,
   type LlmProfilePublic,
   type LlmTestResult,
+  type ModelPricing,
+  type PricingCurrency,
   type ReasoningEffort,
 } from "@codefly/protocol";
 import { asApiError } from "../lib/api.js";
@@ -106,6 +108,11 @@ interface ModelDraftSeed {
   reasoningEfforts: ReasoningEffort[];
   /** Level currently selected for this model. */
   reasoningEffort: ReasoningEffort;
+  /** Price fields as typed; ignored for providers with catalog pricing. */
+  pricingCurrency: PricingCurrency;
+  pricingInput: string;
+  pricingOutput: string;
+  pricingCached: string;
 }
 
 interface ModelDraft extends ModelDraftSeed {
@@ -117,6 +124,7 @@ interface RowError {
   model?: string;
   temperature?: string;
   maxTokens?: string;
+  pricing?: string;
 }
 
 interface ParsedModel {
@@ -128,6 +136,7 @@ interface ParsedModel {
   thinking: boolean;
   reasoningEfforts: ReasoningEffort[];
   reasoningEffort: ReasoningEffort;
+  pricing: ModelPricing | null;
 }
 
 function seedFromProfile(profile: LlmProfilePublic): ModelDraftSeed {
@@ -140,6 +149,15 @@ function seedFromProfile(profile: LlmProfilePublic): ModelDraftSeed {
     thinking: profile.thinking,
     reasoningEfforts: profile.reasoningEfforts,
     reasoningEffort: profile.reasoningEffort,
+    pricingCurrency: profile.pricing?.currency ?? "CNY",
+    pricingInput:
+      profile.pricing === null ? "" : String(profile.pricing.inputPerMillion),
+    pricingOutput:
+      profile.pricing === null ? "" : String(profile.pricing.outputPerMillion),
+    pricingCached:
+      profile.pricing?.cachedInputPerMillion === undefined
+        ? ""
+        : String(profile.pricing.cachedInputPerMillion),
   };
 }
 
@@ -154,6 +172,10 @@ function seedFromModel(
     thinking: true,
     reasoningEfforts: [...reasoningEfforts],
     reasoningEffort: DEFAULT_REASONING_EFFORT,
+    pricingCurrency: "CNY",
+    pricingInput: "",
+    pricingOutput: "",
+    pricingCached: "",
   };
 }
 
@@ -222,6 +244,58 @@ function IconButton({
 
 /** A thinking level name accepted by the server. */
 const EFFORT_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+/** Non-negative decimal from a price field; null when blank or invalid. */
+function parsePriceInput(value: string): number | null {
+  if (value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/**
+ * Pricing for a model row: catalog providers keep the catalog price, custom
+ * providers parse the typed per-million-token fields (all blank = unpriced).
+ */
+function draftPricing(
+  row: ModelDraft,
+  systemPricing: ModelPricing | null,
+  locked: boolean,
+): { pricing: ModelPricing | null; error?: string } {
+  if (locked) return { pricing: systemPricing };
+  const input = row.pricingInput.trim();
+  const output = row.pricingOutput.trim();
+  const cached = row.pricingCached.trim();
+  if (input === "" && output === "" && cached === "") {
+    return { pricing: null };
+  }
+  const inputValue = parsePriceInput(input);
+  const outputValue = parsePriceInput(output);
+  const cachedValue = cached === "" ? null : parsePriceInput(cached);
+  if (
+    inputValue === null ||
+    outputValue === null ||
+    (cached !== "" && cachedValue === null)
+  ) {
+    return {
+      pricing: null,
+      error: "请填写有效的非负单价（每百万 tokens）。",
+    };
+  }
+  return {
+    pricing: {
+      currency: row.pricingCurrency,
+      inputPerMillion: inputValue,
+      outputPerMillion: outputValue,
+      ...(cachedValue !== null ? { cachedInputPerMillion: cachedValue } : {}),
+    },
+  };
+}
+
+function formatPricingSummary(pricing: ModelPricing): string {
+  const symbol = pricing.currency === "CNY" ? "¥" : "$";
+  const cached = pricing.cachedInputPerMillion ?? pricing.inputPerMillion;
+  return `输入 ${symbol}${pricing.inputPerMillion} · 缓存命中 ${symbol}${cached} · 输出 ${symbol}${pricing.outputPerMillion}`;
+}
 
 /** Edits the model's thinking levels: `default` plus any names the user adds. */
 function ThinkingEffortsEditor({
@@ -339,6 +413,8 @@ function ModelRowEditor({
   error,
   disabled,
   systemEfforts,
+  systemPricing,
+  pricingLocked,
   onChange,
   onToggle,
   onRemove,
@@ -350,6 +426,10 @@ function ModelRowEditor({
   disabled: boolean;
   /** Levels supplied by a catalog provider; null for custom providers. */
   systemEfforts: ReasoningEffort[] | null;
+  /** Catalog price for this model; null when unpriced or custom. */
+  systemPricing: ModelPricing | null;
+  /** Catalog providers keep their price; custom providers edit it. */
+  pricingLocked: boolean;
   onChange: (patch: Partial<ModelDraft>) => void;
   onToggle: () => void;
   onRemove: () => void;
@@ -511,10 +591,103 @@ function ModelRowEditor({
               </div>
             ) : null}
           </div>
+          <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[11px] font-medium text-foreground">
+                价格
+              </span>
+              <span className="text-[10px] text-muted-foreground/60">
+                每百万 tokens
+              </span>
+            </div>
+            {pricingLocked ? (
+              systemPricing !== null ? (
+                <div className="mt-2 space-y-1">
+                  <p className="font-mono text-[11px] leading-4 text-muted-foreground">
+                    {formatPricingSummary(systemPricing)}
+                  </p>
+                  {systemPricing.offPeakMultiplier !== undefined &&
+                  systemPricing.offPeakMultiplier < 1 ? (
+                    <p className="text-[10px] leading-4 text-muted-foreground/65">
+                      空闲时段按 ×{systemPricing.offPeakMultiplier} 计价：北京时间
+                      周一至周五 9:00–12:00、14:00–18:00（法定节假日除外）为高峰，
+                      其余为空闲。
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-2 text-[11px] leading-4 text-muted-foreground/60">
+                  该模型未配置价格，不显示费用。
+                </p>
+              )
+            ) : (
+              <>
+                <div className="mt-2 grid grid-cols-2 gap-3">
+                  <Field label="货币">
+                    <SelectField
+                      value={draft.pricingCurrency}
+                      onChange={(value) =>
+                        onChange({ pricingCurrency: value as PricingCurrency })
+                      }
+                      ariaLabel="价格货币"
+                      disabled={disabled}
+                    >
+                      <option value="CNY">人民币（¥）</option>
+                      <option value="USD">美元（$）</option>
+                    </SelectField>
+                  </Field>
+                  <Field label="输入">
+                    <input
+                      value={draft.pricingInput}
+                      onChange={(event) =>
+                        onChange({ pricingInput: event.target.value })
+                      }
+                      inputMode="decimal"
+                      placeholder="如 2"
+                      disabled={disabled}
+                      className={cn(INPUT_CLASS, "font-mono")}
+                    />
+                  </Field>
+                  <Field label="输出">
+                    <input
+                      value={draft.pricingOutput}
+                      onChange={(event) =>
+                        onChange({ pricingOutput: event.target.value })
+                      }
+                      inputMode="decimal"
+                      placeholder="如 8"
+                      disabled={disabled}
+                      className={cn(INPUT_CLASS, "font-mono")}
+                    />
+                  </Field>
+                  <Field label="缓存命中输入" hint="可选">
+                    <input
+                      value={draft.pricingCached}
+                      onChange={(event) =>
+                        onChange({ pricingCached: event.target.value })
+                      }
+                      inputMode="decimal"
+                      placeholder="默认同输入价"
+                      disabled={disabled}
+                      className={cn(INPUT_CLASS, "font-mono")}
+                    />
+                  </Field>
+                </div>
+                {error?.pricing !== undefined ? (
+                  <p className="mt-1.5 text-[11px] leading-4 text-danger">
+                    {error.pricing}
+                  </p>
+                ) : null}
+                <p className="mt-1.5 text-[10px] leading-4 text-muted-foreground/60">
+                  全部留空表示不计算费用；思考 token 已计入输出。
+                </p>
+              </>
+            )}
+          </div>
         </div>
       ) : invalid ? (
         <p className="px-3 pb-2 text-[11px] leading-4 text-danger">
-          {error?.model ?? error?.temperature ?? error?.maxTokens}
+          {error?.model ?? error?.temperature ?? error?.maxTokens ?? error?.pricing}
         </p>
       ) : null}
     </div>
@@ -609,6 +782,15 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
       ? null
       : (findPresetForProvider(props.providerId, baseUrl)?.reasoningEfforts ??
         null);
+  // Catalog providers also keep their built-in pricing; custom providers edit
+  // their own per-million-token rates.
+  const pricingPreset =
+    props.kind === "custom"
+      ? null
+      : findPresetForProvider(props.providerId, baseUrl);
+  const pricingLocked = pricingPreset !== null;
+  const systemPricingForModel = (model: string): ModelPricing | null =>
+    pricingPreset?.pricing?.[model.trim()] ?? null;
 
   useEffect(() => {
     onBusyChange?.(saving || testing);
@@ -649,6 +831,10 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
       reasoningEffort: efforts.includes(selected)
         ? selected
         : DEFAULT_REASONING_EFFORT,
+      pricingCurrency: base?.pricingCurrency ?? "CNY",
+      pricingInput: base?.pricingInput ?? "",
+      pricingOutput: base?.pricingOutput ?? "",
+      pricingCached: base?.pricingCached ?? "",
     };
     setModels((current) => [...current, row]);
     setExpanded((current) => new Set([...current, row.key]));
@@ -753,6 +939,12 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         }
       }
 
+      const systemPricing = systemPricingForModel(id);
+      const pricingResult = draftPricing(row, systemPricing, pricingLocked);
+      if (pricingResult.error !== undefined) {
+        rowError.pricing = pricingResult.error;
+      }
+
       if (Object.keys(rowError).length > 0) errors.set(row.key, rowError);
       const efforts = systemEfforts ?? row.reasoningEfforts;
       rows.push({
@@ -766,6 +958,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         reasoningEffort: efforts.includes(row.reasoningEffort)
           ? row.reasoningEffort
           : DEFAULT_REASONING_EFFORT,
+        pricing: pricingResult.pricing,
       });
     }
 
@@ -886,6 +1079,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         thinking: row.thinking,
         reasoningEfforts: row.reasoningEfforts,
         reasoningEffort: row.reasoningEffort,
+        pricing: row.pricing,
       })),
     };
 
@@ -1050,6 +1244,8 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
             error={rowErrors.get(model.key)}
             disabled={disabled}
             systemEfforts={systemEfforts}
+            systemPricing={systemPricingForModel(model.model)}
+            pricingLocked={pricingLocked}
             onChange={(patch) => patchModel(model.key, patch)}
             onToggle={() => toggleExpanded(model.key)}
             onRemove={() => removeModel(model.key)}

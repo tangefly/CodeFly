@@ -19,6 +19,8 @@ import type {
   LlmSettingsPublic,
   LlmTestInput,
   LlmTestResult,
+  MessageCost,
+  ModelPricing,
   PaperReadStatus,
   PaperRecord,
   PaperSession,
@@ -70,6 +72,8 @@ export interface AssistantMessage extends BaseMessage {
   cancelled?: boolean;
   model?: string;
   usage?: ChatUsage;
+  /** Cost of this request, fixed by the server under the model's price. */
+  cost?: MessageCost;
   durationMs?: number;
   firstTokenMs?: number;
   toolCalls?: AgentToolCall[];
@@ -124,6 +128,8 @@ export interface LlmProviderModelSaveInput {
   reasoningEfforts: ReasoningEffort[];
   /** Level selected for this model. */
   reasoningEffort: ReasoningEffort;
+  /** Per-million-token rates; null leaves the model unpriced. */
+  pricing: ModelPricing | null;
 }
 
 /**
@@ -476,6 +482,7 @@ function storedToUi(record: ChatMessageRecord, live = false): ChatMessage | null
       cancelled: record.status === "cancelled" || interrupted,
       model: record.model,
       usage: record.usage,
+      cost: record.cost,
       durationMs: record.durationMs,
       firstTokenMs: record.firstTokenMs,
       toolCalls: record.toolCalls,
@@ -1428,6 +1435,7 @@ export const useAppStore = create<AppState>()((set, get) => {
                 cancelled: false,
                 model: event.message.model,
                 usage: event.message.usage ?? event.usage ?? message.usage,
+                cost: event.message.cost ?? message.cost,
                 durationMs: event.message.durationMs ?? message.durationMs,
                 firstTokenMs: event.message.firstTokenMs ?? message.firstTokenMs,
               })),
@@ -1524,6 +1532,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           thinking: model.thinking,
           reasoningEfforts: model.reasoningEfforts,
           reasoningEffort: model.reasoningEffort,
+          pricing: model.pricing,
           timeoutMs: input.timeoutMs,
           ...(input.apiKey !== undefined && input.apiKey !== ""
             ? { apiKey: input.apiKey }

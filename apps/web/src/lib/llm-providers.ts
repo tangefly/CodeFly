@@ -1,4 +1,8 @@
-import type { ReasoningEffort } from "@codefly/protocol";
+import {
+  PRESET_MODEL_PRICING,
+  type ModelPricing,
+  type ReasoningEffort,
+} from "@codefly/protocol";
 
 export interface LlmProviderPreset {
   id: string;
@@ -9,6 +13,8 @@ export interface LlmProviderPreset {
   models: string[];
   /** Complete set of thinking levels the provider supports. */
   reasoningEfforts?: ReasoningEffort[];
+  /** Catalog pricing per model id; models absent here are unpriced. */
+  pricing?: Record<string, ModelPricing>;
   /** Optional note shown under the provider field. */
   note?: string;
 }
@@ -21,8 +27,9 @@ export const LLM_PROVIDERS: LlmProviderPreset[] = [
     id: "deepseek",
     label: "DeepSeek",
     baseUrl: "https://api.deepseek.com/v1",
-    models: ["deepseek-v4-pro", "deepseek-v4-flash"],
+    models: ["deepseek-v4-pro", "deepseek-flash"],
     reasoningEfforts: ["default", "low", "high", "max"],
+    pricing: PRESET_MODEL_PRICING.deepseek,
     note: "V4 模型默认开启思考模式；思考内容会显示在回复上方，可在下方关闭。",
   },
 ];
