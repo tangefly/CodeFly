@@ -2,11 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight, Database } from "lucide-react";
 import {
-  REASONING_EFFORTS,
   type LlmProfilePublic,
   type ReasoningEffort,
 } from "@codefly/protocol";
-import { findProviderByBaseUrl } from "../lib/llm-providers.js";
+import { findPresetForProvider, findProviderByBaseUrl } from "../lib/llm-providers.js";
 import { useAppStore } from "../lib/store.js";
 import { cn } from "../lib/utils.js";
 
@@ -62,6 +61,15 @@ export function ModelSelect() {
   const profiles = settings?.profiles ?? [];
   const groups = useMemo(() => groupProfiles(profiles), [profiles]);
   const activeProfile = profiles.find((profile) => profile.active) ?? null;
+  // Catalog providers always offer the catalog's complete level list, even
+  // for profiles saved before the list existed; only custom providers use
+  // their own saved levels.
+  const presetEfforts =
+    activeProfile === null
+      ? null
+      : (findPresetForProvider(activeProfile.providerId, activeProfile.baseUrl)
+          ?.reasoningEfforts ?? null);
+  const effortOptions = presetEfforts ?? activeProfile?.reasoningEfforts ?? [];
   const label = configured ? (settings?.model ?? "未配置模型") : "未配置模型";
   const effortLabel = activeProfile
     ? activeProfile.thinking
@@ -300,7 +308,7 @@ export function ModelSelect() {
                       <Check className="h-3.5 w-3.5 shrink-0 text-foreground" />
                     ) : null}
                   </button>
-                  {REASONING_EFFORTS.map((effort) => {
+                  {effortOptions.map((effort) => {
                     const checked =
                       activeProfile?.thinking === true &&
                       activeProfile.reasoningEffort === effort;
@@ -322,6 +330,11 @@ export function ModelSelect() {
                       </button>
                     );
                   })}
+                  {activeProfile !== null && effortOptions.length <= 1 ? (
+                    <p className="px-2 pb-1 pt-1.5 text-[10px] leading-4 text-muted-foreground/60">
+                      可在「设置 → 模型」中为这个模型添加思考等级。
+                    </p>
+                  ) : null}
                 </div>
               )}
             </div>,

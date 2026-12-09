@@ -6,10 +6,11 @@ import {
   Loader2,
   Plus,
   Trash2,
+  X,
   XCircle,
 } from "lucide-react";
 import {
-  REASONING_EFFORTS,
+  DEFAULT_REASONING_EFFORT,
   type LlmProfilePublic,
   type LlmTestResult,
   type ReasoningEffort,
@@ -17,6 +18,7 @@ import {
 import { asApiError } from "../lib/api.js";
 import {
   LLM_PROVIDERS,
+  findPresetForProvider,
   findProviderByBaseUrl,
   type LlmProviderPreset,
 } from "../lib/llm-providers.js";
@@ -100,6 +102,9 @@ interface ModelDraftSeed {
   temperature: string;
   maxTokens: string;
   thinking: boolean;
+  /** Levels offered for this model; `default` is always present. */
+  reasoningEfforts: ReasoningEffort[];
+  /** Level currently selected for this model. */
   reasoningEffort: ReasoningEffort;
 }
 
@@ -121,6 +126,7 @@ interface ParsedModel {
   temperature: number | null;
   maxTokens: number | null;
   thinking: boolean;
+  reasoningEfforts: ReasoningEffort[];
   reasoningEffort: ReasoningEffort;
 }
 
@@ -132,17 +138,22 @@ function seedFromProfile(profile: LlmProfilePublic): ModelDraftSeed {
       profile.temperature === null ? "" : String(profile.temperature),
     maxTokens: profile.maxTokens === null ? "" : String(profile.maxTokens),
     thinking: profile.thinking,
+    reasoningEfforts: profile.reasoningEfforts,
     reasoningEffort: profile.reasoningEffort,
   };
 }
 
-function seedFromModel(model: string): ModelDraftSeed {
+function seedFromModel(
+  model: string,
+  reasoningEfforts: readonly string[] = [DEFAULT_REASONING_EFFORT],
+): ModelDraftSeed {
   return {
     model,
     temperature: "",
     maxTokens: "",
     thinking: true,
-    reasoningEffort: "high",
+    reasoningEfforts: [...reasoningEfforts],
+    reasoningEffort: DEFAULT_REASONING_EFFORT,
   };
 }
 
@@ -209,6 +220,117 @@ function IconButton({
   );
 }
 
+/** A thinking level name accepted by the server. */
+const EFFORT_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+/** Edits the model's thinking levels: `default` plus any names the user adds. */
+function ThinkingEffortsEditor({
+  efforts,
+  selected,
+  disabled,
+  onChange,
+}: {
+  efforts: ReasoningEffort[];
+  selected: ReasoningEffort;
+  disabled: boolean;
+  onChange: (patch: Partial<ModelDraft>) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const add = (): void => {
+    const value = draft.trim();
+    if (value === "") return;
+    if (efforts.length >= 20) {
+      setError("最多添加 20 个思考等级。");
+      return;
+    }
+    if (value.length > 64) {
+      setError("等级名不能超过 64 个字符。");
+      return;
+    }
+    if (!EFFORT_NAME_PATTERN.test(value)) {
+      setError("只能包含字母、数字、点、下划线和短横线。");
+      return;
+    }
+    if (efforts.includes(value)) {
+      setError("该等级已存在。");
+      return;
+    }
+    setError(null);
+    setDraft("");
+    onChange({ reasoningEfforts: [...efforts, value] });
+  };
+
+  const remove = (effort: ReasoningEffort): void => {
+    if (effort === DEFAULT_REASONING_EFFORT) return;
+    onChange({
+      reasoningEfforts: efforts.filter((candidate) => candidate !== effort),
+      // Removing the selected level falls back to "provider default".
+      ...(selected === effort
+        ? { reasoningEffort: DEFAULT_REASONING_EFFORT }
+        : {}),
+    });
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {efforts.map((effort) => (
+          <span
+            key={effort}
+            className="inline-flex h-6 items-center gap-0.5 rounded-md border border-border bg-background pl-2 pr-0.5 font-mono text-[11px] text-foreground"
+          >
+            {effort}
+            {effort === DEFAULT_REASONING_EFFORT ? null : (
+              <button
+                type="button"
+                aria-label={`删除思考等级 ${effort}`}
+                title={`删除思考等级 ${effort}`}
+                disabled={disabled}
+                onClick={() => remove(effort)}
+                className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </span>
+        ))}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <input
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setError(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            add();
+          }}
+          placeholder="添加等级，例如 medium"
+          aria-label="添加思考等级"
+          disabled={disabled}
+          spellCheck={false}
+          className={cn(INPUT_CLASS, "h-8 flex-1 font-mono")}
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={disabled || draft.trim() === ""}
+          onClick={add}
+        >
+          添加
+        </Button>
+      </div>
+      {error !== null ? (
+        <p className="text-[11px] leading-4 text-danger">{error}</p>
+      ) : null}
+    </div>
+  );
+}
+
 /** One model row: a folded summary that unfolds into its own parameters. */
 function ModelRowEditor({
   index,
@@ -216,6 +338,7 @@ function ModelRowEditor({
   expanded,
   error,
   disabled,
+  systemEfforts,
   onChange,
   onToggle,
   onRemove,
@@ -225,6 +348,8 @@ function ModelRowEditor({
   expanded: boolean;
   error: RowError | undefined;
   disabled: boolean;
+  /** Levels supplied by a catalog provider; null for custom providers. */
+  systemEfforts: ReasoningEffort[] | null;
   onChange: (patch: Partial<ModelDraft>) => void;
   onToggle: () => void;
   onRemove: () => void;
@@ -357,22 +482,32 @@ function ModelRowEditor({
             </label>
             {draft.thinking ? (
               <div className="mt-2.5">
-                <Field label="思考强度">
-                  <SelectField
-                    value={draft.reasoningEffort}
-                    onChange={(value) =>
-                      onChange({ reasoningEffort: value as ReasoningEffort })
-                    }
-                    ariaLabel="思考强度"
-                    disabled={disabled}
+                {systemEfforts === null ? (
+                  <Field
+                    label="思考强度"
+                    hint="default 表示不指定；可添加等级"
                   >
-                    {REASONING_EFFORTS.map((effort) => (
-                      <option key={effort} value={effort}>
-                        {effort}
-                      </option>
-                    ))}
-                  </SelectField>
-                </Field>
+                    <ThinkingEffortsEditor
+                      efforts={draft.reasoningEfforts}
+                      selected={draft.reasoningEffort}
+                      disabled={disabled}
+                      onChange={onChange}
+                    />
+                  </Field>
+                ) : (
+                  <Field label="思考强度" hint="系统内置，无需手动添加">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {systemEfforts.map((effort) => (
+                        <span
+                          key={effort}
+                          className="inline-flex h-6 items-center rounded-md border border-border bg-background px-2 font-mono text-[11px] text-foreground"
+                        >
+                          {effort}
+                        </span>
+                      ))}
+                    </div>
+                  </Field>
+                )}
               </div>
             ) : null}
           </div>
@@ -428,8 +563,28 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
   const [timeoutMs, setTimeoutMs] = useState(() =>
     String(baseline?.timeoutMs ?? 120000),
   );
+  // Catalog providers supply the complete thinking-level list; only custom
+  // providers let the user define levels. Both the provider ID and the base
+  // URL must match, so a manually declared provider stays custom.
+  const initialSystemEfforts =
+    props.kind === "custom"
+      ? null
+      : (findPresetForProvider(props.providerId, props.initialBaseUrl)
+          ?.reasoningEfforts ?? null);
   const [models, setModels] = useState<ModelDraft[]>(() =>
-    props.initialModels.map((seed) => ({ ...seed, key: uid() })),
+    props.initialModels.map((seed) => {
+      if (initialSystemEfforts === null) {
+        return { ...seed, key: uid() };
+      }
+      return {
+        ...seed,
+        key: uid(),
+        reasoningEfforts: [...initialSystemEfforts],
+        reasoningEffort: initialSystemEfforts.includes(seed.reasoningEffort)
+          ? seed.reasoningEffort
+          : DEFAULT_REASONING_EFFORT,
+      };
+    }),
   );
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const first = models[0];
@@ -446,6 +601,14 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
   const [testResult, setTestResult] = useState<LlmTestResult | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+
+  // Live variant: editing the Base URL in "高级设置" can move a card between
+  // a catalog provider (fixed levels) and a custom provider (editable ones).
+  const systemEfforts =
+    props.kind === "custom"
+      ? null
+      : (findPresetForProvider(props.providerId, baseUrl)?.reasoningEfforts ??
+        null);
 
   useEffect(() => {
     onBusyChange?.(saving || testing);
@@ -473,13 +636,19 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
 
   const addModel = (): void => {
     const base = models[0];
+    const efforts =
+      systemEfforts ?? base?.reasoningEfforts ?? [DEFAULT_REASONING_EFFORT];
+    const selected = base?.reasoningEffort ?? DEFAULT_REASONING_EFFORT;
     const row: ModelDraft = {
       key: uid(),
       model: "",
       temperature: base?.temperature ?? "",
       maxTokens: base?.maxTokens ?? "",
       thinking: base?.thinking ?? true,
-      reasoningEffort: base?.reasoningEffort ?? "high",
+      reasoningEfforts: [...efforts],
+      reasoningEffort: efforts.includes(selected)
+        ? selected
+        : DEFAULT_REASONING_EFFORT,
     };
     setModels((current) => [...current, row]);
     setExpanded((current) => new Set([...current, row.key]));
@@ -577,14 +746,15 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
       let maxTokens: number | null = null;
       if (row.maxTokens.trim() !== "") {
         const value = Number(row.maxTokens);
-        if (!Number.isInteger(value) || value < 1 || value > 131_072) {
-          rowError.maxTokens = "必须是 1 到 131072 之间的整数。";
+        if (!Number.isInteger(value) || value < 1) {
+          rowError.maxTokens = "必须是大于 0 的整数。";
         } else {
           maxTokens = value;
         }
       }
 
       if (Object.keys(rowError).length > 0) errors.set(row.key, rowError);
+      const efforts = systemEfforts ?? row.reasoningEfforts;
       rows.push({
         key: row.key,
         profileId: row.profileId,
@@ -592,7 +762,10 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         temperature,
         maxTokens,
         thinking: row.thinking,
-        reasoningEffort: row.reasoningEffort,
+        reasoningEfforts: [...efforts],
+        reasoningEffort: efforts.includes(row.reasoningEffort)
+          ? row.reasoningEffort
+          : DEFAULT_REASONING_EFFORT,
       });
     }
 
@@ -711,6 +884,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         temperature: row.temperature,
         maxTokens: row.maxTokens,
         thinking: row.thinking,
+        reasoningEfforts: row.reasoningEfforts,
         reasoningEffort: row.reasoningEffort,
       })),
     };
@@ -875,6 +1049,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
             expanded={expanded.has(model.key)}
             error={rowErrors.get(model.key)}
             disabled={disabled}
+            systemEfforts={systemEfforts}
             onChange={(patch) => patchModel(model.key, patch)}
             onToggle={() => toggleExpanded(model.key)}
             onRemove={() => removeModel(model.key)}
@@ -1109,7 +1284,9 @@ function AddProviderCard({
               hideHeader
               {...(preset.note !== undefined ? { providerNote: preset.note } : {})}
               initialBaseUrl={preset.baseUrl}
-              initialModels={preset.models.map(seedFromModel)}
+              initialModels={preset.models.map((model) =>
+                seedFromModel(model, preset.reasoningEfforts),
+              )}
               originalProfiles={[]}
               hasSavedKey={false}
               savedKeyHint={null}

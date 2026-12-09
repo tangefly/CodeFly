@@ -3,7 +3,6 @@ import {
   AGENT_TOOL_NAMES,
   APPROVAL_POLICIES,
   PAPER_READ_STATUSES,
-  REASONING_EFFORTS,
   SANDBOX_MODES,
   SCHEDULE_CONFIDENCE,
   SCHEDULE_FIXED_EVENT_KINDS,
@@ -184,6 +183,18 @@ export const chatSchema = z.object({
   message: z.string().trim().min(1).max(50_000),
 });
 
+/**
+ * One thinking level name. Levels are free-form per model (`low`, `medium`,
+ * `minimal`, …), so the API accepts any short token-like name; `default`
+ * remains the sentinel that leaves `reasoning_effort` unset.
+ */
+export const reasoningEffortSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9._-]+$/, "思考等级只能包含字母、数字、点、下划线和短横线");
+
 export const llmSettingsUpdateSchema = z.object({
   /** Stable provider identifier; limited to a settings-key-safe alphabet. */
   providerId: z
@@ -198,12 +209,13 @@ export const llmSettingsUpdateSchema = z.object({
   clearApiKey: z.boolean().optional(),
   model: z.string().trim().min(1).max(200),
   temperature: z.number().min(0).max(2).nullable().optional(),
-  maxTokens: z.number().int().min(1).max(131_072).nullable().optional(),
+  maxTokens: z.number().int().min(1).nullable().optional(),
   systemPrompt: z.string().max(20_000).optional(),
   /** Inactivity timeout: 0 disables it. */
   timeoutMs: z.number().int().min(0).max(600_000).optional(),
   thinking: z.boolean().optional(),
-  reasoningEffort: z.enum(REASONING_EFFORTS).optional(),
+  reasoningEfforts: z.array(reasoningEffortSchema).max(20).optional(),
+  reasoningEffort: reasoningEffortSchema.optional(),
   /** Saved profile the form was loaded from, for API-key inheritance. */
   profileId: z.string().trim().min(1).max(200).optional(),
 });
@@ -213,7 +225,7 @@ export const llmTestSchema = z.object({
   apiKey: z.string().max(8192).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   temperature: z.number().min(0).max(2).nullable().optional(),
-  maxTokens: z.number().int().min(1).max(131_072).nullable().optional(),
+  maxTokens: z.number().int().min(1).nullable().optional(),
   timeoutMs: z.number().int().min(0).max(600_000).optional(),
   /** Saved profile the form was loaded from, for API-key inheritance. */
   profileId: z.string().trim().min(1).max(200).optional(),

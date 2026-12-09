@@ -120,6 +120,9 @@ export interface LlmProviderModelSaveInput {
   temperature: number | null;
   maxTokens: number | null;
   thinking: boolean;
+  /** Levels offered for this model; always includes `default`. */
+  reasoningEfforts: ReasoningEffort[];
+  /** Level selected for this model. */
   reasoningEffort: ReasoningEffort;
 }
 
@@ -1519,6 +1522,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           temperature: model.temperature,
           maxTokens: model.maxTokens,
           thinking: model.thinking,
+          reasoningEfforts: model.reasoningEfforts,
           reasoningEffort: model.reasoningEffort,
           timeoutMs: input.timeoutMs,
           ...(input.apiKey !== undefined && input.apiKey !== ""

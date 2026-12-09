@@ -40,7 +40,8 @@ function makeConfig(baseUrl: string, overrides: Partial<LlmInternalConfig> = {})
     systemPrompt: "system",
     timeoutMs: 5000,
     thinking: true,
-    reasoningEffort: "high",
+    reasoningEfforts: ["default"],
+    reasoningEffort: "default",
     updatedAt: null,
     ...overrides,
   };
@@ -211,7 +212,10 @@ describe("LlmClient", () => {
     const reasoning: string[] = [];
     const deltas: string[] = [];
     const result = await client.streamChat(
-      makeConfig(baseUrl, { model: "deepseek-v4-flash" }),
+      makeConfig(baseUrl, {
+        model: "deepseek-v4-flash",
+        reasoningEffort: "high",
+      }),
       messages,
       (delta) => deltas.push(delta),
       new AbortController().signal,
@@ -268,6 +272,76 @@ describe("LlmClient", () => {
     expect(bodies[0]).not.toHaveProperty("reasoning_effort");
     expect(bodies[1]).not.toHaveProperty("thinking");
     expect(bodies[1]).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("sends a manually chosen thinking level for custom models", async () => {
+    let receivedBody: Record<string, unknown> = {};
+    const baseUrl = await startServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        receivedBody = JSON.parse(
+          Buffer.concat(chunks).toString("utf8"),
+        ) as Record<string, unknown>;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+      });
+    });
+
+    const client = new LlmClient();
+    await client.streamChat(
+      makeConfig(baseUrl, {
+        model: "my-custom-model",
+        reasoningEfforts: ["default", "medium"],
+        reasoningEffort: "medium",
+      }),
+      messages,
+      () => undefined,
+      new AbortController().signal,
+    );
+
+    expect(receivedBody.reasoning_effort).toBe("medium");
+    expect(receivedBody).not.toHaveProperty("thinking");
+  });
+
+  it("disables Qwen thinking through the chat template kwarg", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const baseUrl = await startServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        bodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+      });
+    });
+
+    const client = new LlmClient();
+    await client.streamChat(
+      makeConfig(baseUrl, { model: "Qwen3.8-27B-FP8", thinking: false }),
+      messages,
+      () => undefined,
+      new AbortController().signal,
+    );
+    await client.streamChat(
+      makeConfig(baseUrl, {
+        model: "Qwen3.8-27B-FP8",
+        thinking: true,
+        reasoningEfforts: ["default", "medium"],
+        reasoningEffort: "medium",
+      }),
+      messages,
+      () => undefined,
+      new AbortController().signal,
+    );
+
+    expect(bodies[0]?.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+    });
+    expect(bodies[0]).not.toHaveProperty("thinking");
+    expect(bodies[0]).not.toHaveProperty("reasoning_effort");
+    expect(bodies[1]).not.toHaveProperty("chat_template_kwargs");
+    expect(bodies[1]?.reasoning_effort).toBe("medium");
   });
 
   it("supports non-streaming JSON responses", async () => {

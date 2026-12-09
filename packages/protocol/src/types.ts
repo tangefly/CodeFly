@@ -931,8 +931,18 @@ export interface ChatUsage {
   reasoningTokens?: number;
 }
 
-export const REASONING_EFFORTS = ["low", "high", "max"] as const;
-export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+/**
+ * The thinking level that sends no `reasoning_effort`, leaving the level to
+ * the provider. Every profile's level list starts with it.
+ */
+export const DEFAULT_REASONING_EFFORT = "default";
+
+/**
+ * A named thinking level (sent as `reasoning_effort`). Levels are per model:
+ * custom models start with only `default`, and the user adds the names their
+ * provider accepts (e.g. `medium`, `minimal`).
+ */
+export type ReasoningEffort = string;
 
 /**
  * A saved model configuration. Profiles are keyed by Base URL + model, so
@@ -951,6 +961,9 @@ export interface LlmProfilePublic {
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
+  /** Thinking levels offered for this model; always starts with `default`. */
+  reasoningEfforts: ReasoningEffort[];
+  /** Level currently in use, always one of `reasoningEfforts`. */
   reasoningEffort: ReasoningEffort;
   /** Whether this profile backs the configuration currently in use. */
   active: boolean;
@@ -972,6 +985,7 @@ export interface LlmSettingsPublic {
   timeoutMs: number;
   /** DeepSeek thinking mode. Enabled by default. */
   thinking: boolean;
+  reasoningEfforts: ReasoningEffort[];
   reasoningEffort: ReasoningEffort;
   /** Id of the saved profile backing the active configuration. */
   activeProfileId: string | null;
@@ -994,6 +1008,9 @@ export interface LlmSettingsInput {
   /** Inactivity timeout in ms; 0 disables it. */
   timeoutMs?: number;
   thinking?: boolean;
+  /** Replaces the model's level list; `default` is always included. */
+  reasoningEfforts?: ReasoningEffort[];
+  /** Selects a level from the model's list; otherwise the saved one is kept. */
   reasoningEffort?: ReasoningEffort;
   /**
    * Saved profile the form was loaded from. When the submitted Base URL

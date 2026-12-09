@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
-  REASONING_EFFORTS,
+  DEFAULT_REASONING_EFFORT,
   type LlmSettingsInput,
   type LlmSettingsPublic,
   type ReasoningEffort,
@@ -23,6 +23,9 @@ export interface LlmInternalConfig {
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
+  /** Levels offered for this model; always starts with `default`. */
+  reasoningEfforts: ReasoningEffort[];
+  /** Level currently in use. */
   reasoningEffort: ReasoningEffort;
   updatedAt: string | null;
 }
@@ -43,6 +46,7 @@ export interface LlmProfileRecord {
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
+  reasoningEfforts: ReasoningEffort[];
   reasoningEffort: ReasoningEffort;
   createdAt: string;
   updatedAt: string;
@@ -65,7 +69,8 @@ const DEFAULTS: LlmInternalConfig = {
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   timeoutMs: appConfig.llm.defaultTimeoutMs,
   thinking: true,
-  reasoningEffort: "high",
+  reasoningEfforts: [DEFAULT_REASONING_EFFORT],
+  reasoningEffort: DEFAULT_REASONING_EFFORT,
   updatedAt: null,
 };
 
@@ -89,11 +94,24 @@ function migrateModel(baseUrl: string, model: string): string {
   return LEGACY_DEEPSEEK_MODELS[model] ?? model;
 }
 
-function normalizeReasoningEffort(value: unknown): ReasoningEffort {
-  return typeof value === "string" &&
-    (REASONING_EFFORTS as readonly string[]).includes(value)
-    ? (value as ReasoningEffort)
-    : "high";
+function sanitizeReasoningEffort(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed.length > 64) return null;
+  return /^[A-Za-z0-9._-]+$/.test(trimmed) ? trimmed : null;
+}
+
+/** Level list kept on disk: `default` first, deduped, invalid names dropped. */
+function normalizeReasoningEfforts(value: unknown): string[] {
+  const efforts: string[] = [DEFAULT_REASONING_EFFORT];
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (efforts.length >= 20) break;
+      const effort = sanitizeReasoningEffort(entry);
+      if (effort !== null && !efforts.includes(effort)) efforts.push(effort);
+    }
+  }
+  return efforts;
 }
 
 /**
@@ -205,6 +223,20 @@ function resolveTimeoutMs(value: number | undefined, fallback: number): number {
   return Math.min(appConfig.llm.maxTimeoutMs, Math.max(1000, value));
 }
 
+function sanitizeReasoning(
+  parsed: Record<string, unknown>,
+): Pick<LlmProfileRecord, "reasoningEfforts" | "reasoningEffort"> {
+  const reasoningEffort =
+    sanitizeReasoningEffort(parsed.reasoningEffort) ?? DEFAULT_REASONING_EFFORT;
+  const reasoningEfforts = normalizeReasoningEfforts(parsed.reasoningEfforts);
+  // Profiles saved before per-model level lists (or files whose list lost
+  // the selection) keep the saved selection as an available level.
+  if (!reasoningEfforts.includes(reasoningEffort)) {
+    reasoningEfforts.push(reasoningEffort);
+  }
+  return { reasoningEfforts, reasoningEffort };
+}
+
 function profileToInternal(profile: LlmProfileRecord): LlmInternalConfig {
   return {
     providerId: profile.providerId,
@@ -216,6 +248,7 @@ function profileToInternal(profile: LlmProfileRecord): LlmInternalConfig {
     systemPrompt: profile.systemPrompt,
     timeoutMs: profile.timeoutMs,
     thinking: profile.thinking,
+    reasoningEfforts: profile.reasoningEfforts,
     reasoningEffort: profile.reasoningEffort,
     updatedAt: profile.updatedAt,
   };
@@ -251,7 +284,7 @@ function sanitizeProfile(value: unknown): LlmProfileRecord | null {
         : DEFAULT_SYSTEM_PROMPT,
     timeoutMs: sanitizeTimeoutMs(parsed.timeoutMs),
     thinking: parsed.thinking !== false,
-    reasoningEffort: normalizeReasoningEffort(parsed.reasoningEffort),
+    ...sanitizeReasoning(parsed),
     createdAt,
     updatedAt:
       typeof parsed.updatedAt === "string" ? parsed.updatedAt : createdAt,
@@ -326,6 +359,12 @@ export class LlmConfigStore {
           : undefined;
       // Backfill Provider IDs for configs written before they existed.
       if (sanitizeProviderId(rawProviderId) === null) changed = true;
+      // Backfill per-model thinking levels for older profiles as well.
+      const rawReasoningEfforts =
+        typeof entry === "object" && entry !== null
+          ? (entry as Record<string, unknown>).reasoningEfforts
+          : undefined;
+      if (!Array.isArray(rawReasoningEfforts)) changed = true;
       if (seenIds.has(profile.id)) {
         profile.id = randomUUID();
         changed = true;
@@ -399,7 +438,7 @@ export class LlmConfigStore {
           : DEFAULT_SYSTEM_PROMPT,
       timeoutMs: sanitizeTimeoutMs(parsed.timeoutMs),
       thinking: parsed.thinking !== false,
-      reasoningEffort: normalizeReasoningEffort(parsed.reasoningEffort),
+      ...sanitizeReasoning(parsed as Record<string, unknown>),
       createdAt: updatedAt,
       updatedAt,
     };
@@ -428,6 +467,7 @@ export class LlmConfigStore {
       systemPrompt: config.systemPrompt,
       timeoutMs: config.timeoutMs,
       thinking: config.thinking,
+      reasoningEfforts: config.reasoningEfforts,
       reasoningEffort: config.reasoningEffort,
       activeProfileId: this.activeId,
       profiles: this.listProfilesPublic(),
@@ -454,6 +494,7 @@ export class LlmConfigStore {
         systemPrompt: profile.systemPrompt,
         timeoutMs: profile.timeoutMs,
         thinking: profile.thinking,
+        reasoningEfforts: profile.reasoningEfforts,
         reasoningEffort: profile.reasoningEffort,
         active: profile.id === this.activeId,
         updatedAt: profile.updatedAt,
@@ -573,6 +614,27 @@ export class LlmConfigStore {
       apiKey = "";
     }
 
+    // A list from the form replaces the saved one; otherwise the saved list
+    // is kept. The selected level must belong to the list — when the form
+    // removed it, fall back to `default`.
+    const reasoningEfforts =
+      input.reasoningEfforts === undefined
+        ? [...basis.reasoningEfforts]
+        : normalizeReasoningEfforts(input.reasoningEfforts);
+    let reasoningEffort =
+      input.reasoningEffort === undefined
+        ? basis.reasoningEffort
+        : (sanitizeReasoningEffort(input.reasoningEffort) ??
+          DEFAULT_REASONING_EFFORT);
+    if (!reasoningEfforts.includes(reasoningEffort)) {
+      if (input.reasoningEfforts === undefined) {
+        // A selection-only update may introduce a level from the composer.
+        reasoningEfforts.push(reasoningEffort);
+      } else {
+        reasoningEffort = DEFAULT_REASONING_EFFORT;
+      }
+    }
+
     const now = new Date().toISOString();
     const record: LlmProfileRecord = {
       id: existing?.id ?? randomUUID(),
@@ -596,10 +658,8 @@ export class LlmConfigStore {
       timeoutMs: resolveTimeoutMs(input.timeoutMs, basis.timeoutMs),
       thinking:
         input.thinking === undefined ? basis.thinking : input.thinking,
-      reasoningEffort:
-        input.reasoningEffort === undefined
-          ? basis.reasoningEffort
-          : normalizeReasoningEffort(input.reasoningEffort),
+      reasoningEfforts,
+      reasoningEffort,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };

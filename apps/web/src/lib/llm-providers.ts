@@ -1,3 +1,5 @@
+import type { ReasoningEffort } from "@codefly/protocol";
+
 export interface LlmProviderPreset {
   id: string;
   label: string;
@@ -5,6 +7,8 @@ export interface LlmProviderPreset {
   baseUrl: string;
   /** Model ids offered in the dialog's model dropdown. */
   models: string[];
+  /** Complete set of thinking levels the provider supports. */
+  reasoningEfforts?: ReasoningEffort[];
   /** Optional note shown under the provider field. */
   note?: string;
 }
@@ -18,6 +22,7 @@ export const LLM_PROVIDERS: LlmProviderPreset[] = [
     label: "DeepSeek",
     baseUrl: "https://api.deepseek.com/v1",
     models: ["deepseek-v4-pro", "deepseek-v4-flash"],
+    reasoningEfforts: ["default", "low", "high", "max"],
     note: "V4 模型默认开启思考模式；思考内容会显示在回复上方，可在下方关闭。",
   },
 ];
@@ -41,4 +46,20 @@ export function findProviderByBaseUrl(
       (provider) => normalizeBaseUrl(provider.baseUrl) === target,
     ) ?? null
   );
+}
+
+/**
+ * The catalog preset behind a saved provider. Both the provider ID and the
+ * base URL must match, so a manually declared provider that happens to use
+ * the same address is still treated as custom.
+ */
+export function findPresetForProvider(
+  providerId: string,
+  baseUrl: string,
+): LlmProviderPreset | null {
+  const preset = findProvider(providerId);
+  return preset !== null &&
+    normalizeBaseUrl(preset.baseUrl) === normalizeBaseUrl(baseUrl)
+    ? preset
+    : null;
 }

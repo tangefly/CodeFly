@@ -30,7 +30,8 @@ describe("LlmConfigStore", () => {
     expect(empty.apiKeyHint).toBeNull();
     expect(empty.systemPrompt).toBe(DEFAULT_SYSTEM_PROMPT);
     expect(empty.thinking).toBe(true);
-    expect(empty.reasoningEffort).toBe("high");
+    expect(empty.reasoningEfforts).toEqual(["default"]);
+    expect(empty.reasoningEffort).toBe("default");
 
     const saved = await store.update({
       baseUrl: "https://api.example.com/v1/",
@@ -152,28 +153,107 @@ describe("LlmConfigStore", () => {
     ).rejects.toMatchObject({ code: "LLM_INVALID_CONFIG" });
   });
 
-  it("persists the thinking toggle and effort", async () => {
+  it("persists the thinking toggle and level list", async () => {
     const store = new LlmConfigStore(file);
     await store.init();
     const saved = await store.update({
       baseUrl: "https://api.example.com/v1",
       model: "m",
       thinking: false,
+      reasoningEfforts: ["default", "medium", "max"],
       reasoningEffort: "max",
     });
     expect(saved).toMatchObject({ thinking: false, reasoningEffort: "max" });
+    expect(saved.reasoningEfforts).toEqual(["default", "medium", "max"]);
 
     const reloaded = new LlmConfigStore(file);
     await reloaded.init();
     expect(reloaded.getInternal()).toMatchObject({
       thinking: false,
+      reasoningEfforts: ["default", "medium", "max"],
       reasoningEffort: "max",
     });
     const raw = JSON.parse(await readFile(file, "utf8")) as {
-      profiles?: Array<{ thinking?: boolean; reasoningEffort?: string }>;
+      profiles?: Array<{
+        thinking?: boolean;
+        reasoningEfforts?: string[];
+        reasoningEffort?: string;
+      }>;
     };
     expect(raw.profiles?.[0]?.thinking).toBe(false);
+    expect(raw.profiles?.[0]?.reasoningEfforts).toEqual([
+      "default",
+      "medium",
+      "max",
+    ]);
     expect(raw.profiles?.[0]?.reasoningEffort).toBe("max");
+  });
+
+  it("normalizes custom thinking levels and clamps the selection", async () => {
+    const store = new LlmConfigStore(file);
+    await store.init();
+    const saved = await store.update({
+      baseUrl: "https://api.example.com/v1",
+      model: "m",
+      reasoningEfforts: ["high", "default", "bad level", "high"],
+      reasoningEffort: "high",
+    });
+    // `default` leads, duplicates and invalid names are dropped.
+    expect(saved.reasoningEfforts).toEqual(["default", "high"]);
+    expect(saved.reasoningEffort).toBe("high");
+
+    // Removing the selected level falls back to `default`.
+    const clamped = await store.update({
+      baseUrl: "https://api.example.com/v1",
+      model: "m",
+      reasoningEfforts: ["default"],
+      reasoningEffort: "high",
+    });
+    expect(clamped.reasoningEfforts).toEqual(["default"]);
+    expect(clamped.reasoningEffort).toBe("default");
+
+    // A selection-only update keeps its level available.
+    const selected = await store.update({
+      baseUrl: "https://api.example.com/v1",
+      model: "m",
+      reasoningEffort: "medium",
+    });
+    expect(selected.reasoningEfforts).toEqual(["default", "medium"]);
+    expect(selected.reasoningEffort).toBe("medium");
+  });
+
+  it("backfills the level list for profiles saved before it existed", async () => {
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 2,
+        activeId: "p1",
+        profiles: [
+          {
+            id: "p1",
+            providerId: "relay",
+            baseUrl: "https://api.example.com/v1",
+            model: "m",
+            apiKey: "",
+            thinking: true,
+            reasoningEffort: "high",
+            createdAt: "2026-01-02T03:04:05.000Z",
+            updatedAt: "2026-01-02T03:04:05.000Z",
+          },
+        ],
+      }),
+      "utf8",
+    );
+    const store = new LlmConfigStore(file);
+    await store.init();
+    expect(store.getPublic().profiles[0]).toMatchObject({
+      reasoningEfforts: ["default", "high"],
+      reasoningEffort: "high",
+    });
+    const raw = JSON.parse(await readFile(file, "utf8")) as {
+      profiles?: Array<{ reasoningEfforts?: string[] }>;
+    };
+    expect(raw.profiles?.[0]?.reasoningEfforts).toEqual(["default", "high"]);
   });
 
   it("migrates retired DeepSeek model aliases", async () => {

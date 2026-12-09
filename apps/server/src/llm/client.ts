@@ -1,4 +1,7 @@
-import type { ChatUsage } from "@codefly/protocol";
+import {
+  DEFAULT_REASONING_EFFORT,
+  type ChatUsage,
+} from "@codefly/protocol";
 import type { LlmInternalConfig } from "./config-store.js";
 
 export interface LlmRequestToolCall {
@@ -208,6 +211,15 @@ export function isDeepSeekThinkingModel(model: string): boolean {
   return /^deepseek-(v4|flash|chat|reasoner)/i.test(model.trim());
 }
 
+/**
+ * Qwen chat templates (vLLM and similar servers) enable thinking by default;
+ * unlike DeepSeek, they ignore a `thinking` request field and need the
+ * template kwarg to turn it off.
+ */
+export function isQwenModel(model: string): boolean {
+  return /qwen/i.test(model.trim());
+}
+
 function responseToolCalls(choice: OpenAiChoice | undefined): LlmToolCall[] {
   const calls = choice?.message?.tool_calls;
   if (!Array.isArray(calls)) return [];
@@ -329,9 +341,50 @@ function bodyFor(
   }
   if (isDeepSeekThinkingModel(config.model)) {
     body.thinking = { type: config.thinking ? "enabled" : "disabled" };
-    if (config.thinking) body.reasoning_effort = config.reasoningEffort;
+  } else if (!config.thinking && isQwenModel(config.model)) {
+    // vLLM/Qwen ignores DeepSeek's `thinking` field for the model itself;
+    // the chat template kwarg is what actually disables its thinking.
+    body.chat_template_kwargs = { enable_thinking: false };
+  }
+  // Reasoning effort is opt-in: `default` omits the field so the provider
+  // applies its own level, while a level the user picked is sent for any
+  // model (custom OpenAI-compatible endpoints included).
+  if (config.thinking && config.reasoningEffort !== DEFAULT_REASONING_EFFORT) {
+    body.reasoning_effort = config.reasoningEffort;
   }
   return body;
+}
+
+/**
+ * `fetch` reports every network failure as "fetch failed"; the real reason
+ * (TLS mismatch, ECONNREFUSED, DNS, …) lives on `cause`.
+ */
+function describeNetworkError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause === undefined) return error.message;
+
+  const details: string[] = [];
+  const collect = (value: unknown): void => {
+    if (value instanceof AggregateError) {
+      for (const inner of value.errors) collect(inner);
+      return;
+    }
+    if (value instanceof Error) {
+      const code = (value as { code?: unknown }).code;
+      const text =
+        typeof code === "string" && code !== ""
+          ? `${code}: ${value.message}`
+          : value.message;
+      if (text !== "") details.push(text);
+      return;
+    }
+    if (typeof value === "string" && value !== "") details.push(value);
+  };
+  collect(cause);
+  return details.length > 0
+    ? `${error.message}（${details.join("；")}）`
+    : error.message;
 }
 
 async function postChat(
@@ -356,7 +409,7 @@ async function postChat(
     if (signal.aborted) {
       throw new LlmError("LLM_ABORTED", "LLM 请求已取消", 499);
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeNetworkError(error);
     throw new LlmError(
       "LLM_NETWORK_ERROR",
       `无法连接模型 API：${redactSecret(message, config.apiKey)}`,

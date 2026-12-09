@@ -39,7 +39,11 @@
   `lang:`、`after:` 等搜索语法；搜索地址与 API Key 在「搜索 API」中单独配置，
   与聊天模型互不复用。
 - **思考模式**：DeepSeek V4 默认开启，思维链流式展示在回复上方，可关闭或调整
-  `low / high / max` 强度。
+  思考强度。内置提供商（目前为 DeepSeek）自带完整的思考等级，无需手动配置；
+  自定义模型初始只有 `default`（不发送 `reasoning_effort`，由服务商决定），可在
+  模型设置中添加任意等级（如 `low`、`medium`、`max`）。输入框右下角的模型菜单
+  用来切换当前等级。vLLM 上的 Qwen 模型关闭思考时会发送
+  `chat_template_kwargs.enable_thinking=false`，该开关才真正生效。
 - **权限与审批**：只读 / 工作区内修改 / 完全权限；`run_command` 与
   `write_file`/`edit_file`/`apply_patch` 都可发起一次性提权审批。
 - **沙箱**：优先 `bwrap`，否则使用 Landlock；两者都不可用时拒绝执行。写围栏限制在
@@ -182,7 +186,8 @@ pnpm start
    OpenAI-compatible 服务（OpenAI、vLLM、Ollama、OpenRouter 等）切到「自定义模型
    API」，手动填写 **Provider ID**、Base URL，再填写 API Key。
 2. 卡片中的「模型」列出该提供商下的模型：可点「添加模型」逐个补充，展开每一行还能设置
-   温度、最大输出 tokens、思考模式与思考强度。厂商预设会带出常用模型，可自行删除或修改。
+   温度、最大输出 tokens、思考模式与思考等级。内置提供商（目前为 DeepSeek）的等级由
+   系统给出，无需手动维护；自定义模型初始只有 `default`，需要自行添加服务商支持的等级。
 3. 「高级设置」中可修改 Base URL 与无输出超时；这些设置对该提供商下的所有模型生效。
    可先「测试连接」再「保存」。
 4. 已添加的提供商可通过卡片上的「编辑」再次打开，或整组「删除」；保存后可在对话输入框
