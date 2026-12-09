@@ -293,6 +293,11 @@ export interface AppState {
     input: LlmProviderSaveInput,
   ): Promise<{ ok: boolean; error?: string }>;
   activateLlmProfile(profileId: string): Promise<boolean>;
+  /** Change the active profile's thinking mode / reasoning effort. */
+  setLlmThinking(
+    thinking: boolean,
+    effort?: ReasoningEffort,
+  ): Promise<boolean>;
   deleteLlmProfile(profileId: string): Promise<boolean>;
   /** Delete several profiles (one provider) with a single notification. */
   deleteLlmProfiles(
@@ -1554,6 +1559,28 @@ export const useAppStore = create<AppState>()((set, get) => {
       const { settings } = await api.activateLlmProfile(profileId);
       set({ llmSettings: settings });
       get().notify("info", `已切换到 ${settings.model}`);
+      return true;
+    } catch (error) {
+      get().notify("error", asApiError(error).message);
+      return false;
+    }
+  },
+
+  setLlmThinking: async (thinking: boolean, effort?: ReasoningEffort) => {
+    const active = get().llmSettings?.profiles.find(
+      (profile) => profile.active,
+    );
+    if (active === undefined) return false;
+    try {
+      const { settings } = await api.updateLlmSettings({
+        providerId: active.providerId,
+        baseUrl: active.baseUrl,
+        model: active.model,
+        profileId: active.id,
+        thinking,
+        ...(effort !== undefined ? { reasoningEffort: effort } : {}),
+      });
+      set({ llmSettings: settings });
       return true;
     } catch (error) {
       get().notify("error", asApiError(error).message);
