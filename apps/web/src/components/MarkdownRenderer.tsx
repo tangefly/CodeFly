@@ -5,7 +5,7 @@ import { createMathPlugin } from "@streamdown/math";
 import "katex/dist/katex.min.css";
 
 const codePlugin = createCodePlugin({
-  themes: ["github-dark", "github-dark"],
+  themes: ["github-light", "github-dark"],
 });
 
 const mathPlugin = createMathPlugin({
@@ -81,7 +81,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     <div className="sd-prose">
       <Streamdown
         plugins={{ code: codePlugin, math: mathPlugin }}
-        shikiTheme={["github-dark", "github-dark"]}
+        shikiTheme={["github-light", "github-dark"]}
         isAnimating={streaming}
       >
         {renderedText}

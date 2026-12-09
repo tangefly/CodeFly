@@ -8,6 +8,16 @@ function num(value: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+/** Reads `--flag` (bare) or `--flag=value` from the process arguments. */
+function cliValue(name: string): string | undefined {
+  const prefix = `${name}=`;
+  for (const arg of process.argv.slice(2)) {
+    if (arg === name) return "";
+    if (arg.startsWith(prefix)) return arg.slice(prefix.length);
+  }
+  return undefined;
+}
+
 function pathList(value: string | undefined): string[] {
   if (value === undefined || value.trim() === "") return [];
   return value
@@ -18,6 +28,20 @@ function pathList(value: string | undefined): string[] {
 
 const repoDataDir = fileURLToPath(new URL("../../../data", import.meta.url));
 
+/**
+ * Token auth is opt-in: the default local server needs no token. Pass
+ * `--token` (or `--token=<value>`) to require one; setting CODEFLY_TOKEN
+ * also enables it and supplies the fixed value.
+ */
+const envToken = process.env.CODEFLY_TOKEN?.trim() || null;
+const tokenFlag = cliValue("--token");
+const authToken =
+  tokenFlag === undefined
+    ? envToken
+    : tokenFlag.trim() ||
+      envToken ||
+      crypto.randomBytes(24).toString("base64url");
+
 export const config = {
   host: process.env.CODEFLY_HOST ?? "127.0.0.1",
   port: num(process.env.CODEFLY_PORT, 8787),
@@ -25,7 +49,12 @@ export const config = {
     ? path.resolve(process.env.CODEFLY_DATA_DIR)
     : repoDataDir,
   devWebUrl: process.env.CODEFLY_DEV_WEB_URL?.replace(/\/+$/, "") ?? null,
-  token: process.env.CODEFLY_TOKEN?.trim() || crypto.randomBytes(24).toString("base64url"),
+  /** Markdown file whose content is the chat-mode system prompt. */
+  chatPromptFile:
+    process.env.CODEFLY_CHAT_PROMPT_FILE?.trim() ||
+    "/home/tanger/workspace/Docs/systemprompt.md",
+  /** null disables bearer-token auth; otherwise the required token. */
+  token: authToken,
   version: "0.1.0",
   approvalTimeoutMs: num(process.env.CODEFLY_APPROVAL_TIMEOUT_MS, 120_000),
   sandbox: {

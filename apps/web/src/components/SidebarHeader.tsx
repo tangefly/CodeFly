@@ -1,7 +1,7 @@
 import { Terminal } from "lucide-react";
 import { ModeSwitcher } from "./ModeSwitcher.js";
 
-export function SidebarHeader({ subtitle }: { subtitle: string }) {
+export function SidebarHeader() {
   return (
     <div className="px-3 pb-2 pt-4">
       <div className="flex items-center gap-2.5 px-1">
@@ -15,7 +15,6 @@ export function SidebarHeader({ subtitle }: { subtitle: string }) {
               v0.1
             </span>
           </div>
-          <p className="text-[10px] text-muted-foreground/70">{subtitle}</p>
         </div>
       </div>
       <div className="mt-3">

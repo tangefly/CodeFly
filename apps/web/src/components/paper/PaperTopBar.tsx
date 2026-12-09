@@ -1,13 +1,11 @@
-import { Activity, Library, Menu, Settings, X } from "lucide-react";
+import { Activity, Menu, X } from "lucide-react";
 import { selectCurrentPaperSession, useAppStore } from "../../lib/store.js";
 import { Button } from "../ui.js";
 
 export function PaperTopBar() {
   const session = useAppStore(selectCurrentPaperSession);
   const paperIndex = useAppStore((state) => state.paperIndex);
-  const paperTotal = useAppStore((state) => state.paperTotal);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
-  const openSettings = useAppStore((state) => state.openSettings);
   const openAudit = useAppStore((state) => state.openAudit);
   const openPaperLibrary = useAppStore((state) => state.openPaperLibrary);
   const openPaperDetail = useAppStore((state) => state.openPaperDetail);
@@ -93,19 +91,6 @@ export function PaperTopBar() {
 
       <div className="flex shrink-0 items-center gap-1.5">
         <Button
-          variant="outline"
-          size="sm"
-          onClick={openPaperLibrary}
-          className="h-8"
-        >
-          <Library className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">论文库</span>
-          <span className="font-mono text-[9px] text-muted-foreground/60">
-            {paperTotal}
-          </span>
-        </Button>
-        <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
-        <Button
           variant="ghost"
           size="icon"
           aria-label="审计日志"
@@ -114,15 +99,6 @@ export function PaperTopBar() {
           onClick={openAudit}
         >
           <Activity className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="设置"
-          title="设置"
-          onClick={openSettings}
-        >
-          <Settings className="h-4 w-4" />
         </Button>
       </div>
     </header>

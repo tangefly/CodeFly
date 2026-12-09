@@ -14,13 +14,13 @@ function toneFor(event: AuditEvent): string {
       : "border-danger/30 bg-danger/10 text-danger";
   }
   if (type === "llm.config.changed" || type === "search.config.changed")
-    return "border-sky-400/25 bg-sky-400/10 text-sky-300";
+    return "border-info/25 bg-info/10 text-info";
   if (type.startsWith("approval")) return "border-warning/30 bg-warning/10 text-warning";
   if (type === "exec.denied" || type === "sandbox.unavailable")
     return "border-danger/30 bg-danger/10 text-danger";
   if (type === "exec.exit") return "border-primary/25 bg-primary/10 text-primary";
-  if (type.startsWith("exec")) return "border-sky-400/25 bg-sky-400/10 text-sky-300";
-  if (type === "fs.write") return "border-violet-400/25 bg-violet-400/10 text-violet-300";
+  if (type.startsWith("exec")) return "border-info/25 bg-info/10 text-info";
+  if (type === "fs.write") return "border-violet/25 bg-violet/10 text-violet";
   return "border-border bg-muted/40 text-muted-foreground";
 }
 
@@ -244,7 +244,7 @@ export function AuditDrawer() {
                   <summary className="cursor-pointer select-none text-[9px] text-muted-foreground/50 hover:text-muted-foreground">
                     详情
                   </summary>
-                  <pre className="mt-1 max-h-40 overflow-auto rounded bg-black/30 p-2 font-mono text-[9px] leading-4 text-muted-foreground/80">
+                  <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted/40 p-2 font-mono text-[9px] leading-4 text-muted-foreground/80">
                     {JSON.stringify(event, null, 2)}
                   </pre>
                 </details>

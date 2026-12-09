@@ -213,7 +213,12 @@ export function ChatConversation() {
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
-        style={{ overflowAnchor: "none" }}
+        style={{
+          overflowAnchor: "none",
+          // The composer floats over this scroll area; reserve its measured
+          // height so the last message can scroll clear above it.
+          paddingBottom: "calc(var(--composer-height, 0px) + 1.5rem)",
+        }}
         className={cn(
           "h-full overflow-y-auto overscroll-contain px-4 py-6 sm:px-6",
           showQuestionNav && "md:pr-14",
@@ -253,13 +258,13 @@ export function ChatConversation() {
               <p className="mx-auto max-w-md text-sm leading-6 text-muted-foreground">
                 {ready
                   ? `当前模型：${llmSettings?.model ?? "未配置"}。消息只会在本机与模型服务之间传输。`
-                  : "还没有配置模型 API，配置后即可开始对话。"}
+                  : "尚未配置模型，请在左下角「设置 → 模型」中添加。"}
               </p>
             </div>
 
             {!ready ? (
               <Button variant="primary" onClick={openLlmSettings}>
-                配置模型 API
+                打开设置
               </Button>
             ) : null}
 
@@ -289,7 +294,7 @@ export function ChatConversation() {
             </div>
           </div>
         ) : (
-          <div className="mx-auto flex max-w-5xl flex-col gap-5 pb-2">
+          <div className="mx-auto flex max-w-[60rem] flex-col gap-5 pb-2">
             {messages.map((message) => (
               <MessageBubble key={message.id} message={message} />
             ))}

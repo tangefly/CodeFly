@@ -22,11 +22,11 @@ function minutesLabel(minutes: number): string {
 }
 
 function itemTone(item: ScheduleAgendaItem): string {
-  if (item.status === "done") return "border-emerald-500/70 bg-emerald-500/[0.06]";
+  if (item.status === "done") return "border-success/70 bg-success/[0.06]";
   if (item.status === "skipped") return "border-border bg-muted/20 opacity-60";
   return item.kind === "fixed"
-    ? "border-teal-500/70 bg-teal-500/[0.06]"
-    : "border-sky-500/70 bg-sky-500/[0.06]";
+    ? "border-teal/70 bg-teal/[0.06]"
+    : "border-info/70 bg-info/[0.06]";
 }
 
 function itemMeta(item: ScheduleAgendaItem): string {
@@ -109,11 +109,11 @@ function DayCard({
               item.parallelBlocks.length > 0 ? (
                 <div
                   key={item.id}
-                  className="flex flex-wrap items-center gap-1.5 rounded-r-md border-l-2 border-teal-500/70 bg-teal-500/[0.06] px-2 py-1"
+                  className="flex flex-wrap items-center gap-1.5 rounded-r-md border-l-2 border-teal/70 bg-teal/[0.06] px-2 py-1"
                 >
                   <span
                     className={cn(
-                      "flex min-w-0 items-center gap-1.5 rounded-md border border-teal-500/50 bg-teal-500/10 px-1.5 py-0.5",
+                      "flex min-w-0 items-center gap-1.5 rounded-md border border-teal/50 bg-teal/10 px-1.5 py-0.5",
                     )}
                     title={`${item.start}-${item.end} ${item.title}`}
                   >
@@ -143,7 +143,7 @@ function DayCard({
                   {item.parallelBlocks.map((block) => (
                     <span
                       key={block.blockId}
-                      className="flex min-w-0 items-center gap-1.5 rounded-md border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.5"
+                      className="flex min-w-0 items-center gap-1.5 rounded-md border border-info/50 bg-info/10 px-1.5 py-0.5"
                       title={`${block.start}-${block.end} ${block.title}`}
                     >
                       <span

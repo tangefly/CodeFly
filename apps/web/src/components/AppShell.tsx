@@ -20,8 +20,8 @@ function NotificationToast() {
         className={cn(
           "flex items-start gap-2.5 rounded-xl border p-3 shadow-2xl backdrop-blur",
           error
-            ? "border-danger/30 bg-[#1b1012]/95"
-            : "border-primary/30 bg-[#0c1713]/95",
+            ? "border-danger/30 bg-elevated/95"
+            : "border-primary/30 bg-elevated/95",
         )}
         role="status"
       >

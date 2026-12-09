@@ -1,17 +1,16 @@
 import { useMemo, useState } from "react";
 import {
-  Loader2,
+  ChevronRight,
   MessageSquare,
-  Plus,
   Settings,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import type { ChatSession } from "@codefly/protocol";
 import { useAppStore } from "../../lib/store.js";
 import { cn, relativeTime } from "../../lib/utils.js";
+import { NewSessionButton } from "../NewSessionButton.js";
 import { SidebarHeader } from "../SidebarHeader.js";
-import { Button, Modal, StatusDot } from "../ui.js";
+import { Button, Modal } from "../ui.js";
 
 /** Sidebar for plain conversations; chat sessions have no workspace. */
 export function ChatSidebar() {
@@ -27,7 +26,7 @@ export function ChatSidebar() {
   const selectSession = useAppStore((state) => state.selectSession);
   const createChatSession = useAppStore((state) => state.createChatSession);
   const chatCreating = useAppStore((state) => state.chatCreating);
-  const openLlmSettings = useAppStore((state) => state.openLlmSettings);
+  const openSettings = useAppStore((state) => state.openSettings);
   const llmSettings = useAppStore((state) => state.llmSettings);
   const chatBusy = useAppStore((state) => state.chatBusy);
   const deleteSession = useAppStore((state) => state.deleteSession);
@@ -60,32 +59,13 @@ export function ChatSidebar() {
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <SidebarHeader subtitle="local chat console" />
+        <SidebarHeader />
 
         <div className="px-3 pb-2">
-          <Button
-            variant="secondary"
-            size="md"
-            className="w-full justify-start border-dashed text-xs"
-            disabled={chatCreating}
+          <NewSessionButton
+            creating={chatCreating}
             onClick={() => void createChatSession()}
-          >
-            {chatCreating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Plus className="h-4 w-4" />
-            )}
-            {chatCreating ? "创建中…" : "新建对话"}
-          </Button>
-        </div>
-
-        <div className="flex items-center justify-between px-4 pb-1 pt-2">
-          <span className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground/60">
-            对话
-          </span>
-          <span className="font-mono text-[10px] text-muted-foreground/50">
-            {sessions.length}
-          </span>
+          />
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -160,27 +140,19 @@ export function ChatSidebar() {
         <div className="border-t border-border/70 p-2.5">
           <button
             type="button"
-            onClick={openLlmSettings}
+            onClick={() => openSettings()}
             className="flex w-full items-center gap-2.5 rounded-xl border border-border/70 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/30"
           >
-            <Sparkles className="h-4 w-4 shrink-0 text-primary" />
+            <Settings className="h-4 w-4 shrink-0 text-primary" />
             <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium">
-                <StatusDot
-                  className={
-                    llmSettings?.configured ? "bg-primary" : "bg-warning"
-                  }
-                  pulse={Boolean(llmSettings?.configured)}
-                />
-                {llmSettings?.configured ? "模型已配置" : "未配置模型"}
-              </span>
+              <span className="block text-[11px] font-medium">设置</span>
               <span className="mt-0.5 block truncate text-[9px] text-muted-foreground/60">
                 {llmSettings?.configured
-                  ? llmSettings.model
-                  : "点击配置模型 API"}
+                  ? `模型：${llmSettings.model}`
+                  : "尚未配置模型"}
               </span>
             </span>
-            <Settings className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
           </button>
         </div>
       </aside>

@@ -72,6 +72,36 @@ describe("LlmConfigStore", () => {
     expect(store.getInternal().apiKey).toBe("local-key");
   });
 
+  it("persists Provider IDs and derives one when omitted", async () => {
+    const store = new LlmConfigStore(file);
+    await store.init();
+
+    const chosen = await store.update({
+      providerId: "my-relay",
+      baseUrl: "https://relay.example.com/v1",
+      model: "my-model",
+    });
+    expect(chosen.providerId).toBe("my-relay");
+    expect(chosen.profiles[0]?.providerId).toBe("my-relay");
+
+    const derived = await store.update({
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-v4-flash",
+    });
+    expect(derived.providerId).toBe("deepseek");
+    expect(
+      derived.profiles.find((profile) => profile.model === "deepseek-v4-flash")
+        ?.providerId,
+    ).toBe("deepseek");
+
+    const raw = JSON.parse(await readFile(file, "utf8")) as {
+      profiles: Array<{ providerId?: string }>;
+    };
+    expect(
+      raw.profiles.some((profile) => profile.providerId === "my-relay"),
+    ).toBe(true);
+  });
+
   it("supports local providers without a key", async () => {
     const store = new LlmConfigStore(file);
     await store.init();

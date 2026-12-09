@@ -447,7 +447,7 @@ function FixedEventEditor({
     "h-8 w-full rounded-lg border border-border bg-background px-2 text-xs focus:border-primary/40 focus:outline-none";
 
   return (
-    <div className="space-y-2 rounded-xl border border-teal-500/30 bg-teal-500/5 p-3">
+    <div className="space-y-2 rounded-xl border border-teal/30 bg-teal/5 p-3">
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1 block text-[10px] text-muted-foreground">标题</span>
@@ -541,7 +541,7 @@ function FixedEventEditor({
           type="checkbox"
           checked={!busy}
           onChange={(event) => setBusy(!event.target.checked)}
-          className="h-3.5 w-3.5 accent-teal-500"
+          className="h-3.5 w-3.5 accent-[var(--teal)]"
         />
         该时段可同时安排任务（如上课不听讲，任务会与课程并列显示）
       </label>
@@ -918,11 +918,11 @@ export function SchedulePanel() {
                         <span className="min-w-0 flex-1 truncate text-[11px]">
                           {event.title}
                         </span>
-                        <span className="rounded bg-teal-500/15 px-1 py-px text-[8px] text-teal-600">
+                        <span className="rounded bg-teal/15 px-1 py-px text-[8px] text-teal">
                           {event.kind === "weekly" ? "每周" : "单次"}
                         </span>
                         {!event.busy ? (
-                          <span className="rounded bg-sky-500/15 px-1 py-px text-[8px] text-sky-600">
+                          <span className="rounded bg-info/15 px-1 py-px text-[8px] text-info">
                             可并行
                           </span>
                         ) : null}

@@ -149,6 +149,13 @@ export const api = {
     return request(`/api/fs/browse${query}`);
   },
 
+  mkdirWorkspace(parent: string, name: string): Promise<{ path: string }> {
+    return request("/api/fs/mkdir", {
+      method: "POST",
+      body: JSON.stringify({ parent, name }),
+    });
+  },
+
   updatePermissions(
     sessionId: string,
     body: { mode: SandboxMode; approvalPolicy?: "ask" | "never"; confirmRisk?: boolean },

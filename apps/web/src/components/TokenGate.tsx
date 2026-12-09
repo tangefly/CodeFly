@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { KeyRound, Loader2, Terminal } from "lucide-react";
 import { useAppStore } from "../lib/store.js";
+import { ThemeToggle } from "./ThemeToggle.js";
 import { Button } from "./ui.js";
 
 export function TokenGate() {
@@ -21,7 +22,10 @@ export function TokenGate() {
   return (
     <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background p-6">
       <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[36rem] -translate-x-1/2 rounded-full bg-primary/10 blur-3xl" />
-      <div className="pointer-events-none absolute bottom-0 right-0 h-72 w-72 rounded-full bg-sky-400/5 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-0 right-0 h-72 w-72 rounded-full bg-info/5 blur-3xl" />
+      <div className="absolute right-4 top-4">
+        <ThemeToggle />
+      </div>
 
       <form
         onSubmit={(event) => void submit(event)}
@@ -86,7 +90,8 @@ export function TokenGate() {
         </Button>
 
         <p className="mt-4 text-center text-[10px] text-muted-foreground/50">
-          服务只监听 127.0.0.1；所有 API 请求都需要 Bearer token。
+          服务只监听 127.0.0.1；本实例已开启令牌验证，所有 API 请求都需要 Bearer
+          token。
         </p>
       </form>
     </div>

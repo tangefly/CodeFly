@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type {
   ChatEvent,
   ChatMessageRecord,
@@ -18,6 +19,7 @@ import {
 } from "./config-store.js";
 import type { MessageStore } from "./messages.js";
 import type { SessionRunLock } from "./run-lock.js";
+import { config as appConfig } from "../config.js";
 
 export interface ChatServiceOptions {
   testMaxTokens: number;
@@ -30,6 +32,21 @@ export interface ChatServiceDeps {
   client: LlmClientLike;
   lock: SessionRunLock;
   options: ChatServiceOptions;
+}
+
+/**
+ * Chat mode takes its system prompt from a plain markdown file, so the wording
+ * can change without touching a saved model profile. A missing or empty file
+ * falls back to the built-in default.
+ */
+function loadChatSystemPrompt(): string {
+  try {
+    const prompt = readFileSync(appConfig.chatPromptFile, "utf8").trim();
+    if (prompt !== "") return prompt;
+  } catch {
+    // Fall through to the built-in prompt.
+  }
+  return DEFAULT_SYSTEM_PROMPT;
 }
 
 /**
@@ -147,7 +164,7 @@ export class ChatService {
       await this.deps.messages.appendMany(session.id, [userMessage, assistantMessage]);
       emit({ type: "chat.started", userMessage, assistantMessage });
 
-      const context = buildContext(config.systemPrompt, prior, content);
+      const context = buildContext(loadChatSystemPrompt(), prior, content);
 
       // Inactivity timeout: re-arm whenever the provider produces output, so
       // a long thinking phase that keeps streaming is never cut off.

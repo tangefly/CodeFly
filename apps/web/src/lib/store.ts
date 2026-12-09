@@ -23,6 +23,7 @@ import type {
   PaperRecord,
   PaperSession,
   PaperUpdateInput,
+  ReasoningEffort,
   SandboxMode,
   SandboxStatus,
   ScheduleEmailSettingsInput,
@@ -109,14 +110,51 @@ export type ChatMessage =
 
 export type AppPhase = "loading" | "token-required" | "error" | "ready";
 
+export type SettingsTab = "general" | "models";
+
+/** One model row in a provider batch save from the settings panel. */
+export interface LlmProviderModelSaveInput {
+  /** Existing profile backing this model, when it has one. */
+  profileId?: string;
+  model: string;
+  temperature: number | null;
+  maxTokens: number | null;
+  thinking: boolean;
+  reasoningEffort: ReasoningEffort;
+}
+
+/**
+ * A provider card save: all of one provider's models, the shared fields, and
+ * the profiles its editor no longer shows. Providers are grouped in the UI
+ * over profiles keyed by Base URL + model, so one card write is several
+ * profile writes plus any deletions.
+ */
+export interface LlmProviderSaveInput {
+  providerId: string;
+  baseUrl: string;
+  /** New key typed in the card; omitted keeps the saved key. */
+  apiKey?: string;
+  /** Remove the saved key from every profile in the provider. */
+  clearApiKey?: boolean;
+  /** Saved profile used to inherit the key for newly added models. */
+  profileId?: string;
+  timeoutMs: number;
+  /** Profiles removed in the editor; deleted before the model writes land. */
+  removeProfileIds: string[];
+  models: LlmProviderModelSaveInput[];
+  /**
+   * Profile to reactivate after the writes. Editing a provider that is not in
+   * use should not move the composer onto one of its models just because the
+   * save path activates what it writes.
+   */
+  restoreActiveProfileId?: string;
+}
+
 interface UiState {
   sidebarOpen: boolean;
-  newSessionOpen: boolean;
   settingsOpen: boolean;
+  settingsTab: SettingsTab;
   auditOpen: boolean;
-  llmSettingsOpen: boolean;
-  agentSettingsOpen: boolean;
-  searchSettingsOpen: boolean;
   paperLibraryOpen: boolean;
   schedulePanelOpen: boolean;
   scheduleEmailSettingsOpen: boolean;
@@ -183,6 +221,8 @@ export interface AppState {
     sort: "added" | "published" | "title" | "lastRead";
   };
   ui: UiState;
+  /** Increments when another surface asks the composer's workspace menu to open. */
+  workspaceMenuRequest: number;
 
   init(): Promise<void>;
   setToken(token: string): Promise<void>;
@@ -194,6 +234,8 @@ export interface AppState {
   createPaperSession(title?: string): Promise<boolean>;
   createScheduleSession(title?: string): Promise<boolean>;
   deleteSession(sessionId: string): Promise<boolean>;
+  /** Delete every Code session bound to a workspace, removing the workspace. */
+  deleteWorkspace(workspaceRoot: string): Promise<boolean>;
   updatePermissions(mode: SandboxMode, confirmRisk?: boolean): Promise<boolean>;
   decideApproval(approvalId: string, decision: ApprovalDecision): Promise<void>;
   answerQuestion(
@@ -246,8 +288,16 @@ export interface AppState {
   closePaperLibrary(): void;
   setPaperQuery(patch: Partial<AppState["paperQuery"]>): void;
   saveLlmSettings(input: LlmSettingsInput): Promise<boolean>;
+  /** Save one provider card as a batch of model profiles, reporting failures inline. */
+  saveLlmProvider(
+    input: LlmProviderSaveInput,
+  ): Promise<{ ok: boolean; error?: string }>;
   activateLlmProfile(profileId: string): Promise<boolean>;
   deleteLlmProfile(profileId: string): Promise<boolean>;
+  /** Delete several profiles (one provider) with a single notification. */
+  deleteLlmProfiles(
+    profileIds: string[],
+  ): Promise<{ ok: boolean; error?: string }>;
   testLlm(input: LlmTestInput): Promise<LlmTestResult>;
   saveSearchSettings(input: SearchSettingsInput): Promise<boolean>;
   testSearch(input: SearchTestInput): Promise<SearchTestResult>;
@@ -258,16 +308,13 @@ export interface AppState {
   clearNotification(): void;
   toggleSidebar(): void;
   closeSidebar(): void;
-  openNewSession(): void;
-  closeNewSession(): void;
-  openSettings(): void;
+  /** Start a Code session in the current workspace, or open the picker. */
+  newAgentSession(): Promise<void>;
+  /** Ask the composer's workspace menu to open (empty Code state). */
+  requestWorkspaceMenu(): void;
+  openSettings(tab?: SettingsTab): void;
   closeSettings(): void;
   openLlmSettings(): void;
-  closeLlmSettings(): void;
-  openSearchSettings(): void;
-  closeSearchSettings(): void;
-  openAgentSettings(): void;
-  closeAgentSettings(): void;
   openAudit(): void;
   closeAudit(): void;
 }
@@ -867,23 +914,18 @@ export const useAppStore = create<AppState>()((set, get) => {
   },
   ui: {
     sidebarOpen: false,
-    newSessionOpen: false,
     settingsOpen: false,
+    settingsTab: "general",
     auditOpen: false,
-    llmSettingsOpen: false,
-    agentSettingsOpen: false,
-    searchSettingsOpen: false,
     paperLibraryOpen: false,
     schedulePanelOpen: false,
     scheduleEmailSettingsOpen: false,
   },
+  workspaceMenuRequest: 0,
 
   init: async () => {
-    if (!getToken()) {
-      set({ phase: "token-required" });
-      return;
-    }
-
+    // Token auth is optional on the server, so do not gate on a stored token:
+    // try the API and fall back to the token screen only on a 401.
     set({ phase: "loading", error: null });
     try {
       const [
@@ -957,8 +999,12 @@ export const useAppStore = create<AppState>()((set, get) => {
     } catch (error) {
       const apiError = asApiError(error);
       if (apiError.status === 401) {
+        const hadToken = getToken() !== null;
         clearToken();
-        set({ phase: "token-required", error: "令牌无效或已过期，请重新输入。" });
+        set({
+          phase: "token-required",
+          error: hadToken ? "令牌无效或已过期，请重新输入。" : null,
+        });
       } else {
         set({ phase: "error", error: apiError.message });
       }
@@ -994,7 +1040,6 @@ export const useAppStore = create<AppState>()((set, get) => {
       ui: {
         ...state.ui,
         sidebarOpen: false,
-        newSessionOpen: false,
       },
     });
     if (current) {
@@ -1056,7 +1101,7 @@ export const useAppStore = create<AppState>()((set, get) => {
             systemMessage(`会话已创建，工作区：${session.workspaceRoot ?? ""}`),
           ],
         },
-        ui: { ...state.ui, newSessionOpen: false, sidebarOpen: false },
+        ui: { ...state.ui, sidebarOpen: false },
       }));
       storeCurrentSessionId("agent", session.id);
       return true;
@@ -1077,7 +1122,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         currentSessionId: session.id,
         chatCreating: false,
         messages: { ...state.messages, [session.id]: [] },
-        ui: { ...state.ui, newSessionOpen: false, sidebarOpen: false },
+        ui: { ...state.ui, sidebarOpen: false },
       }));
       storeCurrentSessionId("chat", session.id);
       return true;
@@ -1099,7 +1144,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         currentSessionId: session.id,
         paperCreating: false,
         messages: { ...state.messages, [session.id]: [] },
-        ui: { ...state.ui, newSessionOpen: false, sidebarOpen: false },
+        ui: { ...state.ui, sidebarOpen: false },
       }));
       storeCurrentSessionId("paper", session.id);
       return true;
@@ -1121,7 +1166,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         currentSessionId: session.id,
         scheduleCreating: false,
         messages: { ...state.messages, [session.id]: [] },
-        ui: { ...state.ui, newSessionOpen: false, sidebarOpen: false },
+        ui: { ...state.ui, sidebarOpen: false },
       }));
       storeCurrentSessionId("schedule", session.id);
       void get().loadScheduleOverview();
@@ -1194,6 +1239,41 @@ export const useAppStore = create<AppState>()((set, get) => {
 
     if (nextId) void get().ensureMessagesLoaded(nextId);
     get().notify("info", "会话已删除");
+    return true;
+  },
+
+  deleteWorkspace: async (workspaceRoot: string) => {
+    const state = get();
+    const targets = state.sessions.filter(
+      (session) =>
+        session.kind === "agent" && session.workspaceRoot === workspaceRoot,
+    );
+    if (targets.length === 0) return false;
+
+    const busy = targets.some(
+      (session) =>
+        state.chatBusy[session.id] ||
+        state.agentBusy[session.id] ||
+        state.paperBusy[session.id] ||
+        state.scheduleBusy[session.id] ||
+        chatAborters.has(session.id) ||
+        agentAborters.has(session.id) ||
+        paperAborters.has(session.id) ||
+        scheduleAborters.has(session.id),
+    );
+    if (busy) {
+      get().notify(
+        "info",
+        "工作区内有会话正在执行回合，请先停止后再删除",
+      );
+      return false;
+    }
+
+    for (const session of targets) {
+      const deleted = await get().deleteSession(session.id);
+      if (!deleted) return false;
+    }
+    get().notify("info", `工作区已删除（${targets.length} 个会话）`);
     return true;
   },
 
@@ -1417,6 +1497,58 @@ export const useAppStore = create<AppState>()((set, get) => {
     }
   },
 
+  saveLlmProvider: async (input: LlmProviderSaveInput) => {
+    // A provider card maps onto profiles keyed by Base URL + model. Model
+    // writes land first and removals after, so a failed write never leaves
+    // the provider short of the profiles that were never replaced. The last
+    // write activates its profile, so the caller orders models to keep the
+    // previous active one when it still exists.
+    try {
+      let settings = get().llmSettings;
+      for (const model of input.models) {
+        const profileId = model.profileId ?? input.profileId;
+        const result = await api.updateLlmSettings({
+          providerId: input.providerId,
+          baseUrl: input.baseUrl,
+          model: model.model,
+          temperature: model.temperature,
+          maxTokens: model.maxTokens,
+          thinking: model.thinking,
+          reasoningEffort: model.reasoningEffort,
+          timeoutMs: input.timeoutMs,
+          ...(input.apiKey !== undefined && input.apiKey !== ""
+            ? { apiKey: input.apiKey }
+            : {}),
+          ...(input.clearApiKey === true ? { clearApiKey: true } : {}),
+          ...(profileId !== undefined ? { profileId } : {}),
+        });
+        settings = result.settings;
+      }
+      for (const profileId of input.removeProfileIds) {
+        const result = await api.deleteLlmProfile(profileId);
+        settings = result.settings;
+      }
+      if (input.restoreActiveProfileId !== undefined) {
+        const result = await api.activateLlmProfile(
+          input.restoreActiveProfileId,
+        );
+        settings = result.settings;
+      }
+      if (settings !== null) set({ llmSettings: settings });
+      get().notify("info", "模型配置已保存");
+      return { ok: true };
+    } catch (error) {
+      // A batch can fail halfway; resync so the panel reflects what landed.
+      try {
+        const { settings } = await api.getLlmSettings();
+        set({ llmSettings: settings });
+      } catch {
+        // Keep the last known snapshot.
+      }
+      return { ok: false, error: asApiError(error).message };
+    }
+  },
+
   activateLlmProfile: async (profileId: string) => {
     try {
       const { settings } = await api.activateLlmProfile(profileId);
@@ -1438,6 +1570,27 @@ export const useAppStore = create<AppState>()((set, get) => {
     } catch (error) {
       get().notify("error", asApiError(error).message);
       return false;
+    }
+  },
+
+  deleteLlmProfiles: async (profileIds: string[]) => {
+    try {
+      let settings = get().llmSettings;
+      for (const profileId of profileIds) {
+        const result = await api.deleteLlmProfile(profileId);
+        settings = result.settings;
+      }
+      if (settings !== null) set({ llmSettings: settings });
+      get().notify("info", "模型提供商已删除");
+      return { ok: true };
+    } catch (error) {
+      try {
+        const { settings } = await api.getLlmSettings();
+        set({ llmSettings: settings });
+      } catch {
+        // Keep the last known snapshot.
+      }
+      return { ok: false, error: asApiError(error).message };
     }
   },
 
@@ -1833,9 +1986,6 @@ export const useAppStore = create<AppState>()((set, get) => {
         ...state.ui,
         scheduleEmailSettingsOpen: true,
         settingsOpen: false,
-        llmSettingsOpen: false,
-        searchSettingsOpen: false,
-        agentSettingsOpen: false,
       },
     }));
     void get().loadScheduleEmailSettings();
@@ -1898,52 +2048,48 @@ export const useAppStore = create<AppState>()((set, get) => {
     set((state) => ({ ui: { ...state.ui, sidebarOpen: !state.ui.sidebarOpen } })),
   closeSidebar: () =>
     set((state) => ({ ui: { ...state.ui, sidebarOpen: false } })),
-  openNewSession: () =>
-    set((state) => ({ ui: { ...state.ui, newSessionOpen: true } })),
-  closeNewSession: () =>
-    set((state) => ({ ui: { ...state.ui, newSessionOpen: false } })),
-  openSettings: () =>
-    set((state) => ({ ui: { ...state.ui, settingsOpen: true } })),
+
+  /**
+   * New Code session without a modal: start a blank session in the current
+   * workspace, or open the composer's workspace picker when there is no
+   * workspace yet (deepseek-harness's inline new-session flow).
+   */
+  newAgentSession: async () => {
+    const state = get();
+    const current =
+      state.sessions.find(
+        (session) =>
+          session.kind === "agent" &&
+          session.id === state.currentSessionId,
+      ) ?? state.sessions.find((session) => session.kind === "agent");
+    if (current && current.kind === "agent") {
+      await get().createSession(current.workspaceRoot);
+      return;
+    }
+    get().requestWorkspaceMenu();
+  },
+
+  requestWorkspaceMenu: () =>
+    set((state) => ({
+      workspaceMenuRequest: state.workspaceMenuRequest + 1,
+    })),
+
+  openSettings: (tab = "general") =>
+    set((state) => ({
+      ui: { ...state.ui, settingsOpen: true, settingsTab: tab },
+    })),
   closeSettings: () =>
     set((state) => ({ ui: { ...state.ui, settingsOpen: false } })),
+  // Model-config callers land on the Models tab of the unified settings view.
   openLlmSettings: () =>
     set((state) => ({
       ui: {
         ...state.ui,
-        llmSettingsOpen: true,
-        settingsOpen: false,
-        searchSettingsOpen: false,
+        settingsOpen: true,
+        settingsTab: "models",
         scheduleEmailSettingsOpen: false,
       },
     })),
-  closeLlmSettings: () =>
-    set((state) => ({ ui: { ...state.ui, llmSettingsOpen: false } })),
-  openSearchSettings: () =>
-    set((state) => ({
-      ui: {
-        ...state.ui,
-        searchSettingsOpen: true,
-        settingsOpen: false,
-        llmSettingsOpen: false,
-        agentSettingsOpen: false,
-        scheduleEmailSettingsOpen: false,
-      },
-    })),
-  closeSearchSettings: () =>
-    set((state) => ({ ui: { ...state.ui, searchSettingsOpen: false } })),
-  openAgentSettings: () =>
-    set((state) => ({
-      ui: {
-        ...state.ui,
-        agentSettingsOpen: true,
-        settingsOpen: false,
-        llmSettingsOpen: false,
-        searchSettingsOpen: false,
-        scheduleEmailSettingsOpen: false,
-      },
-    })),
-  closeAgentSettings: () =>
-    set((state) => ({ ui: { ...state.ui, agentSettingsOpen: false } })),
   openAudit: () => {
     set((state) => ({ ui: { ...state.ui, auditOpen: true } }));
     void get().refreshAudit();

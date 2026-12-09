@@ -138,7 +138,7 @@ export function ApprovalDialog() {
         </div>
 
         {approval.command ? (
-          <div className="overflow-hidden rounded-lg border border-border bg-[#080a0f]">
+          <div className="overflow-hidden rounded-lg border border-border bg-panel">
             <div className="flex items-center gap-1.5 border-b border-border/60 px-3 py-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/70">
               <Terminal className="h-3 w-3" />
               命令

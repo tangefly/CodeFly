@@ -34,9 +34,9 @@ export function UsageBar({ messages }: { messages: ChatMessage[] }) {
       ) : null}
       {sessionUsage.promptTokens > 0 ? (
         <span
-          title={`${sessionUsage.promptTokens} prompt tokens（本会话所有请求的上下文之和，包含缓存命中）`}
+          title={`${sessionUsage.promptTokens} input tokens（本会话所有请求的累计输入，包含缓存命中）`}
         >
-          累积上下文 {formatTokens(sessionUsage.promptTokens)} tok
+          累计输入 {formatTokens(sessionUsage.promptTokens)} tok
         </span>
       ) : null}
       {sessionUsage.completionTokens > 0 ? (

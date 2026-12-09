@@ -80,7 +80,7 @@ function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
         break;
       }
     }
-    const answer =
+    let answer =
       answerIndex >= 0 && run[answerIndex]?.kind === "assistant"
         ? (run[answerIndex] as AssistantMessage)
         : undefined;
@@ -90,6 +90,26 @@ function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
     if (!hasTools) {
       for (const entry of run) items.push({ kind: "message", message: entry });
       continue;
+    }
+
+    // The final reasoning happens just before the visible answer, so it
+    // belongs to the work process too: keep only the answer text below the
+    // disclosure, and append the reasoning as the process's last step.
+    if (
+      answer !== undefined &&
+      answer.text.trim() !== "" &&
+      answer.reasoning?.trim()
+    ) {
+      const reasoningStep: AssistantMessage = {
+        ...answer,
+        id: `${answer.id}__process`,
+        text: "",
+        toolCalls: undefined,
+        error: undefined,
+        cancelled: false,
+      };
+      answer = { ...answer, reasoning: undefined };
+      activity.push(reasoningStep);
     }
 
     items.push({
@@ -119,7 +139,7 @@ export function AgentTimeline({
     },
   );
   const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
-  const openNewSession = useAppStore((state) => state.openNewSession);
+  const newAgentSession = useAppStore((state) => state.newAgentSession);
   const createPaperSession = useAppStore((state) => state.createPaperSession);
   const createScheduleSession = useAppStore(
     (state) => state.createScheduleSession,
@@ -150,7 +170,7 @@ export function AgentTimeline({
         : sendSchedule;
   const newSession =
     mode === "agent"
-      ? openNewSession
+      ? newAgentSession
       : mode === "paper"
         ? () => void createPaperSession()
         : () => void createScheduleSession();
@@ -338,7 +358,12 @@ export function AgentTimeline({
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
-        style={{ overflowAnchor: "none" }}
+        style={{
+          overflowAnchor: "none",
+          // The composer floats over this scroll area; reserve its measured
+          // height so the last item can scroll clear above it.
+          paddingBottom: "calc(var(--composer-height, 0px) + 1.5rem)",
+        }}
         className={cn(
           "h-full overflow-y-auto overscroll-contain px-4 py-6 sm:px-6",
           showQuestionNav && "md:pr-14",
@@ -562,12 +587,12 @@ export function AgentTimeline({
           )}
         </div>
       ) : (
-        <div className="mx-auto flex max-w-5xl flex-col gap-5 pb-2">
+        <div className="mx-auto flex max-w-[60rem] flex-col gap-5 pb-2">
           {timeline.map((item, index) =>
             item.kind === "message" ? (
               <MessageBubble key={item.message.id} message={item.message} />
             ) : (
-              <div key={item.id} className="flex flex-col gap-3">
+              <div key={item.id} className="flex flex-col gap-2">
                 <TurnActivity
                   messages={item.activity}
                   final={item.answer}

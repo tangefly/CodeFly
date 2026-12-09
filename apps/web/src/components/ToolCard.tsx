@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
-  ChevronRight,
   Copy,
   FileText,
   Folder,
@@ -14,6 +13,7 @@ import {
   Search,
   SquareTerminal,
   Terminal,
+  Wrench,
 } from "lucide-react";
 import type { ToolMessage } from "../lib/store.js";
 import {
@@ -24,8 +24,8 @@ import {
 } from "../lib/tool-labels.js";
 import { cn, formatDuration } from "../lib/utils.js";
 import { PaperToolCard } from "./paper/PaperToolCard.js";
+import { ProcessRow, ProcessRowAction } from "./ProcessRow.js";
 import { ScheduleToolCard } from "./schedule/ScheduleToolCard.js";
-import { Button } from "./ui.js";
 
 export const TOOL_LABEL: Record<string, string> = {
   ...PAPER_TOOL_LABEL,
@@ -60,31 +60,208 @@ function parseArguments(raw: string): Record<string, unknown> {
   }
 }
 
-function statusMeta(message: ToolMessage): {
-  label: string;
-  className: string;
-} {
-  switch (message.status) {
-    case "running":
-      return {
-        label: "执行中",
-        className: "border-sky-400/30 bg-sky-400/10 text-sky-300",
-      };
-    case "cancelled":
-      return {
-        label: "已取消",
-        className: "border-border bg-muted/40 text-muted-foreground",
-      };
-    case "error":
-      return {
-        label: "失败",
-        className: "border-danger/35 bg-danger/10 text-danger",
-      };
+function firstLine(text: string): string {
+  const line = text.trim().split("\n")[0] ?? "";
+  return line.length > 160 ? `${line.slice(0, 160)}…` : line;
+}
+
+function stringArg(
+  args: Record<string, unknown>,
+  ...keys: string[]
+): string | undefined {
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === "string" && value.trim() !== "") return value;
+  }
+  return undefined;
+}
+
+function metaString(meta: Record<string, unknown>, key: string): string | undefined {
+  const value = meta[key];
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+function diffTotals(diff: string): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
+    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
+  }
+  return { added, removed };
+}
+
+interface ToolFacts {
+  args: Record<string, unknown>;
+  meta: Record<string, unknown>;
+  command?: string;
+  path?: string;
+  pattern?: string;
+  query?: string;
+  url?: string;
+  jobId?: string;
+  diff?: string;
+  todos?: Array<{ content: string; status: string }>;
+  imageDataUrl?: string;
+  totalLines?: number;
+  matches?: number;
+  resultCount?: number;
+  exitCode?: number;
+  durationMs?: number;
+  denied: boolean;
+}
+
+function readFacts(message: ToolMessage): ToolFacts {
+  const args = parseArguments(message.arguments);
+  const meta = message.meta ?? {};
+  const diff = typeof meta.diff === "string" && meta.diff !== "" ? meta.diff : undefined;
+  const todos = Array.isArray(meta.todos)
+    ? (meta.todos as Array<{ content: string; status: string }>)
+    : undefined;
+  return {
+    args,
+    meta,
+    command:
+      typeof meta.command === "string"
+        ? meta.command
+        : stringArg(args, "command", "cmd"),
+    path: typeof meta.path === "string" ? meta.path : stringArg(args, "path", "file"),
+    pattern: stringArg(args, "pattern", "glob"),
+    query:
+      message.toolName === "web_search"
+        ? stringArg(args, "query") ?? metaString(meta, "query")
+        : undefined,
+    url: message.toolName === "web_fetch" ? stringArg(args, "url") : undefined,
+    jobId: typeof meta.jobId === "string" ? meta.jobId : stringArg(args, "job_id"),
+    diff,
+    todos,
+    imageDataUrl:
+      message.toolName === "read_image" && typeof meta.imageDataUrl === "string"
+        ? meta.imageDataUrl
+        : undefined,
+    totalLines:
+      typeof meta.totalLines === "number" ? meta.totalLines : undefined,
+    matches: typeof meta.matches === "number" ? meta.matches : undefined,
+    resultCount:
+      typeof meta.resultCount === "number" ? meta.resultCount : undefined,
+    exitCode: typeof meta.exitCode === "number" ? meta.exitCode : undefined,
+    durationMs:
+      typeof meta.durationMs === "number" ? meta.durationMs : undefined,
+    denied: meta.denied === true,
+  };
+}
+
+/** The single line shown after the tool name in a collapsed row. */
+function summaryText(message: ToolMessage, facts: ToolFacts): string {
+  const { args, meta } = facts;
+  switch (message.toolName) {
+    case "run_command":
+      return facts.command?.split("\n")[0] ?? "";
+    case "list_files":
+      return facts.path ?? ".";
+    case "read_file":
+    case "write_file":
+    case "edit_file":
+    case "apply_patch":
+    case "read_image":
+      return facts.path ?? "";
+    case "grep":
+    case "glob":
+      return facts.pattern
+        ? `${facts.pattern}${facts.path ? ` · ${facts.path}` : ""}`
+        : facts.path ?? "";
+    case "web_search":
+      return facts.query
+        ? `“${facts.query}”${
+            facts.resultCount !== undefined ? ` · ${facts.resultCount} 条` : ""
+          }`
+        : "";
+    case "web_fetch": {
+      const status =
+        typeof meta.statusCode === "number" ? ` · HTTP ${meta.statusCode}` : "";
+      return facts.url ? `${facts.url}${status}` : "";
+    }
+    case "job_output":
+    case "job_list":
+    case "job_kill":
+    case "write_stdin":
+      return facts.jobId ? `job ${facts.jobId}` : "";
+    case "todo_write": {
+      const items =
+        facts.todos ??
+        (Array.isArray(args.todos)
+          ? (args.todos as Array<{ content: string; status: string }>)
+          : []);
+      if (items.length === 0) return "";
+      const done = items.filter((todo) => todo.status === "completed").length;
+      const current = items.find((todo) => todo.status === "in_progress");
+      return `${done}/${items.length} 已完成${
+        current ? ` · ${current.content}` : ""
+      }`;
+    }
+    case "ask_user_question": {
+      const questions = Array.isArray(meta.questions)
+        ? (meta.questions as Array<{ question?: string }>)
+        : Array.isArray(args.questions)
+          ? (args.questions as Array<{ question?: string }>)
+          : [];
+      return questions[0]?.question ?? "";
+    }
+    default: {
+      if (facts.path) return facts.path;
+      if (facts.command) return facts.command;
+      const first = Object.values(args).find(
+        (value) => typeof value === "string" && value.trim() !== "",
+      );
+      return typeof first === "string" ? first : "";
+    }
+  }
+}
+
+function toolIcon(message: ToolMessage): ReactNode {
+  const kind = message.meta?.kind;
+  if (kind === "error") return <AlertTriangle className="h-3.5 w-3.5" />;
+  if (kind === "command" || kind === "job") {
+    return <SquareTerminal className="h-3.5 w-3.5" />;
+  }
+  if (kind === "read" || kind === "write" || kind === "edit" || kind === "patch") {
+    return <FileText className="h-3.5 w-3.5" />;
+  }
+  if (kind === "list" || kind === "glob") return <Folder className="h-3.5 w-3.5" />;
+  if (kind === "grep") return <Search className="h-3.5 w-3.5" />;
+  if (kind === "search" || kind === "fetch") return <Globe className="h-3.5 w-3.5" />;
+  if (kind === "image") return <ImageIcon className="h-3.5 w-3.5" />;
+  if (kind === "todo") return <ListTodo className="h-3.5 w-3.5" />;
+  if (kind === "question") return <MessageCircleQuestion className="h-3.5 w-3.5" />;
+
+  switch (message.toolName) {
+    case "run_command":
+    case "job_output":
+    case "job_list":
+    case "job_kill":
+    case "write_stdin":
+      return <SquareTerminal className="h-3.5 w-3.5" />;
+    case "todo_write":
+      return <ListTodo className="h-3.5 w-3.5" />;
+    case "ask_user_question":
+      return <MessageCircleQuestion className="h-3.5 w-3.5" />;
+    case "web_search":
+    case "web_fetch":
+      return <Globe className="h-3.5 w-3.5" />;
+    case "read_image":
+      return <ImageIcon className="h-3.5 w-3.5" />;
+    case "grep":
+      return <Search className="h-3.5 w-3.5" />;
+    case "list_files":
+    case "glob":
+      return <Folder className="h-3.5 w-3.5" />;
+    case "read_file":
+    case "write_file":
+    case "edit_file":
+    case "apply_patch":
+      return <FileText className="h-3.5 w-3.5" />;
     default:
-      return {
-        label: "完成",
-        className: "border-primary/30 bg-primary/10 text-primary",
-      };
+      return <Wrench className="h-3.5 w-3.5" />;
   }
 }
 
@@ -100,64 +277,52 @@ export function ToolCard({ message }: { message: ToolMessage }) {
 
 function StandardToolCard({ message }: { message: ToolMessage }) {
   const [copied, setCopied] = useState(false);
-  const [commandOpen, setCommandOpen] = useState(false);
-  const [outputOpen, setOutputOpen] = useState(message.status === "error");
+  const [open, setOpen] = useState(false);
 
-  useEffect(() => {
-    if (message.status === "error") setOutputOpen(true);
-  }, [message.status]);
-  const meta = message.meta ?? {};
-  const args = parseArguments(message.arguments);
+  const facts = useMemo(() => readFacts(message), [message]);
   const label = TOOL_LABEL[message.toolName] ?? message.toolName;
-  const status = statusMeta(message);
-  const diff = typeof meta.diff === "string" && meta.diff !== "" ? meta.diff : undefined;
-  const todos = Array.isArray(meta.todos)
-    ? (meta.todos as Array<{ content: string; status: string }>)
-    : undefined;
-  const jobId = typeof meta.jobId === "string" ? meta.jobId : undefined;
-  const jobRunning = meta.running === true;
-  const command =
-    typeof meta.command === "string"
-      ? meta.command
-      : typeof args.command === "string"
-        ? args.command
-        : undefined;
-  const targetPath =
-    typeof meta.path === "string"
-      ? meta.path
-      : typeof args.path === "string"
-        ? args.path
-        : undefined;
-  const pattern =
-    typeof args.pattern === "string" ? args.pattern : undefined;
-  const searchQuery =
-    message.toolName === "web_search"
-      ? typeof args.query === "string"
-        ? args.query
-        : typeof meta.query === "string"
-          ? meta.query
-          : undefined
-      : undefined;
-  const fetchUrl =
-    message.toolName === "web_fetch"
-      ? typeof args.url === "string"
-        ? args.url
-        : typeof meta.url === "string"
-          ? meta.url
-          : undefined
-      : undefined;
-  const imageDataUrl =
-    message.toolName === "read_image" && typeof meta.imageDataUrl === "string"
-      ? meta.imageDataUrl
-      : undefined;
+  const summary = useMemo(() => {
+    const text = summaryText(message, facts);
+    if (message.status === "error" && !text) return firstLine(message.content);
+    return text;
+  }, [message, facts]);
+
+  const totals = useMemo(
+    () => (facts.diff ? diffTotals(facts.diff) : null),
+    [facts.diff],
+  );
+  const commandOutput = useMemo(() => {
+    if (message.toolName !== "run_command") return undefined;
+    const stdout = typeof facts.meta.stdout === "string" ? facts.meta.stdout : "";
+    const stderr = typeof facts.meta.stderr === "string" ? facts.meta.stderr : "";
+    if (stdout !== "" || stderr !== "") {
+      return { stdout, stderr, fallback: false as const };
+    }
+    return {
+      stdout: "",
+      stderr: "",
+      fallback: message.content.trim() !== "",
+    };
+  }, [message.toolName, message.content, facts.meta.stdout, facts.meta.stderr]);
+
+  // A failed non-command call reads better as its first result line
+  // ("permission denied", "file not found") than as its argument.
+  const summaryForRow =
+    message.status === "error" && message.toolName !== "run_command"
+      ? firstLine(message.content) || summary
+      : summary;
+
+  const expandable =
+    alreadyHasBody(message, facts) || message.content.trim() !== "";
 
   const copyText = (): void => {
     const text =
       message.toolName === "run_command"
-        ? [meta.stdout, meta.stderr].filter(Boolean).join("\n") || message.content
+        ? [facts.meta.stdout, facts.meta.stderr].filter(Boolean).join("\n") ||
+          message.content
         : message.content;
-    navigator.clipboard
-      .writeText(text)
+    void navigator.clipboard
+      ?.writeText(text)
       .then(() => {
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1500);
@@ -165,355 +330,263 @@ function StandardToolCard({ message }: { message: ToolMessage }) {
       .catch(() => undefined);
   };
 
-  const Icon =
-    message.toolName === "run_command" ||
-    message.toolName === "job_output" ||
-    message.toolName === "job_list" ||
-    message.toolName === "job_kill" ||
-    message.toolName === "write_stdin"
-      ? SquareTerminal
-      : message.toolName === "todo_write"
-        ? ListTodo
-        : message.toolName === "ask_user_question"
-          ? MessageCircleQuestion
-          : message.toolName === "web_search" || message.toolName === "web_fetch"
-            ? Globe
-            : message.toolName === "read_image"
-              ? ImageIcon
-              : message.toolName === "grep"
-                ? Search
-                : message.toolName === "list_files" ||
-                    message.toolName === "glob"
-                  ? Folder
-                  : message.toolName === "read_file" ||
-                      message.toolName === "write_file" ||
-                      message.toolName === "edit_file" ||
-                      message.toolName === "apply_patch"
-                    ? FileText
-                    : AlertTriangle;
-
-  const showFileContent =
-    message.toolName === "read_file" ||
-    message.toolName === "list_files" ||
-    message.toolName === "write_file" ||
-    message.toolName === "edit_file" ||
-    message.toolName === "apply_patch" ||
-    message.toolName === "grep" ||
-    message.toolName === "glob" ||
-    message.toolName === "web_search" ||
-    message.toolName === "web_fetch";
-
-  /** Shared collapsible "result" section for file tools and unknown tools. */
-  const renderCollapsibleResult = (label: string) => (
-    <div className="border-t border-border/60 bg-[#080a0f]">
-      <div className="flex items-center gap-2 px-3 py-2">
-        <button
-          type="button"
-          onClick={() => setOutputOpen((value) => !value)}
-          aria-expanded={outputOpen}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-          title={outputOpen ? "收起输出" : "展开输出"}
-        >
-          <ChevronRight
-            className={cn(
-              "h-3 w-3 shrink-0 text-muted-foreground/70 transition-transform",
-              outputOpen && "rotate-90",
-            )}
-          />
-          <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground/60">
-            {label}
-          </span>
-          {message.status === "error" ? (
-            <span className="font-mono text-[9px] text-danger/80">失败</span>
-          ) : null}
-          {!outputOpen ? (
-            <span className="truncate font-mono text-[9px] text-muted-foreground/45">
-              点击展开
-            </span>
-          ) : null}
-        </button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="复制工具输出"
-          title="复制工具输出"
-          className="h-6 w-6 shrink-0 text-muted-foreground"
-          onClick={copyText}
-        >
-          {copied ? (
-            <Check className="h-3 w-3 text-primary" />
-          ) : (
-            <Copy className="h-3 w-3" />
-          )}
-        </Button>
-      </div>
-      {outputOpen ? (
-        <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-[11px] leading-5 text-foreground/85">
-          {message.content || "(empty)"}
-        </pre>
+  const suffix = (
+    <>
+      {typeof facts.matches === "number" ? (
+        <span>{facts.matches} 处</span>
       ) : null}
-    </div>
+      {facts.totalLines !== undefined ? <span>{facts.totalLines} 行</span> : null}
+      {totals !== null ? (
+        <span className="font-mono">
+          <span className="text-primary/75">+{totals.added}</span>{" "}
+          <span className="text-danger/75">-{totals.removed}</span>
+        </span>
+      ) : null}
+      {facts.exitCode !== undefined &&
+      (facts.exitCode !== 0 || message.status === "error") ? (
+        <span className={facts.exitCode === 0 ? undefined : "text-danger/80"}>
+          exit {facts.exitCode}
+        </span>
+      ) : null}
+      {message.status === "cancelled" ? <span>已取消</span> : null}
+      {message.status === "error" && facts.exitCode === undefined ? (
+        <AlertTriangle className="h-3 w-3 text-danger/80" />
+      ) : null}
+      {facts.durationMs !== undefined && message.status !== "running" ? (
+        <span>{formatDuration(facts.durationMs)}</span>
+      ) : null}
+      {facts.meta.running === true ? (
+        <span className="inline-flex items-center gap-1 text-info/80">
+          <Loader2 className="h-2.5 w-2.5 animate-spin" />
+          运行中
+        </span>
+      ) : null}
+    </>
   );
 
   return (
-    <div className="cf-fade-up overflow-hidden rounded-xl border border-border bg-card/70">
-      <div className="flex items-start gap-2.5 px-3.5 py-2.5">
-        <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-black/30 text-sky-300/90">
-          <Icon className="h-3 w-3" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-foreground">{label}</span>
-            <span className="font-mono text-[9px] text-muted-foreground/60">
-              {message.toolName}
-            </span>
-          </div>
-          {command ? (
-            <button
-              type="button"
-              onClick={() => setCommandOpen((value) => !value)}
-              aria-expanded={commandOpen}
-              title={commandOpen ? "收起完整命令" : "展开完整命令"}
-              className="mt-0.5 flex w-full items-start gap-1.5 text-left"
-            >
-              <ChevronRight
-                className={cn(
-                  "mt-[3px] h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform",
-                  commandOpen && "rotate-90",
-                )}
-              />
-              <code
-                className={cn(
-                  "min-w-0 flex-1 font-mono text-[11px] text-foreground/75",
-                  commandOpen
-                    ? "max-h-60 overflow-auto whitespace-pre-wrap break-words"
-                    : "truncate",
-                )}
-              >
-                <span className="mr-1 text-primary/60">$</span>
-                {command}
-              </code>
-            </button>
-          ) : fetchUrl ? (
-            <a
-              href={fetchUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-0.5 block truncate font-mono text-[11px] text-foreground/75 hover:text-primary"
-              title={fetchUrl}
-            >
-              {fetchUrl}
-              {typeof meta.statusCode === "number" ? (
-                <span className="text-muted-foreground/60">
-                  {" "}
-                  · HTTP {meta.statusCode}
-                </span>
-              ) : null}
-            </a>
-          ) : searchQuery ? (
-            <code
-              className="mt-0.5 block truncate font-mono text-[11px] text-foreground/75"
-              title={searchQuery}
-            >
-              <span className="text-primary/60">“</span>
-              {searchQuery}
-              <span className="text-primary/60">”</span>
-              {typeof meta.resultCount === "number" ? (
-                <span className="text-muted-foreground/60">
-                  {" "}
-                  · {meta.resultCount} 条结果
-                </span>
-              ) : null}
-            </code>
-          ) : pattern ? (
-            <code
-              className="mt-0.5 block truncate font-mono text-[11px] text-foreground/75"
-              title={targetPath}
-            >
-              {message.toolName === "grep" ? (
-                <span className="text-primary/60">/</span>
-              ) : null}
-              {pattern}
-              {message.toolName === "grep" ? (
-                <span className="text-primary/60">/</span>
-              ) : null}
-              {targetPath ? (
-                <span className="text-muted-foreground/60"> · {targetPath}</span>
-              ) : null}
-            </code>
-          ) : targetPath ? (
-            <code className="mt-0.5 block truncate font-mono text-[11px] text-foreground/75">
-              {targetPath}
-            </code>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {typeof meta.durationMs === "number" ? (
-            <span className="text-[9px] text-muted-foreground/60">
-              {formatDuration(meta.durationMs)}
-            </span>
-          ) : null}
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[9px] font-medium",
-              status.className,
-            )}
+    <ProcessRow
+      icon={
+        <span
+          className={cn(
+            message.status === "running" && "text-primary/80",
+            message.status === "error" && "text-danger/80",
+          )}
+        >
+          {toolIcon(message)}
+        </span>
+      }
+      title={label}
+      summary={summaryForRow}
+      suffix={suffix}
+      status={message.status === "complete" ? undefined : message.status}
+      open={open}
+      expandable={expandable}
+      onToggle={() => setOpen((value) => !value)}
+      action={
+        message.content.trim() !== "" ||
+        facts.meta.stdout !== undefined ||
+        facts.meta.stderr !== undefined ? (
+          <ProcessRowAction
+            label={copied ? "已复制" : "复制工具输出"}
+            active={copied}
+            onClick={copyText}
           >
-            {message.status === "running" ? (
-              <Loader2 className="h-2.5 w-2.5 animate-spin" />
-            ) : message.status === "complete" ? (
-              <Check className="h-2.5 w-2.5" />
+            {copied ? (
+              <Check className="h-3 w-3 text-primary" />
             ) : (
-              <AlertTriangle className="h-2.5 w-2.5" />
+              <Copy className="h-3 w-3" />
             )}
-            {status.label}
-          </span>
+          </ProcessRowAction>
+        ) : undefined
+      }
+    >
+      <ToolBody
+        message={message}
+        facts={facts}
+        totals={totals}
+        commandOutput={commandOutput}
+      />
+    </ProcessRow>
+  );
+}
+
+function alreadyHasBody(message: ToolMessage, facts: ToolFacts): boolean {
+  return (
+    message.toolName === "run_command" ||
+    facts.diff !== undefined ||
+    facts.todos !== undefined ||
+    facts.imageDataUrl !== undefined ||
+    facts.jobId !== undefined
+  );
+}
+
+function ToolBody({
+  message,
+  facts,
+  totals,
+  commandOutput,
+}: {
+  message: ToolMessage;
+  facts: ToolFacts;
+  totals: { added: number; removed: number } | null;
+  commandOutput:
+    | { stdout: string; stderr: string; fallback: boolean }
+    | undefined;
+}) {
+  if (facts.diff) {
+    return (
+      <>
+        <DiffView diff={facts.diff} totals={totals} />
+        {message.status === "error" && message.content.trim() !== "" ? (
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-danger/20 bg-danger/5 px-2.5 py-2 font-mono text-[11px] leading-5 text-danger/90">
+            {message.content}
+          </pre>
+        ) : null}
+      </>
+    );
+  }
+  if (facts.todos) {
+    return <TodoChecklist todos={facts.todos} />;
+  }
+  if (facts.imageDataUrl) {
+    return (
+      <div className="space-y-1.5 py-1">
+        <img
+          src={facts.imageDataUrl}
+          alt={facts.path ?? "image"}
+          className="max-h-72 w-auto max-w-full rounded-md border border-border/60 object-contain"
+        />
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground/60">
+          {typeof facts.meta.width === "number" &&
+          typeof facts.meta.height === "number" ? (
+            <span>
+              {facts.meta.width}×{facts.meta.height}
+            </span>
+          ) : null}
+          {typeof facts.meta.mime === "string" ? (
+            <span>{facts.meta.mime}</span>
+          ) : null}
+          {typeof facts.meta.bytes === "number" ? (
+            <span>{Math.round(facts.meta.bytes / 1024)} KB</span>
+          ) : null}
         </div>
       </div>
+    );
+  }
+  if (commandOutput) {
+    return (
+      <CommandOutput
+        command={facts.command ?? ""}
+        message={message}
+        facts={facts}
+        output={commandOutput}
+      />
+    );
+  }
+  if (facts.jobId) {
+    return (
+      <>
+        <div className="flex items-center gap-2 py-1 font-mono text-[10px] text-muted-foreground/80">
+          <SquareTerminal className="h-3 w-3 text-info/80" />
+          <span>job {facts.jobId}</span>
+          {facts.meta.running === true ? (
+            <span className="text-info">运行中</span>
+          ) : (
+            <span>已结束</span>
+          )}
+        </div>
+        {message.content.trim() !== "" ? (
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-panel/70 px-2.5 py-2 font-mono text-[11px] leading-5 text-foreground/85">
+            {message.content}
+          </pre>
+        ) : null}
+      </>
+    );
+  }
+  if (message.content.trim() !== "") {
+    return (
+      <div className="overflow-hidden rounded-lg border border-border/60 bg-panel/70">
+        <pre
+          className={cn(
+            "max-h-64 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11px] leading-5",
+            message.status === "error" || facts.denied
+              ? "text-danger/90"
+              : "text-foreground/85",
+          )}
+        >
+          {message.content}
+        </pre>
+      </div>
+    );
+  }
+  return null;
+}
 
-      {todos ? <TodoChecklist todos={todos} /> : null}
-
-      {diff ? <DiffView diff={diff} /> : null}
-
-      {jobId ? (
-        <div className="flex items-center gap-2 border-t border-border/60 bg-[#080a0f] px-3.5 py-2 font-mono text-[10px] text-muted-foreground/80">
-          <SquareTerminal className="h-3 w-3 text-sky-300/80" />
-          <span>job {jobId}</span>
+function CommandOutput({
+  command,
+  message,
+  facts,
+  output,
+}: {
+  command: string;
+  message: ToolMessage;
+  facts: ToolFacts;
+  output: { stdout: string; stderr: string; fallback: boolean };
+}) {
+  const fallback = output.fallback ? message.content : "";
+  const stdout = output.stdout;
+  const stderr = output.stderr;
+  const empty = stdout === "" && stderr === "" && fallback === "";
+  return (
+    <div className="overflow-hidden rounded-lg border border-border/60 bg-panel/70">
+      <div className="flex items-center gap-2 border-b border-border/50 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground/80">
+        <Terminal className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+        <code className="min-w-0 flex-1 truncate" title={command}>
+          <span className="mr-1 text-primary/60">$</span>
+          {command}
+        </code>
+        {facts.exitCode !== undefined ? (
           <span
-            className={cn(
-              "rounded-full border px-1.5 py-px text-[9px]",
-              jobRunning
-                ? "border-sky-400/30 bg-sky-400/10 text-sky-300"
-                : "border-border bg-muted/40 text-muted-foreground",
-            )}
+            className={
+              facts.exitCode === 0 ? "text-muted-foreground/60" : "text-danger/80"
+            }
           >
-            {jobRunning ? "运行中" : "已结束"}
+            exit {facts.exitCode}
           </span>
-          {typeof meta.exitCode === "number" ? (
-            <span>exit {meta.exitCode}</span>
-          ) : null}
-        </div>
-      ) : null}
-
-      {message.toolName === "ask_user_question" && message.status === "running" ? (
-        <div className="flex items-center gap-2 border-t border-border/60 bg-[#080a0f] px-4 py-2 text-[11px] text-muted-foreground">
-          <Loader2 className="h-3 w-3 animate-spin text-primary/80" />
-          等待用户回答…
-        </div>
-      ) : null}
-
-      {imageDataUrl ? (
-        <div className="border-t border-border/60 bg-[#080a0f] p-3">
-          <img
-            src={imageDataUrl}
-            alt={targetPath ?? "image"}
-            className="max-h-72 w-auto max-w-full rounded-md border border-border/60 object-contain"
-          />
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[9px] text-muted-foreground/60">
-            {typeof meta.width === "number" && typeof meta.height === "number" ? (
-              <span>
-                {meta.width}×{meta.height}
-              </span>
-            ) : null}
-            {typeof meta.mime === "string" ? <span>{meta.mime}</span> : null}
-            {typeof meta.bytes === "number" ? (
-              <span>{Math.round(meta.bytes / 1024)} KB</span>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
-      {message.status === "running" ? (
-        <div className="flex items-center gap-2 border-t border-border/60 bg-[#080a0f] px-4 py-2 text-[11px] text-muted-foreground">
-          <Loader2 className="h-3 w-3 animate-spin text-primary/80" />
-          工具执行中…
-        </div>
-      ) : null}
-
-      {message.toolName === "run_command" && message.status !== "running" ? (
-        <div className="border-t border-border/60 bg-[#080a0f]">
-          <div className="flex items-center gap-2 px-3 py-2">
-            <button
-              type="button"
-              onClick={() => setOutputOpen((value) => !value)}
-              aria-expanded={outputOpen}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              title={outputOpen ? "收起输出" : "展开输出"}
-            >
-              <ChevronRight
-                className={cn(
-                  "h-3 w-3 shrink-0 text-muted-foreground/70 transition-transform",
-                  outputOpen && "rotate-90",
-                )}
-              />
-              <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground/60">
-                output
-              </span>
-              {typeof meta.exitCode === "number" ? (
-                <span
-                  className={cn(
-                    "font-mono text-[9px]",
-                    meta.exitCode === 0 ? "text-primary/80" : "text-danger/80",
-                  )}
-                >
-                  exit {meta.exitCode}
-                </span>
-              ) : null}
-              {!outputOpen ? (
-                <span className="truncate font-mono text-[9px] text-muted-foreground/45">
-                  点击展开
-                </span>
-              ) : null}
-            </button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="复制工具输出"
-              title="复制工具输出"
-              className="h-6 w-6 shrink-0 text-muted-foreground"
-              onClick={copyText}
-            >
-              {copied ? (
-                <Check className="h-3 w-3 text-primary" />
-              ) : (
-                <Copy className="h-3 w-3" />
+        ) : null}
+      </div>
+      {empty ? (
+        <p className="px-2.5 py-2 font-mono text-[11px] text-muted-foreground/50">
+          （无输出）
+        </p>
+      ) : (
+        <>
+          {stdout !== "" || fallback !== "" ? (
+            <pre
+              className={cn(
+                "max-h-64 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11px] leading-5",
+                fallback !== "" &&
+                  (message.status === "error" || facts.denied)
+                  ? "text-danger/90"
+                  : "text-foreground/85",
               )}
-            </Button>
-          </div>
-          {outputOpen ? (
-            <>
-              {typeof meta.stdout === "string" && meta.stdout !== "" ? (
-                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-[11px] leading-5 text-foreground/85">
-                  {meta.stdout}
-                </pre>
-              ) : null}
-              {typeof meta.stderr === "string" && meta.stderr !== "" ? (
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words border-t border-danger/15 px-3 py-2 font-mono text-[11px] leading-5 text-danger/90">
-                  {meta.stderr}
-                </pre>
-              ) : null}
-              {!meta.stdout && !meta.stderr ? (
-                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-[11px] leading-5 text-foreground/85">
-                  {meta.exitCode === 0 && !meta.denied
-                    ? "(no output)"
-                    : message.content || "(no output)"}
-                </pre>
-              ) : null}
-            </>
+            >
+              {stdout || fallback}
+            </pre>
           ) : null}
-        </div>
-      ) : null}
-
-      {showFileContent && message.status !== "running"
-        ? renderCollapsibleResult("result")
-        : null}
-
-      {message.toolName !== "run_command" &&
-      !showFileContent &&
-      message.content &&
-      message.status !== "running"
-        ? renderCollapsibleResult("output")
-        : null}
+          {stderr !== "" ? (
+            <pre
+              className={cn(
+                "max-h-40 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11px] leading-5 text-danger/90",
+                (stdout !== "" || fallback !== "") && "border-t border-danger/15",
+              )}
+            >
+              {stderr}
+            </pre>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
@@ -523,76 +596,89 @@ function TodoChecklist({
 }: {
   todos: Array<{ content: string; status: string }>;
 }) {
-  const completed = todos.filter((todo) => todo.status === "completed").length;
   return (
-    <div className="border-t border-border/60 bg-muted/10 px-3.5 py-2.5">
-      <div className="mb-1.5 flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground/60">
-        <ListTodo className="h-3 w-3" />
-        todo · {completed}/{todos.length}
-      </div>
-      <ul className="space-y-1">
-        {todos.map((todo, index) => (
-          <li
-            key={`${index}-${todo.content}`}
+    <ul className="space-y-0.5 py-1">
+      {todos.map((todo, index) => (
+        <li
+          key={`${index}-${todo.content}`}
+          className={cn(
+            "flex items-start gap-2 text-[12px] leading-5",
+            todo.status === "completed" && "text-muted-foreground/55",
+          )}
+        >
+          <span
             className={cn(
-              "flex items-start gap-2 text-[11px] leading-5",
-              todo.status === "completed" && "text-muted-foreground/60",
+              "mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[8px]",
+              todo.status === "completed"
+                ? "border-primary/40 bg-primary/15 text-primary"
+                : todo.status === "in_progress"
+                  ? "border-info/50 bg-info/10 text-info"
+                  : "border-border text-transparent",
             )}
           >
-            <span
-              className={cn(
-                "mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[8px]",
-                todo.status === "completed"
-                  ? "border-primary/40 bg-primary/15 text-primary"
-                  : todo.status === "in_progress"
-                    ? "border-sky-400/50 bg-sky-400/10 text-sky-300"
-                    : "border-border text-transparent",
-              )}
-            >
-              {todo.status === "completed" ? (
-                <Check className="h-2.5 w-2.5" />
-              ) : todo.status === "in_progress" ? (
-                <Loader2 className="h-2.5 w-2.5 animate-spin" />
-              ) : (
-                "·"
-              )}
-            </span>
-            <span
-              className={cn(
-                "min-w-0 flex-1",
-                todo.status === "completed" && "line-through",
-              )}
-            >
-              {todo.content}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
+            {todo.status === "completed" ? (
+              <Check className="h-2.5 w-2.5" />
+            ) : todo.status === "in_progress" ? (
+              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+            ) : (
+              "·"
+            )}
+          </span>
+          <span
+            className={cn(
+              "min-w-0 flex-1",
+              todo.status === "completed" && "line-through",
+            )}
+          >
+            {todo.content}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-function DiffView({ diff }: { diff: string }) {
+function DiffView({
+  diff,
+  totals,
+}: {
+  diff: string;
+  totals: { added: number; removed: number } | null;
+}) {
   const lines = diff.split("\n");
   return (
-    <div className="max-h-72 overflow-auto border-t border-border/60 bg-[#080a0f] px-3 py-2 font-mono text-[11px] leading-5">
-      {lines.map((line, index) => {
-        const className =
-          line.startsWith("+++") || line.startsWith("---")
-            ? "text-muted-foreground/60"
-            : line.startsWith("@@")
-              ? "text-sky-300/90"
-              : line.startsWith("+")
-                ? "text-primary/90"
-                : line.startsWith("-")
-                  ? "text-danger/90"
-                  : "text-foreground/70";
-        return (
-          <div key={index} className={cn("whitespace-pre-wrap break-words", className)}>
-            {line || " "}
-          </div>
-        );
-      })}
+    <div className="my-1 overflow-hidden rounded-lg border border-border/60 bg-panel/70">
+      {totals !== null ? (
+        <div className="flex items-center gap-2 border-b border-border/50 px-2.5 py-1 font-mono text-[10px] text-muted-foreground/60">
+          <span className="text-primary/80">+{totals.added}</span>
+          <span className="text-danger/80">-{totals.removed}</span>
+        </div>
+      ) : null}
+      <div className="max-h-72 overflow-auto py-1.5 font-mono text-[11px] leading-5">
+        {lines.map((line, index) => {
+          const className =
+            line.startsWith("+++") || line.startsWith("---")
+              ? "text-muted-foreground/60"
+              : line.startsWith("@@")
+                ? "text-info/90"
+                : line.startsWith("+")
+                  ? "text-primary/90"
+                  : line.startsWith("-")
+                    ? "text-danger/90"
+                    : "text-foreground/70";
+          return (
+            <div
+              key={index}
+              className={cn(
+                "whitespace-pre-wrap break-words px-2.5",
+                className,
+              )}
+            >
+              {line || " "}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

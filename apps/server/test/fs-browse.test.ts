@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppError } from "../src/http/errors.js";
 import { registerFsRoutes } from "../src/routes/fs.js";
 
-describe("GET /api/fs/browse", () => {
+describe("workspace directory picker", () => {
   let dir: string;
   let app: FastifyInstance;
 
@@ -81,6 +81,49 @@ describe("GET /api/fs/browse", () => {
     expect(response.json()).toMatchObject({
       path: path.parse(dir).root,
       parent: null,
+    });
+  });
+
+  it("creates a folder under the given parent", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/fs/mkdir",
+      payload: { parent: dir, name: "new-workspace" },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      path: path.join(dir, "new-workspace"),
+    });
+    expect((await stat(path.join(dir, "new-workspace"))).isDirectory()).toBe(
+      true,
+    );
+  });
+
+  it("refuses to overwrite an existing folder", async () => {
+    await mkdir(path.join(dir, "taken"));
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/fs/mkdir",
+      payload: { parent: dir, name: "taken" },
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      error: { code: "FS_EXISTS" },
+    });
+  });
+
+  it("rejects a parent that is not a directory", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/fs/mkdir",
+      payload: { parent: path.join(dir, "notes.txt"), name: "child" },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      error: { code: "FS_NOT_A_DIRECTORY" },
     });
   });
 });

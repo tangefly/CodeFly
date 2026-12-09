@@ -295,12 +295,6 @@ export const AGENT_TOOL_NAMES = [
   "ask_user_question",
 ] as const;
 
-/** Hard ceiling for Agent loop steps in a single run. */
-export const AGENT_MAX_STEPS_LIMIT = 500;
-
-/** Default Agent loop steps for a new install. */
-export const DEFAULT_AGENT_MAX_STEPS = 500;
-
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 
 /** Tools available to paper sessions. Kept separate from AGENT_TOOL_NAMES. */
@@ -773,6 +767,26 @@ export interface ScheduleAgendaDay {
 }
 
 /**
+ * An unfinished task due inside the rendered window. The agenda image lists
+ * these in a footer so deadlines stay visible even when their work is spread
+ * across days.
+ */
+export interface ScheduleAgendaDeadline {
+  taskId: string;
+  title: string;
+  /** YYYY-MM-DD, inclusive. */
+  deadline: string;
+  /** Localized weekday label of the deadline, e.g. 周日. */
+  weekday: string;
+  priority: SchedulePriority;
+  project: string | null;
+  /** Days from `ScheduleAgendaModel.today`; 0 is today, 1 is tomorrow. */
+  daysLeft: number;
+  /** Unfinished work left on the task. */
+  remainingMinutes: number;
+}
+
+/**
  * Day-by-day presentation model shared by the UI, tool cards and the PNG
  * renderer so all three surfaces stay consistent.
  */
@@ -783,6 +797,8 @@ export interface ScheduleAgendaModel {
   today: string;
   generatedAt: string;
   days: ScheduleAgendaDay[];
+  /** Unfinished tasks whose deadline falls inside the window, date-sorted. */
+  deadlines: ScheduleAgendaDeadline[];
   summary: SchedulePlanSummary;
   unscheduled: ScheduleUnscheduledTask[];
   warnings: string[];
@@ -889,7 +905,6 @@ export interface ScheduleTaskInput {
 }
 
 export interface AgentSettingsPublic {
-  maxSteps: number;
   commandTimeoutMs: number;
   enabledTools: AgentToolName[];
   /** Prepended to the harness-owned base prompt; empty when uncustomized. */
@@ -900,7 +915,6 @@ export interface AgentSettingsPublic {
 }
 
 export interface AgentSettingsInput {
-  maxSteps?: number;
   commandTimeoutMs?: number;
   enabledTools?: AgentToolName[];
   personaPrefix?: string;
@@ -926,6 +940,8 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
  */
 export interface LlmProfilePublic {
   id: string;
+  /** Stable provider identifier chosen by the user, e.g. `deepseek`. */
+  providerId: string;
   baseUrl: string;
   model: string;
   hasApiKey: boolean;
@@ -943,6 +959,8 @@ export interface LlmProfilePublic {
 
 export interface LlmSettingsPublic {
   configured: boolean;
+  /** Provider identifier backing the active configuration. */
+  providerId: string;
   baseUrl: string;
   model: string;
   hasApiKey: boolean;
@@ -964,6 +982,8 @@ export interface LlmSettingsPublic {
 
 /** Input accepted by PUT /api/llm/settings. */
 export interface LlmSettingsInput {
+  /** User-chosen provider identifier; derived from Base URL when omitted. */
+  providerId?: string;
   baseUrl: string;
   apiKey?: string;
   clearApiKey?: boolean;

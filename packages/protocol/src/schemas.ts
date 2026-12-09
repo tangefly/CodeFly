@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  AGENT_MAX_STEPS_LIMIT,
   AGENT_TOOL_NAMES,
   APPROVAL_POLICIES,
   PAPER_READ_STATUSES,
@@ -144,6 +143,23 @@ export const fsPathQuerySchema = z.object({
   path: z.string().max(4096).optional(),
 });
 
+export const fsMkdirSchema = z.object({
+  parent: z.string().min(1).max(4096),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .refine(
+      (name) =>
+        name !== "." &&
+        name !== ".." &&
+        !name.includes("/") &&
+        !name.includes("\\"),
+      "文件夹名不能包含路径分隔符",
+    ),
+});
+
 export const fsWriteSchema = z.object({
   path: z.string().min(1).max(4096),
   content: z.string(),
@@ -169,6 +185,14 @@ export const chatSchema = z.object({
 });
 
 export const llmSettingsUpdateSchema = z.object({
+  /** Stable provider identifier; limited to a settings-key-safe alphabet. */
+  providerId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9._-]+$/)
+    .optional(),
   baseUrl: z.string().trim().min(1).max(2048),
   apiKey: z.string().max(8192).optional(),
   clearApiKey: z.boolean().optional(),
@@ -211,7 +235,6 @@ export const searchTestSchema = z.object({
 });
 
 export const agentSettingsUpdateSchema = z.object({
-  maxSteps: z.number().int().min(1).max(AGENT_MAX_STEPS_LIMIT).optional(),
   commandTimeoutMs: z.number().int().min(1000).max(600_000).optional(),
   enabledTools: z
     .array(z.enum(AGENT_TOOL_NAMES))
@@ -385,6 +408,7 @@ export type PermissionsInput = z.infer<typeof permissionsSchema>;
 export type ExecInput = z.infer<typeof execSchema>;
 export type FsWriteInput = z.infer<typeof fsWriteSchema>;
 export type FsEditInput = z.infer<typeof fsEditSchema>;
+export type FsMkdirInput = z.infer<typeof fsMkdirSchema>;
 export type ChatInput = z.infer<typeof chatSchema>;
 export type LlmSettingsUpdateInput = z.infer<typeof llmSettingsUpdateSchema>;
 export type LlmTestInputSchema = z.infer<typeof llmTestSchema>;

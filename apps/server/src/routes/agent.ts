@@ -42,7 +42,6 @@ export function registerAgentRoutes(
     await deps.audit.append({
       type: "settings.changed",
       scope: "agent",
-      maxSteps: settings.maxSteps,
       commandTimeoutMs: settings.commandTimeoutMs,
       enabledTools: settings.enabledTools,
     });

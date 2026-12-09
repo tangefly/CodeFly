@@ -26,7 +26,8 @@ export interface ToolLoopProfile {
   runKind: Extract<RunKind, "agent" | "paper" | "schedule">;
   sessionId: string;
   config: LlmInternalConfig;
-  maxSteps: number;
+  /** Step cap; undefined runs until the model stops calling tools. */
+  maxSteps?: number;
   systemPrompt: string;
   toolDefinitions: LlmToolDefinition[];
   messages: MessageStore;
@@ -115,7 +116,11 @@ export async function runToolLoop(
     emit({ type: "agent.started", userMessage });
     conversation.push({ role: "user", content });
 
-    for (let step = 0; step < profile.maxSteps; step += 1) {
+    for (
+      let step = 0;
+      profile.maxSteps === undefined || step < profile.maxSteps;
+      step += 1
+    ) {
       steps = step + 1;
       if (signal.aborted) {
         outcome = "cancelled";
@@ -368,7 +373,10 @@ export async function runToolLoop(
 
       if (outcome === "cancelled") break;
 
-      if (step + 1 >= profile.maxSteps) {
+      if (
+        profile.maxSteps !== undefined &&
+        step + 1 >= profile.maxSteps
+      ) {
         outcome = "max-steps";
         emit({
           type: "agent.error",
@@ -387,7 +395,7 @@ export async function runToolLoop(
       steps,
       toolExecutions,
       durationMs: Date.now() - startedAt,
-      maxSteps: profile.maxSteps,
+      ...(profile.maxSteps !== undefined ? { maxSteps: profile.maxSteps } : {}),
       ...profile.auditExtra,
       finalMessageId: finalMessage?.id,
     });

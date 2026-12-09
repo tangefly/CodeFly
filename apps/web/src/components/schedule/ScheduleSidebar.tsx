@@ -2,13 +2,13 @@ import { useMemo, useState } from "react";
 import {
   CalendarDays,
   ChevronRight,
-  Loader2,
-  Plus,
+  Settings,
   Trash2,
 } from "lucide-react";
 import type { ScheduleSession } from "@codefly/protocol";
 import { useAppStore } from "../../lib/store.js";
 import { cn, relativeTime } from "../../lib/utils.js";
+import { NewSessionButton } from "../NewSessionButton.js";
 import { SidebarHeader } from "../SidebarHeader.js";
 import { Button, Modal } from "../ui.js";
 
@@ -31,7 +31,9 @@ export function ScheduleSidebar() {
   const scheduleBusy = useAppStore((state) => state.scheduleBusy);
   const deleteSession = useAppStore((state) => state.deleteSession);
   const openSchedulePanel = useAppStore((state) => state.openSchedulePanel);
+  const openSettings = useAppStore((state) => state.openSettings);
   const overview = useAppStore((state) => state.scheduleOverview);
+  const llmSettings = useAppStore((state) => state.llmSettings);
   const open = useAppStore((state) => state.ui.sidebarOpen);
   const close = useAppStore((state) => state.closeSidebar);
   const [pendingDelete, setPendingDelete] = useState<ScheduleSession | null>(
@@ -63,23 +65,13 @@ export function ScheduleSidebar() {
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <SidebarHeader subtitle="schedule planning console" />
+        <SidebarHeader />
 
         <div className="space-y-2 px-3 pb-2">
-          <Button
-            variant="secondary"
-            size="md"
-            className="w-full justify-start border-dashed text-xs"
-            disabled={scheduleCreating}
+          <NewSessionButton
+            creating={scheduleCreating}
             onClick={() => void createScheduleSession()}
-          >
-            {scheduleCreating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Plus className="h-4 w-4" />
-            )}
-            {scheduleCreating ? "创建中…" : "新建日程会话"}
-          </Button>
+          />
           <Button
             variant="outline"
             size="md"
@@ -94,15 +86,6 @@ export function ScheduleSidebar() {
               </span>
             ) : null}
           </Button>
-        </div>
-
-        <div className="flex items-center justify-between px-4 pb-1 pt-2">
-          <span className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground/60">
-            日程会话
-          </span>
-          <span className="font-mono text-[10px] text-muted-foreground/50">
-            {sessions.length}
-          </span>
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -178,21 +161,19 @@ export function ScheduleSidebar() {
         <div className="border-t border-border/70 p-2.5">
           <button
             type="button"
-            onClick={openSchedulePanel}
+            onClick={() => openSettings()}
             className="flex w-full items-center gap-2.5 rounded-xl border border-border/70 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/30"
           >
-            <CalendarDays className="h-4 w-4 shrink-0 text-primary" />
+            <Settings className="h-4 w-4 shrink-0 text-primary" />
             <span className="min-w-0 flex-1">
-              <span className="text-[11px] font-medium">未来 7 天</span>
+              <span className="block text-[11px] font-medium">设置</span>
               <span className="mt-0.5 block truncate text-[9px] text-muted-foreground/60">
-                {overview
-                  ? `${overview.rangeStart} ~ ${overview.rangeEnd} · ${
-                      overview.window?.blocks.length ?? 0
-                    } 个时段`
-                  : "查看日程、偏好与任务"}
+                {llmSettings?.configured
+                  ? `模型：${llmSettings.model}`
+                  : "尚未配置模型"}
               </span>
             </span>
-            <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/40" />
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
           </button>
         </div>
       </aside>

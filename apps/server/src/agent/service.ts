@@ -120,7 +120,8 @@ export class AgentService {
         runKind: "agent",
         sessionId: session.id,
         config,
-        maxSteps: settings.maxSteps,
+        // Code mode has no step cap: the loop runs until the model stops
+        // calling tools, errors, or the user cancels.
         systemPrompt: system,
         toolDefinitions,
         contextMessages,

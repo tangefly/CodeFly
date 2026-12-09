@@ -1,9 +1,10 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import {
   fsEditSchema,
+  fsMkdirSchema,
   fsPathQuerySchema,
   fsWriteSchema,
   type AgentSession,
@@ -110,6 +111,65 @@ export function registerFsRoutes(app: FastifyInstance, deps: FsRouteDeps): void 
       home,
       entries: directories,
     };
+  });
+
+  /**
+   * Creates one directory for the workspace picker's "New folder" action.
+   * Session-free like the browse route; the parent must already exist.
+   */
+  app.post("/api/fs/mkdir", async (request) => {
+    const body = fsMkdirSchema.parse(request.body);
+    if (!path.isAbsolute(body.parent)) {
+      throw new AppError(
+        "FS_INVALID_PATH",
+        "parent must be an absolute path",
+        400,
+      );
+    }
+    const parent = path.resolve(body.parent);
+
+    let info;
+    try {
+      info = await stat(parent);
+    } catch (error) {
+      if (isNotFound(error)) {
+        throw new AppError(
+          "FS_NOT_FOUND",
+          `path does not exist: ${parent}`,
+          404,
+        );
+      }
+      throw error;
+    }
+    if (!info.isDirectory()) {
+      throw new AppError(
+        "FS_NOT_A_DIRECTORY",
+        `path is not a directory: ${parent}`,
+        400,
+      );
+    }
+
+    const target = path.join(parent, body.name);
+    try {
+      await mkdir(target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new AppError(
+          "FS_EXISTS",
+          `path already exists: ${target}`,
+          409,
+        );
+      }
+      if (isNotFound(error)) {
+        throw new AppError(
+          "FS_NOT_FOUND",
+          `path does not exist: ${parent}`,
+          404,
+        );
+      }
+      throw error;
+    }
+    return { path: target };
   });
 
   app.get("/api/sessions/:id/fs/list", async (request) => {

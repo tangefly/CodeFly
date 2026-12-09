@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { registerSecurity } from "../src/auth.js";
 import { AppError } from "../src/http/errors.js";
 
-async function makeApp() {
+async function makeApp(token: string | null = "token") {
   const app = Fastify();
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof AppError) {
@@ -19,7 +19,7 @@ async function makeApp() {
     { parseAs: "string" },
     (_request, body, done) => done(null, body),
   );
-  registerSecurity(app, "token");
+  registerSecurity(app, token);
   app.post("/api/papers/upload", async () => ({ ok: true }));
   app.post("/api/papers", async () => ({ ok: true }));
   return app;
@@ -79,6 +79,17 @@ describe("registerSecurity", () => {
       payload: {},
     });
     expect(invalid.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it("allows API requests without a token when auth is disabled", async () => {
+    const app = await makeApp(null);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/papers",
+      payload: { arxivId: "2501.01234" },
+    });
+    expect(response.statusCode).toBe(200);
     await app.close();
   });
 });

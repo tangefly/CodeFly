@@ -14,6 +14,7 @@ export const DEFAULT_SYSTEM_PROMPT =
   "你是 CodeFly 的对话助手。当前为聊天模式：你不能执行命令、读写文件或调用工具，只能与用户对话。请使用与用户相同的语言回答；需要代码时使用 Markdown 代码块。";
 
 export interface LlmInternalConfig {
+  providerId: string;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -33,6 +34,7 @@ export interface LlmInternalConfig {
  */
 export interface LlmProfileRecord {
   id: string;
+  providerId: string;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -54,6 +56,7 @@ interface PersistedLlmConfig {
 }
 
 const DEFAULTS: LlmInternalConfig = {
+  providerId: "",
   baseUrl: "",
   apiKey: "",
   model: "",
@@ -151,6 +154,37 @@ function maskApiKey(apiKey: string): string | null {
   return `••••${apiKey.slice(-4)}`;
 }
 
+/** Provider IDs double as settings keys, so keep them in a small alphabet. */
+function sanitizeProviderId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed.length > 64) return null;
+  return /^[A-Za-z0-9._-]+$/.test(trimmed) ? trimmed : null;
+}
+
+/** Stable provider label for configs saved before Provider IDs existed. */
+function deriveProviderId(baseUrl: string): string {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    if (host === "localhost") return "localhost";
+    if (/^\d+(\.\d+){3}$/.test(host) || host.includes(":")) return "local";
+    const labels = host.split(".").filter(Boolean);
+    const commonTlds = new Set([
+      "com", "cn", "io", "ai", "org", "net", "dev", "app", "co", "me",
+    ]);
+    const core =
+      labels.length >= 2 && commonTlds.has(labels[labels.length - 1]!)
+        ? labels[labels.length - 2]!
+        : labels[0]!;
+    const id = core
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return id === "" ? "provider" : id.slice(0, 64);
+  } catch {
+    return "provider";
+  }
+}
+
 function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -173,6 +207,7 @@ function resolveTimeoutMs(value: number | undefined, fallback: number): number {
 
 function profileToInternal(profile: LlmProfileRecord): LlmInternalConfig {
   return {
+    providerId: profile.providerId,
     baseUrl: profile.baseUrl,
     apiKey: profile.apiKey,
     model: profile.model,
@@ -203,6 +238,8 @@ function sanitizeProfile(value: unknown): LlmProfileRecord | null {
 
   return {
     id,
+    providerId:
+      sanitizeProviderId(parsed.providerId) ?? deriveProviderId(baseUrl),
     baseUrl,
     apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
     model,
@@ -283,6 +320,12 @@ export class LlmConfigStore {
     for (const entry of parsed.profiles as unknown[]) {
       const profile = sanitizeProfile(entry);
       if (profile === null) continue;
+      const rawProviderId =
+        typeof entry === "object" && entry !== null
+          ? (entry as Record<string, unknown>).providerId
+          : undefined;
+      // Backfill Provider IDs for configs written before they existed.
+      if (sanitizeProviderId(rawProviderId) === null) changed = true;
       if (seenIds.has(profile.id)) {
         profile.id = randomUUID();
         changed = true;
@@ -344,6 +387,7 @@ export class LlmConfigStore {
       typeof parsed.updatedAt === "string" ? parsed.updatedAt : now;
     const profile: LlmProfileRecord = {
       id: randomUUID(),
+      providerId: deriveProviderId(baseUrl),
       baseUrl,
       apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
       model: migrateModel(baseUrl, rawModel),
@@ -374,6 +418,7 @@ export class LlmConfigStore {
     const config = this.current;
     return {
       configured: this.isConfigured(),
+      providerId: config.providerId,
       baseUrl: config.baseUrl,
       model: config.model,
       hasApiKey: config.apiKey !== "",
@@ -399,6 +444,7 @@ export class LlmConfigStore {
       })
       .map((profile) => ({
         id: profile.id,
+        providerId: profile.providerId,
         baseUrl: profile.baseUrl,
         model: profile.model,
         hasApiKey: profile.apiKey !== "",
@@ -530,6 +576,10 @@ export class LlmConfigStore {
     const now = new Date().toISOString();
     const record: LlmProfileRecord = {
       id: existing?.id ?? randomUUID(),
+      providerId:
+        sanitizeProviderId(input.providerId) ??
+        existing?.providerId ??
+        deriveProviderId(baseUrl),
       baseUrl,
       apiKey,
       model,

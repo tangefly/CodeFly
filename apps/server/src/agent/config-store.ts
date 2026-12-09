@@ -1,9 +1,7 @@
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
-  AGENT_MAX_STEPS_LIMIT,
   AGENT_TOOL_NAMES,
-  DEFAULT_AGENT_MAX_STEPS,
   type AgentSettingsInput,
   type AgentSettingsPublic,
   type AgentToolName,
@@ -14,7 +12,6 @@ import { loadPromptFile } from "../prompt-file.js";
 export const DEFAULT_AGENT_PROMPT = loadPromptFile(import.meta.url);
 
 export interface AgentInternalSettings {
-  maxSteps: number;
   commandTimeoutMs: number;
   enabledTools: AgentToolName[];
   personaPrefix: string;
@@ -38,7 +35,6 @@ const TOOLS_ADDED_V2: AgentToolName[] = [
 ];
 
 const DEFAULTS: AgentInternalSettings = {
-  maxSteps: DEFAULT_AGENT_MAX_STEPS,
   commandTimeoutMs: 60_000,
   enabledTools: [...AGENT_TOOL_NAMES],
   personaPrefix: "",
@@ -93,8 +89,10 @@ export class AgentConfigStore {
     let needsPersist = false;
     try {
       const parsed = JSON.parse(raw) as Partial<
-        AgentInternalSettings & { systemPrompt?: unknown }
+        AgentInternalSettings & { systemPrompt?: unknown; maxSteps?: unknown }
       >;
+      // Code no longer caps loop steps; drop the retired field on next save.
+      if ("maxSteps" in parsed) needsPersist = true;
       const storedVersion =
         typeof parsed.toolSchemaVersion === "number"
           ? parsed.toolSchemaVersion
@@ -106,12 +104,6 @@ export class AgentConfigStore {
           : storedTools;
       if (storedVersion < TOOL_SCHEMA_VERSION) needsPersist = true;
       this.current = {
-        maxSteps:
-          typeof parsed.maxSteps === "number" &&
-          parsed.maxSteps >= 1 &&
-          parsed.maxSteps <= AGENT_MAX_STEPS_LIMIT
-            ? Math.round(parsed.maxSteps)
-            : DEFAULTS.maxSteps,
         commandTimeoutMs:
           typeof parsed.commandTimeoutMs === "number" &&
           parsed.commandTimeoutMs >= 1000 &&
@@ -150,7 +142,6 @@ export class AgentConfigStore {
   getPublic(): AgentSettingsPublic {
     const settings = this.current;
     return {
-      maxSteps: settings.maxSteps,
       commandTimeoutMs: settings.commandTimeoutMs,
       enabledTools: [...settings.enabledTools],
       personaPrefix: settings.personaPrefix,
@@ -161,13 +152,6 @@ export class AgentConfigStore {
 
   async update(input: AgentSettingsInput): Promise<AgentSettingsPublic> {
     this.current = {
-      maxSteps:
-        input.maxSteps === undefined
-          ? this.current.maxSteps
-          : Math.min(
-              AGENT_MAX_STEPS_LIMIT,
-              Math.max(1, Math.round(input.maxSteps)),
-            ),
       commandTimeoutMs:
         input.commandTimeoutMs === undefined
           ? this.current.commandTimeoutMs

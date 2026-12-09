@@ -26,9 +26,9 @@
   `ask_user_question`；`read_file` 支持行号与 `offset`/`limit`，`edit_file` 支持一次多处
   原子替换并返回 unified diff，`apply_patch` 支持多文件新增/修改/删除/移动；命令可后台
   运行并读取/写入 stdin；只读工具（含 `web_search`、`web_fetch`、`read_image`）并行执行；
-  工具输出以可折叠卡片展示，失败时自动展开；每轮的工具调用汇总为一张可折叠卡片，
-  优先展示模型最终回答。任务清单以 checklist 展示，`ask_user_question` 会在工具调用
-  中间暂停并弹出问答对话框。
+  工具调用压缩为单行流程行，点击就地展开命令输出、diff 或结果，失败调用以红色摘要提示；
+  每轮的工具调用汇总为一条可折叠的「工作过程」，优先展示模型最终回答。任务清单以
+  checklist 展示，`ask_user_question` 会在工具调用中间暂停并弹出问答对话框。
 - **抓取网页**：`web_fetch` 直接读取一个 http(s) URL 的正文（HTML 转纯文本，JSON/XML
   原样返回），最多 5 次重定向、2 MiB、3 万字符；拒绝回环/内网/链路本地地址并在
   每次重定向后重新校验，防止 DNS rebinding 绕过。
@@ -49,7 +49,7 @@
 - **输出与上下文**：命令输出按“头 + 尾”压缩，超限后继续写入 spill 文件并把路径回传
   模型；工具结果有统一上限；历史中只保留最近 2 张图片，旧图片替换为文本占位符。
 - **GPU**：`workspace-write` 默认放行 GPU 设备节点、`/dev/shm` 与 `/proc`。
-- **用量统计**：会话上下文、累积上下文、累计输出、思考 token、缓存命中率。
+- **用量统计**：会话上下文、累计输入、累计输出、思考 token、缓存命中率。
 - **离开提醒**：运行停止（正常完成、异常停止、等待提问/审批回答）且用户已离开
   CodeFly（标签页隐藏或窗口失焦）时，用 Web Audio 播放两声「叮叮」提醒（音色落在
   人耳最敏感的 2–3.5 kHz 频段并经软限幅）；页面可见且聚焦时保持安静，用户主动停止
@@ -160,7 +160,8 @@ pnpm install
 pnpm dev
 ```
 
-开发模式会同时启动服务端与 Vite，打开终端打印的 `?token=` 链接即可。
+开发模式会同时启动服务端与 Vite，直接打开终端打印的地址即可。默认不启用
+token；需要令牌验证时用 `CODEFLY_TOKEN=... pnpm dev` 启动。
 
 生产模式：
 
@@ -169,22 +170,31 @@ pnpm build
 pnpm start
 ```
 
-然后打开启动日志中的 `http://127.0.0.1:8787/?token=...`。
+然后打开启动日志中的地址。默认无需 token；以 `--token` 启动时（例如
+`node apps/server/dist/index.js --token`），使用日志中的 `?token=` 链接。
 
 ## 配置模型
 
-顶栏齿轮 →「模型 API」：
+左下角「设置」→ 左侧菜单「模型」（Code / 论文 / 日程也可从右上角设置进入）。模型页按
+「模型提供商」组织，每个提供商卡片包含一个 API Key 和一组模型：
 
-1. 选择厂商，或选「其他（自定义）」手动填写 Base URL 与模型名。
-2. DeepSeek 推荐 `deepseek-v4-pro` 或 `deepseek-v4-flash`；也兼容 OpenAI、Ollama、
-   vLLM、OpenRouter 等 OpenAI-compatible 服务。
-3. 「测试连接」通过后保存。
+1. 点击底部「添加模型提供商」。在「模型提供商」中预设只提供 DeepSeek；其他
+   OpenAI-compatible 服务（OpenAI、vLLM、Ollama、OpenRouter 等）切到「自定义模型
+   API」，手动填写 **Provider ID**、Base URL，再填写 API Key。
+2. 卡片中的「模型」列出该提供商下的模型：可点「添加模型」逐个补充，展开每一行还能设置
+   温度、最大输出 tokens、思考模式与思考强度。厂商预设会带出常用模型，可自行删除或修改。
+3. 「高级设置」中可修改 Base URL 与无输出超时；这些设置对该提供商下的所有模型生效。
+   可先「测试连接」再「保存」。
+4. 已添加的提供商可通过卡片上的「编辑」再次打开，或整组「删除」；保存后可在对话输入框
+   左下角的模型菜单中切换当前使用的模型。
 
-每次保存都会按 Base URL + 模型名保存一份配置；「模型 API」页会以标签列出所有配置，点击
-标签即可切换，正在使用的配置标记为「正在使用」，每个标签也可以删除。API Key 随各自配置
-保存，切换时不需要重新填写。同一厂商下新增模型（Base URL 相同、仅模型名不同）会沿用已
-保存的 Key；切换到其他厂商时需要单独填写。删除正在使用的配置会自动回退到最近使用的其他
-配置。`data/llm.json` 中的旧版单配置会在启动时自动迁移为第一条已保存配置。
+Provider ID 只能包含字母、数字、点、下划线与短横线；从厂商预设进入时会自动填充，旧配置
+在启动时会根据 Base URL 自动补一个（例如 `api.deepseek.com` → `deepseek`）。
+
+保存时会按 Base URL + 模型名保存一份配置，因此同一提供商下新增模型会沿用已保存的 Key，
+切换到其他提供商时需要单独填写。API Key、模型与分模型参数都保存在本机 `data/llm.json`，
+不会返回给前端。删除正在使用的配置会自动回退到最近使用的其他配置；`data/llm.json` 中的
+旧版单配置会在启动时自动迁移为第一条已保存配置。
 
 API Key 只保存在本机 `data/llm.json`（权限 `0600`），不会返回前端，也不会传给执行
 shell 的沙箱进程。DeepSeek V4 默认开启思考模式，可在同一设置中关闭或调整强度。
@@ -196,7 +206,7 @@ Ollama、OpenAI 或其他厂商，搜索则单独指向 DeepSeek Search 或兼�
 
 ## 配置搜索 API
 
-顶栏齿轮 →「联网搜索」→「配置」（或 Code 设置中的提示入口）：
+设置 →「联网搜索」→「配置」（Code 设置中的提示入口也可进入）：
 
 1. 填写搜索服务 Base URL，例如 `https://api.deepseek.com/v1`；服务端会自动拼接
    `/tools/search`，也可以直接填写完整的 `/v1/tools/search` 地址。
@@ -225,7 +235,7 @@ Key，需要在「搜索 API」中单独填写一次。
 9. 侧边栏会话右侧的删除按钮可删除会话及其聊天/工具记录，不会删除工作区文件。
 10. 底部用量显示：
    - **会话上下文**：当前会话已保存的全部消息长度（条数与估算 token）。
-   - **累积上下文**：本会话所有模型请求的上下文之和，包含缓存命中。
+   - **累计输入**：本会话所有模型请求的 prompt tokens 之和，包含缓存命中。
    - **累计输出**：所有回复的 completion tokens 之和。
    - **思考**：思考 token（已计入输出）。
    - **缓存命中**：prompt 缓存命中率。
@@ -236,8 +246,9 @@ Key，需要在「搜索 API」中单独填写一次。
 | --- | --- | --- |
 | `CODEFLY_PORT` | `8787` | 监听端口 |
 | `CODEFLY_HOST` | `127.0.0.1` | 监听地址 |
-| `CODEFLY_TOKEN` | 随机生成 | 固定访问 token（仅建议本地调试） |
+| `CODEFLY_TOKEN` | 无（不启用） | 固定访问 token；设置后启用令牌验证，也可改用启动参数 `--token[=值]` |
 | `CODEFLY_DATA_DIR` | `<repo>/data` | 会话、消息、配置、审计与 spill 目录 |
+| `CODEFLY_CHAT_PROMPT_FILE` | `/home/tanger/workspace/Docs/systemprompt.md` | 对话模式的 System Prompt 文件（Markdown）；文件缺失时回退到内置提示词 |
 | `CODEFLY_APPROVAL_TIMEOUT_MS` | `120000` | 审批超时；超时视为拒绝 |
 | `CODEFLY_QUESTION_TIMEOUT_MS` | `300000` | `ask_user_question` 等待回答的超时；超时后模型继续 |
 | `CODEFLY_EXEC_SPILL_LIMIT_BYTES` | `67108864` | 输出转入 spill 后的硬上限（64 MB），超过才停止进程 |
@@ -256,9 +267,9 @@ Key，需要在「搜索 API」中单独填写一次。
 
 数据文件：
 
-- `data/llm.json`：已保存的模型配置（地址、模型名、API Key、思考设置）与当前激活项。
+- `data/llm.json`：已保存的模型配置（Provider ID、地址、模型名、API Key、思考设置）与当前激活项。
 - `data/search.json`：搜索服务地址、搜索 API Key、请求超时。
-- `data/agent.json`：Code 最大步数、命令超时、启用工具、system prompt。
+- `data/agent.json`：Code 命令超时、启用工具与 persona 前缀/后缀。
 - `data/papers/library.json`：全局论文库元数据、标签、阅读状态、笔记与摘要。
 - `data/papers/pdf/`：下载或上传的 PDF 缓存。
 - `data/papers/text/`：按页抽取的论文文本与章节索引。
@@ -273,7 +284,8 @@ Key，需要在「搜索 API」中单独填写一次。
 
 ## 安全边界
 
-- 服务默认只监听 `127.0.0.1`，所有 API 请求都需要 Bearer token；不要把
+- 服务默认只监听 `127.0.0.1`，默认不要求 token；以 `--token` 启动（或设置
+  `CODEFLY_TOKEN`）后，所有 API 请求都需要 Bearer token。不要把
   `CODEFLY_HOST` 改成 `0.0.0.0`。
 - **读取、网络、PID 可见性不隔离**；Landlock 只限制文件写。命令可以读取本机任意
   可读文件，包括 `data/llm.json` 与 `data/search.json` 中的 API Key。不要执行不受

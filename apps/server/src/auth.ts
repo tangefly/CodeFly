@@ -15,11 +15,15 @@ const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const MULTIPART_PATHS = new Set(["/api/papers/upload"]);
 
 /**
- * Local-only service hardening: bearer token, localhost Origin allow-list,
- * JSON Content-Type enforcement, and conservative response headers.
+ * Local-only service hardening: bearer token (when enabled), localhost
+ * Origin allow-list, JSON Content-Type enforcement, and conservative
+ * response headers.
  */
-export function registerSecurity(app: FastifyInstance, token: string): void {
-  const expected = Buffer.from(token, "utf8");
+export function registerSecurity(
+  app: FastifyInstance,
+  token: string | null,
+): void {
+  const expected = token === null ? null : Buffer.from(token, "utf8");
 
   app.addHook("onRequest", async (request, reply) => {
     reply
@@ -59,6 +63,9 @@ export function registerSecurity(app: FastifyInstance, token: string): void {
         );
       }
     }
+
+    // Token auth is optional; when disabled only the other hardening applies.
+    if (expected === null) return;
 
     const authorization = request.headers.authorization;
     if (!authorization?.startsWith("Bearer ")) {

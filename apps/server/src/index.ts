@@ -378,11 +378,14 @@ async function main(): Promise<void> {
   registerScheduleRoutes(app, scheduleRouteDeps);
   registerScheduleRunRoutes(app, scheduleRouteDeps);
 
+  // With auth disabled the root URL carries no token.
+  const rootPath = config.token
+    ? `/?token=${encodeURIComponent(config.token)}`
+    : "/";
+
   if (config.devWebUrl) {
     app.get("/", async (_request, reply) => {
-      return reply.redirect(
-        `${config.devWebUrl}/?token=${encodeURIComponent(config.token)}`,
-      );
+      return reply.redirect(`${config.devWebUrl}${rootPath}`);
     });
   } else if (existsSync(paths.webDist)) {
     await app.register(fastifyStatic, { root: paths.webDist, prefix: "/" });
@@ -410,10 +413,17 @@ async function main(): Promise<void> {
   const llmStatus = llmConfig.getPublic();
   const searchStatus = searchConfig.getPublic();
   const displayHost = config.host === "0.0.0.0" ? "127.0.0.1" : config.host;
-  const url = `http://${displayHost}:${config.port}/?token=${encodeURIComponent(config.token)}`;
+  const url = `http://${displayHost}:${config.port}${rootPath}`;
 
   console.log("");
   console.log(`  CodeFly v${config.version}`);
+  console.log(
+    `  auth    : ${
+      config.token
+        ? "token required (--token)"
+        : "disabled (pass --token to enable)"
+    }`,
+  );
   console.log(
     `  sandbox : ${status.runner ?? "unavailable"} (${status.probe})` +
       (config.devWebUrl ? "  [dev: redirecting to Vite]" : ""),

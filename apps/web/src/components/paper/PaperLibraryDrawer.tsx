@@ -26,7 +26,7 @@ const STATUS_LABEL: Record<PaperReadStatus, string> = {
 
 const STATUS_STYLE: Record<PaperReadStatus, string> = {
   unread: "border-border bg-muted/40 text-muted-foreground",
-  reading: "border-sky-400/30 bg-sky-400/10 text-sky-300",
+  reading: "border-info/30 bg-info/10 text-info",
   read: "border-primary/30 bg-primary/10 text-primary",
 };
 

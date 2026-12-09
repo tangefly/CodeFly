@@ -447,34 +447,6 @@ describe("AgentService", () => {
     expect(assistantToolCall?.reasoning_content).toBe("check first");
   });
 
-  it("stops at max steps and keeps the executed tool results", async () => {
-    await agentConfig.update({ maxSteps: 2 });
-    client.mode = "always-tool";
-
-    const events: AgentEvent[] = [];
-    await service.run(session, "loop", new AbortController().signal, (event) =>
-      events.push(event),
-    );
-
-    expect(tools.executed).toHaveLength(2);
-    expect(
-      events.find(
-        (event) =>
-          event.type === "agent.error" && event.code === "AGENT_MAX_STEPS",
-      ),
-    ).toBeDefined();
-    expect(lock.isBusy(session.id)).toBe(false);
-
-    const records = messageStore.list(session.id);
-    expect(records.map((record) => record.role)).toEqual([
-      "user",
-      "assistant",
-      "tool",
-      "assistant",
-      "tool",
-    ]);
-  });
-
   it("persists an LLM error and emits agent.error", async () => {
     client.mode = "error";
     const events: AgentEvent[] = [];

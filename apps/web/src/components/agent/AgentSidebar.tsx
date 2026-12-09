@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
   Folder,
-  Plus,
+  FolderOpen,
+  Loader2,
+  MessageSquarePlus,
   Settings,
   ShieldCheck,
   ShieldX,
@@ -12,10 +14,11 @@ import type { AgentSession, SandboxMode } from "@codefly/protocol";
 import { useAppStore } from "../../lib/store.js";
 import { MODE_SHORT_LABEL, basename, cn, relativeTime } from "../../lib/utils.js";
 import { SidebarHeader } from "../SidebarHeader.js";
+import { NewSessionButton } from "../NewSessionButton.js";
 import { Button, Modal, StatusDot } from "../ui.js";
 
 const MODE_DOT: Record<SandboxMode, string> = {
-  "read-only": "bg-sky-400",
+  "read-only": "bg-info",
   "workspace-write": "bg-primary",
   "danger-full-access": "bg-danger",
 };
@@ -51,16 +54,22 @@ export function AgentSidebar() {
   );
   const currentId = useAppStore((state) => state.currentSessionId);
   const selectSession = useAppStore((state) => state.selectSession);
-  const openNewSession = useAppStore((state) => state.openNewSession);
+  const newAgentSession = useAppStore((state) => state.newAgentSession);
   const openSettings = useAppStore((state) => state.openSettings);
   const open = useAppStore((state) => state.ui.sidebarOpen);
   const close = useAppStore((state) => state.closeSidebar);
   const sandbox = useAppStore((state) => state.sandbox);
   const deleteSession = useAppStore((state) => state.deleteSession);
+  const deleteWorkspace = useAppStore((state) => state.deleteWorkspace);
+  const createSession = useAppStore((state) => state.createSession);
   const chatBusy = useAppStore((state) => state.chatBusy);
   const agentBusy = useAppStore((state) => state.agentBusy);
   const [pendingDelete, setPendingDelete] = useState<AgentSession | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [creatingIn, setCreatingIn] = useState<string | null>(null);
+  const [pendingWorkspaceDelete, setPendingWorkspaceDelete] =
+    useState<SessionGroup | null>(null);
+  const [deletingWorkspace, setDeletingWorkspace] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     new Set(),
   );
@@ -103,6 +112,23 @@ export function AgentSidebar() {
     if (deleted) setPendingDelete(null);
   };
 
+  /** Start a fresh session under an existing workspace group. */
+  const createInWorkspace = async (root: string): Promise<void> => {
+    if (creatingIn !== null) return;
+    setCreatingIn(root);
+    await createSession(root);
+    setCreatingIn(null);
+  };
+
+  /** Permanently delete every Code session bound to the workspace. */
+  const confirmDeleteWorkspace = async (): Promise<void> => {
+    if (!pendingWorkspaceDelete || deletingWorkspace) return;
+    setDeletingWorkspace(true);
+    const deleted = await deleteWorkspace(pendingWorkspaceDelete.root);
+    setDeletingWorkspace(false);
+    if (deleted) setPendingWorkspaceDelete(null);
+  };
+
   return (
     <>
       {open ? (
@@ -119,27 +145,10 @@ export function AgentSidebar() {
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <SidebarHeader subtitle="local code console" />
+        <SidebarHeader />
 
         <div className="px-3 pb-2">
-          <Button
-            variant="secondary"
-            size="md"
-            className="w-full justify-start border-dashed text-xs"
-            onClick={openNewSession}
-          >
-            <Plus className="h-4 w-4" />
-            新建 Code 会话
-          </Button>
-        </div>
-
-        <div className="flex items-center justify-between px-4 pb-1 pt-2">
-          <span className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground/60">
-            Code 会话
-          </span>
-          <span className="font-mono text-[10px] text-muted-foreground/50">
-            {sessions.length}
-          </span>
+          <NewSessionButton onClick={() => void newAgentSession()} />
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -153,37 +162,74 @@ export function AgentSidebar() {
             <ul className="space-y-1.5">
               {groups.map((group) => {
                 const collapsed = collapsedGroups.has(group.root);
+                const label = basename(group.root);
+                const groupBusy = group.sessions.some((session) =>
+                  Boolean(chatBusy[session.id] || agentBusy[session.id]),
+                );
                 const groupActive = group.sessions.some(
                   (session) => session.id === currentId,
                 );
                 return (
                   <li key={group.root}>
-                    <button
-                      type="button"
-                      onClick={() => toggleGroup(group.root)}
-                      aria-expanded={!collapsed}
-                      title={group.root}
-                      className={cn(
-                        "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/40",
-                        groupActive
-                          ? "text-foreground"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      <ChevronRight
+                    <div className="group/workspace flex h-8 items-center gap-0.5 rounded-lg pr-1 transition-colors hover:bg-muted/50">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group.root)}
+                        aria-expanded={!collapsed}
+                        title={group.root}
                         className={cn(
-                          "h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform",
-                          !collapsed && "rotate-90",
+                          "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left transition-colors",
+                          groupActive
+                            ? "text-foreground"
+                            : "text-muted-foreground",
                         )}
-                      />
-                      <Folder className="h-3 w-3 shrink-0 text-muted-foreground/60" />
-                      <span className="truncate font-mono text-[10px] font-medium">
-                        {basename(group.root)}
-                      </span>
-                      <span className="ml-auto shrink-0 font-mono text-[9px] text-muted-foreground/50">
-                        {group.sessions.length}
-                      </span>
-                    </button>
+                      >
+                        <span className="relative flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground/60">
+                          {collapsed ? (
+                            <Folder className="h-3.5 w-3.5 group-hover/workspace:hidden" />
+                          ) : (
+                            <FolderOpen className="h-3.5 w-3.5 group-hover/workspace:hidden" />
+                          )}
+                          <ChevronRight
+                            className={cn(
+                              "absolute hidden h-3.5 w-3.5 text-muted-foreground/60 transition-transform group-hover/workspace:block",
+                              !collapsed && "rotate-90",
+                            )}
+                          />
+                        </span>
+                        <span className="truncate text-sm font-medium">
+                          {label}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={creatingIn !== null}
+                        aria-label={`在 ${label} 中新建会话`}
+                        title="在此工作区新建会话"
+                        onClick={() => void createInWorkspace(group.root)}
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {creatingIn === group.root ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <MessageSquarePlus className="h-4 w-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={groupBusy}
+                        aria-label={`删除工作区 ${label}`}
+                        title={
+                          groupBusy
+                            ? "工作区内有会话正在执行，请先停止"
+                            : "删除工作区（连同其中的会话）"
+                        }
+                        onClick={() => setPendingWorkspaceDelete(group)}
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                     {collapsed ? null : (
                       <ul className="mt-1 space-y-1 pl-1.5">
                         {group.sessions.map((session) => {
@@ -222,9 +268,11 @@ export function AgentSidebar() {
                                     {session.title}
                                   </span>
                                   <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                                    <span className="rounded bg-muted/50 px-1 py-px text-[8px] text-muted-foreground/70">
-                                      {MODE_SHORT_LABEL[session.mode]}
-                                    </span>
+                                    {session.mode !== "workspace-write" ? (
+                                      <span className="rounded bg-muted/50 px-1 py-px text-[8px] text-muted-foreground/70">
+                                        {MODE_SHORT_LABEL[session.mode]}
+                                      </span>
+                                    ) : null}
                                     <span className="text-[9px] text-muted-foreground/50">
                                       {relativeTime(session.updatedAt)}
                                     </span>
@@ -260,7 +308,7 @@ export function AgentSidebar() {
         <div className="border-t border-border/70 p-2.5">
           <button
             type="button"
-            onClick={openSettings}
+            onClick={() => openSettings()}
             className="flex w-full items-center gap-2.5 rounded-xl border border-border/70 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/30"
           >
             {sandbox?.available ? (
@@ -318,6 +366,44 @@ export function AgentSidebar() {
         <p className="text-xs leading-5 text-muted-foreground">
           将永久删除会话「{pendingDelete?.title ?? ""}」及其全部聊天与工具记录。
           工作区中的文件不会被删除。
+        </p>
+      </Modal>
+
+      <Modal
+        open={pendingWorkspaceDelete !== null}
+        onClose={
+          deletingWorkspace ? undefined : () => setPendingWorkspaceDelete(null)
+        }
+        title="删除工作区"
+        description="此操作不可撤销。"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setPendingWorkspaceDelete(null)}
+              disabled={deletingWorkspace}
+            >
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => void confirmDeleteWorkspace()}
+              disabled={deletingWorkspace}
+            >
+              {deletingWorkspace ? "删除中…" : "删除"}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs leading-5 text-muted-foreground">
+          将永久删除工作区「
+          {pendingWorkspaceDelete
+            ? basename(pendingWorkspaceDelete.root)
+            : ""}
+          」中的 {pendingWorkspaceDelete?.sessions.length ?? 0} 个 Code
+          会话及其全部聊天与工具记录。磁盘上的文件夹本身不会被删除。
         </p>
       </Modal>
     </>

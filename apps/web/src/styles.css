@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Class-based dark mode: the theme toggle sets `.dark` on <html>. Streamdown
+   and Tailwind `dark:` utilities then follow the user's choice instead of the
+   OS preference. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @source "../node_modules/streamdown/dist/*.js";
 @source "../node_modules/@streamdown/code/dist/*.js";
 @source "../node_modules/@streamdown/math/dist/*.js";
@@ -27,27 +32,80 @@
   --color-warning: var(--warning);
   --color-canvas: var(--canvas);
   --color-elevated: var(--elevated);
+  --color-panel: var(--panel);
+  --color-info: var(--info);
+  --color-success: var(--success);
+  --color-teal: var(--teal);
+  --color-violet: var(--violet);
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 }
 
-:root,
+/* Light: pure white surfaces. */
+:root {
+  --background: #ffffff;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --primary: #047857;
+  --primary-foreground: #ffffff;
+  --danger: #dc2626;
+  --warning: #b45309;
+  --canvas: #ffffff;
+  --elevated: #ffffff;
+  --panel: #fafafa;
+  --code-bg: #f7f7f8;
+  --code-inline-bg: rgb(0 0 0 / 0.055);
+  --code-header-bg: rgb(0 0 0 / 0.025);
+  --prose-strong: #09090b;
+  --prose-th-bg: rgb(0 0 0 / 0.03);
+  --prose-row-bg: rgb(0 0 0 / 0.015);
+  --scrollbar-thumb: #d4d4d8;
+  --scrollbar-thumb-hover: #a1a1aa;
+  --selection: rgb(4 120 87 / 0.18);
+  --info: #0369a1;
+  --success: #047857;
+  --teal: #0f766e;
+  --violet: #6d28d9;
+  --radius: 0.75rem;
+  color-scheme: light;
+}
+
+/* Dark: pure black surfaces. */
 .dark {
-  --background: #0b0e14;
-  --foreground: #e6edf3;
-  --card: #10141c;
-  --card-foreground: #e6edf3;
-  --muted: #1b2230;
-  --muted-foreground: #8b98a9;
-  --border: #232b38;
-  --input: #232b38;
+  --background: #000000;
+  --foreground: #f2f2f2;
+  --card: #0a0a0a;
+  --card-foreground: #f2f2f2;
+  --muted: #181818;
+  --muted-foreground: #a1a1aa;
+  --border: #262626;
+  --input: #262626;
   --primary: #34d399;
   --primary-foreground: #04130c;
   --danger: #f87171;
   --warning: #fbbf24;
-  --canvas: #090c12;
-  --elevated: #141923;
+  --canvas: #000000;
+  --elevated: #121212;
+  --panel: #050505;
+  --code-bg: #050505;
+  --code-inline-bg: rgb(255 255 255 / 0.08);
+  --code-header-bg: rgb(255 255 255 / 0.03);
+  --prose-strong: #fafafa;
+  --prose-th-bg: rgb(255 255 255 / 0.035);
+  --prose-row-bg: rgb(255 255 255 / 0.015);
+  --scrollbar-thumb: #2e2e2e;
+  --scrollbar-thumb-hover: #454545;
+  --selection: rgb(52 211 153 / 0.25);
+  --info: #7dd3fc;
+  --success: #34d399;
+  --teal: #2dd4bf;
+  --violet: #c4b5fd;
   --radius: 0.75rem;
   color-scheme: dark;
 }
@@ -69,12 +127,12 @@ body {
 }
 
 ::selection {
-  background: rgb(52 211 153 / 0.25);
+  background: var(--selection);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2a3344 transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -87,12 +145,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2a3344;
+  background: var(--scrollbar-thumb);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #354258;
+  background: var(--scrollbar-thumb-hover);
 }
 
 @keyframes cf-fade-up {
@@ -108,6 +166,49 @@ body {
 
 .cf-fade-up {
   animation: cf-fade-up 180ms ease-out both;
+}
+
+/* Running process text: a soft sweep that keeps a collapsed tool row lively
+   without adding a spinner or a status pill. */
+@keyframes cf-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.cf-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    currentColor 0%,
+    currentColor 30%,
+    transparent 50%,
+    currentColor 70%,
+    currentColor 100%
+  );
+  background-image: linear-gradient(
+    90deg,
+    currentColor 0%,
+    currentColor 30%,
+    color-mix(in oklab, currentColor 30%, transparent) 50%,
+    currentColor 70%,
+    currentColor 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: cf-shimmer 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-shimmer-text {
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
 }
 
 @keyframes cf-slide-in {
@@ -127,10 +228,10 @@ body {
 
 @keyframes cf-jump-highlight {
   from {
-    box-shadow: 0 0 0 3px rgb(52 211 153 / 0.35);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 35%, transparent);
   }
   to {
-    box-shadow: 0 0 0 8px rgb(52 211 153 / 0);
+    box-shadow: 0 0 0 8px color-mix(in oklab, var(--primary) 0%, transparent);
   }
 }
 
@@ -199,7 +300,7 @@ body {
 
 .sd-prose strong {
   font-weight: 600;
-  color: #f4f8fb;
+  color: var(--prose-strong);
 }
 
 .sd-prose ul,
@@ -234,7 +335,7 @@ body {
 .sd-prose code {
   font-family: var(--font-mono);
   font-size: 0.86em;
-  background: rgb(255 255 255 / 0.06);
+  background: var(--code-inline-bg);
   border: 0;
   border-radius: 0.3rem;
   padding: 0.1em 0.35em;
@@ -242,7 +343,7 @@ body {
 
 .sd-prose pre {
   margin: 0.9em 0;
-  background: #07090d;
+  background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
   padding: 0.9rem 1rem;
@@ -276,12 +377,12 @@ body {
 }
 
 .sd-prose th {
-  background: rgb(255 255 255 / 0.035);
+  background: var(--prose-th-bg);
   font-weight: 600;
 }
 
 .sd-prose tr:nth-child(even) td {
-  background: rgb(255 255 255 / 0.015);
+  background: var(--prose-row-bg);
 }
 
 .sd-prose hr {
@@ -309,7 +410,7 @@ body {
   gap: 0;
   padding: 0;
   border-radius: 0.75rem;
-  background: #07090d;
+  background: var(--code-bg);
   overflow: hidden;
 }
 
@@ -317,7 +418,7 @@ body {
   height: var(--cf-code-header);
   padding: 0 0.85rem;
   border-bottom: 1px solid var(--border);
-  background: rgb(255 255 255 / 0.025);
+  background: var(--code-header-bg);
   font-size: 0.68rem;
 }
 

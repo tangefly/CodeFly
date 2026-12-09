@@ -1,10 +1,4 @@
-import {
-  Activity,
-  CalendarDays,
-  Mail,
-  Menu,
-  Settings,
-} from "lucide-react";
+import { Activity, Mail, Menu } from "lucide-react";
 import {
   selectCurrentScheduleSession,
   useAppStore,
@@ -16,9 +10,7 @@ export function ScheduleTopBar() {
   const overview = useAppStore((state) => state.scheduleOverview);
   const emailSettings = useAppStore((state) => state.scheduleEmailSettings);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
-  const openSettings = useAppStore((state) => state.openSettings);
   const openAudit = useAppStore((state) => state.openAudit);
-  const openSchedulePanel = useAppStore((state) => state.openSchedulePanel);
   const openEmailSettings = useAppStore(
     (state) => state.openScheduleEmailSettings,
   );
@@ -93,15 +85,6 @@ export function ScheduleTopBar() {
 
       <div className="flex shrink-0 items-center gap-1.5">
         <Button
-          variant="outline"
-          size="sm"
-          onClick={openSchedulePanel}
-          className="h-8"
-        >
-          <CalendarDays className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">日程面板</span>
-        </Button>
-        <Button
           variant="ghost"
           size="icon"
           aria-label="邮件设置"
@@ -130,15 +113,6 @@ export function ScheduleTopBar() {
           onClick={openAudit}
         >
           <Activity className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="设置"
-          title="设置"
-          onClick={openSettings}
-        >
-          <Settings className="h-4 w-4" />
         </Button>
       </div>
     </header>

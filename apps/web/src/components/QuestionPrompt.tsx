@@ -8,9 +8,11 @@ import {
   SkipForward,
 } from "lucide-react";
 import type { AgentQuestionAnswer } from "@codefly/protocol";
-import { useAppStore } from "../lib/store.js";
+import { useAppStore, selectCurrentMessages, type ChatMessage } from "../lib/store.js";
 import { cn } from "../lib/utils.js";
 import { Button } from "./ui.js";
+
+const EMPTY: ChatMessage[] = [];
 
 /**
  * A blocking ask_user_question call, docked above the composer so answering
@@ -21,6 +23,7 @@ import { Button } from "./ui.js";
 export function QuestionPrompt() {
   const pending = useAppStore((state) => state.questions[0] ?? null);
   const queueLength = useAppStore((state) => state.questions.length);
+  const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
   const answerQuestion = useAppStore((state) => state.answerQuestion);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
@@ -58,6 +61,13 @@ export function QuestionPrompt() {
   }, [pending, selected, custom]);
 
   if (!pending) return null;
+
+  // Keep the prompt on the same axis as the input card and message column,
+  // including the question-navigation gutter both reserve at md+.
+  const reserveQuestionNav =
+    messages.filter(
+      (message) => message.kind === "user" && message.text.trim() !== "",
+    ).length >= 2;
 
   const total = pending.questions.length;
   const currentPage = Math.min(page, total - 1);
@@ -109,11 +119,16 @@ export function QuestionPrompt() {
   };
 
   return (
-    <div className="relative z-20 shrink-0 px-3 pb-2 pt-2 sm:px-6">
+    <div
+      className={cn(
+        "pointer-events-none relative z-20 px-4 pb-2 pt-2 sm:px-6",
+        reserveQuestionNav && "md:pr-14",
+      )}
+    >
       <section
         role="region"
         aria-label="需要你的选择"
-        className="cf-fade-up mx-auto w-full max-w-6xl overflow-hidden rounded-2xl border border-primary/30 bg-card/95 shadow-[0_-18px_50px_-30px_rgba(0,0,0,0.9)] backdrop-blur"
+        className="cf-fade-up pointer-events-auto mx-auto w-full max-w-5xl overflow-hidden rounded-2xl border border-primary/30 bg-card/95 shadow-sm backdrop-blur"
       >
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/60 px-4 py-2.5">
           <MessageCircleQuestion className="h-4 w-4 shrink-0 text-primary" />

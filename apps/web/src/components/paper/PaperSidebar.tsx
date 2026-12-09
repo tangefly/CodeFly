@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
 import {
   BookOpen,
+  ChevronRight,
   Library,
-  Loader2,
-  Plus,
+  Settings,
   Trash2,
 } from "lucide-react";
 import type { PaperSession } from "@codefly/protocol";
 import { useAppStore } from "../../lib/store.js";
 import { cn, relativeTime } from "../../lib/utils.js";
+import { NewSessionButton } from "../NewSessionButton.js";
 import { SidebarHeader } from "../SidebarHeader.js";
 import { Button, Modal } from "../ui.js";
 
@@ -29,8 +30,8 @@ export function PaperSidebar() {
   const paperBusy = useAppStore((state) => state.paperBusy);
   const deleteSession = useAppStore((state) => state.deleteSession);
   const openPaperLibrary = useAppStore((state) => state.openPaperLibrary);
-  const papers = useAppStore((state) => state.papers);
-  const paperTotal = useAppStore((state) => state.paperTotal);
+  const openSettings = useAppStore((state) => state.openSettings);
+  const llmSettings = useAppStore((state) => state.llmSettings);
   const open = useAppStore((state) => state.ui.sidebarOpen);
   const close = useAppStore((state) => state.closeSidebar);
   const [pendingDelete, setPendingDelete] = useState<PaperSession | null>(null);
@@ -60,44 +61,21 @@ export function PaperSidebar() {
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <SidebarHeader subtitle="paper research console" />
+        <SidebarHeader />
 
         <div className="space-y-2 px-3 pb-2">
-          <Button
-            variant="secondary"
-            size="md"
-            className="w-full justify-start border-dashed text-xs"
-            disabled={paperCreating}
+          <NewSessionButton
+            creating={paperCreating}
             onClick={() => void createPaperSession()}
-          >
-            {paperCreating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Plus className="h-4 w-4" />
-            )}
-            {paperCreating ? "创建中…" : "新建论文会话"}
-          </Button>
-          <Button
-            variant="outline"
-            size="md"
-            className="w-full justify-start text-xs"
+          />
+          <button
+            type="button"
             onClick={openPaperLibrary}
+            className="flex w-full items-center gap-2.5 rounded-xl border border-border/70 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/30"
           >
-            <Library className="h-4 w-4" />
-            论文库
-            <span className="ml-auto font-mono text-[10px] text-muted-foreground/60">
-              {paperTotal > 0 ? paperTotal : papers.length}
-            </span>
-          </Button>
-        </div>
-
-        <div className="flex items-center justify-between px-4 pb-1 pt-2">
-          <span className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground/60">
-            论文会话
-          </span>
-          <span className="font-mono text-[10px] text-muted-foreground/50">
-            {sessions.length}
-          </span>
+            <Library className="h-4 w-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 text-[11px] font-medium">论文库</span>
+          </button>
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -178,18 +156,19 @@ export function PaperSidebar() {
         <div className="border-t border-border/70 p-2.5">
           <button
             type="button"
-            onClick={openPaperLibrary}
+            onClick={() => openSettings()}
             className="flex w-full items-center gap-2.5 rounded-xl border border-border/70 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/30"
           >
-            <Library className="h-4 w-4 shrink-0 text-primary" />
+            <Settings className="h-4 w-4 shrink-0 text-primary" />
             <span className="min-w-0 flex-1">
-              <span className="text-[11px] font-medium">全局论文库</span>
+              <span className="block text-[11px] font-medium">设置</span>
               <span className="mt-0.5 block truncate text-[9px] text-muted-foreground/60">
-                {paperTotal > 0
-                  ? `${paperTotal} 篇论文 · 标签、笔记与阅读状态`
-                  : "检索或上传论文后在这里整理"}
+                {llmSettings?.configured
+                  ? `模型：${llmSettings.model}`
+                  : "尚未配置模型"}
               </span>
             </span>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
           </button>
         </div>
       </aside>

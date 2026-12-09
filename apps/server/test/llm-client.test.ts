@@ -31,6 +31,7 @@ async function startServer(handler: RequestListener): Promise<string> {
 
 function makeConfig(baseUrl: string, overrides: Partial<LlmInternalConfig> = {}): LlmInternalConfig {
   return {
+    providerId: "test",
     baseUrl,
     apiKey: "sk-test-key",
     model: "test-model",

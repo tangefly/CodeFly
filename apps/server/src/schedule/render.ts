@@ -51,6 +51,23 @@ export const CONFIDENCE_LABEL: Record<ScheduleConfidence, string> = {
   high: "置信高",
 };
 
+const DEADLINE_PRIORITY_COLOR: Record<SchedulePriority, string> = {
+  urgent: "#dc2626",
+  high: "#ea580c",
+  medium: "#2563eb",
+  low: "#94a3b8",
+};
+
+/** Max deadline rows drawn in the footer; the rest collapse into a count. */
+const MAX_RENDERED_DEADLINES = 8;
+
+function deadlineDaysLabel(daysLeft: number): string {
+  if (daysLeft < 0) return `已逾期 ${-daysLeft} 天`;
+  if (daysLeft === 0) return "今天";
+  if (daysLeft === 1) return "明天";
+  return `${daysLeft} 天后`;
+}
+
 function escapeXml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -187,11 +204,30 @@ export async function renderAgendaPng(
     agenda.notes.trim() === ""
       ? 0
       : wrap(agenda.notes.trim(), contentWidth - 8, 11.5, 5).length;
+
+  // Deadline footer: always rendered, so the image consistently answers
+  // "what is due this week" even when the answer is "nothing".
+  const deadlines = agenda.deadlines ?? [];
+  const shownDeadlines = deadlines.slice(0, MAX_RENDERED_DEADLINES);
+  const hiddenDeadlineCount = deadlines.length - shownDeadlines.length;
+  const deadlineRowHeight = 22;
+  const deadlineHeaderHeight = 30;
+  const deadlineCardHeight =
+    deadlineHeaderHeight +
+    (shownDeadlines.length > 0
+      ? shownDeadlines.length * deadlineRowHeight +
+        (hiddenDeadlineCount > 0 ? 16 : 0)
+      : 22) +
+    10;
+  const deadlineGap = 20;
+
   const footerTop = daysTop + daysHeight + 28;
   const footerHeight =
     (agenda.unscheduled.length > 0 ? 26 + agenda.unscheduled.length * 18 : 0) +
     (agenda.warnings.length > 0 ? 26 + agenda.warnings.length * 18 : 0) +
     (notesLines > 0 ? 26 + notesLines * 18 : 0) +
+    deadlineGap +
+    deadlineCardHeight +
     44;
   const height = footerTop + footerHeight + margin;
 
@@ -463,6 +499,86 @@ export async function renderAgendaPng(
         )}</text>`,
       );
       footerY += 18;
+    }
+  }
+
+  // Deadline card: always present at the bottom so the next few days' due
+  // dates are visible in one glance, even when the day list is crowded.
+  footerY += deadlineGap;
+  const deadlineCardTop = footerY;
+  push(
+    `<rect x="${margin}" y="${deadlineCardTop}" width="${contentWidth}" height="${deadlineCardHeight}" rx="10" fill="#fffaf2" stroke="#f0d7ac"/>`,
+  );
+  push(
+    `<text x="${margin + 16}" y="${deadlineCardTop + 20}" font-size="13" font-weight="700" fill="#b45309">${escapeXml(
+      `近 ${agenda.days.length} 天 DDL`,
+    )}</text>`,
+  );
+  push(
+    `<text x="${margin + contentWidth - 16}" y="${deadlineCardTop + 20}" font-size="10.5" fill="#9a6b2f" text-anchor="end">${escapeXml(
+      `${agenda.startDate.slice(5)} ~ ${agenda.endDate.slice(5)} · ${deadlines.length} 项`,
+    )}</text>`,
+  );
+
+  let deadlineY = deadlineCardTop + deadlineHeaderHeight;
+  if (shownDeadlines.length === 0) {
+    push(
+      `<text x="${margin + 16}" y="${deadlineY + 14}" font-size="11" fill="#94a3b8">${escapeXml(
+        `近 ${agenda.days.length} 天没有待办 DDL`,
+      )}</text>`,
+    );
+  } else {
+    const deadlineDateWidth = 132;
+    const titleX = margin + 16 + deadlineDateWidth;
+    for (const deadline of shownDeadlines) {
+      const dateColor =
+        deadline.daysLeft < 0
+          ? "#b91c1c"
+          : deadline.daysLeft <= 1
+            ? "#ea580c"
+            : "#64748b";
+      const dateLabel = truncate(
+        `${deadline.deadline.slice(5)} ${deadline.weekday} · ${deadlineDaysLabel(deadline.daysLeft)}`,
+        deadlineDateWidth - 8,
+        11,
+      );
+      push(
+        `<text x="${margin + 16}" y="${deadlineY + 15}" font-size="11" fill="${dateColor}">${escapeXml(
+          dateLabel,
+        )}</text>`,
+      );
+      push(
+        `<rect x="${titleX - 10}" y="${deadlineY + 6}" width="3" height="12" rx="1.5" fill="${
+          DEADLINE_PRIORITY_COLOR[deadline.priority]
+        }"/>`,
+      );
+      const remainingLabel =
+        deadline.remainingMinutes > 0
+          ? `剩余 ${minutesLabel(deadline.remainingMinutes)}`
+          : "剩余 0 分钟";
+      const remainingWidth = textWidth(remainingLabel, 10.5);
+      const titleMax = Math.max(
+        80,
+        margin + contentWidth - 16 - remainingWidth - 12 - titleX,
+      );
+      push(
+        `<text x="${titleX}" y="${deadlineY + 15}" font-size="12" font-weight="600" fill="#111827">${escapeXml(
+          truncate(deadline.title, titleMax, 12),
+        )}</text>`,
+      );
+      push(
+        `<text x="${margin + contentWidth - 16}" y="${deadlineY + 15}" font-size="10.5" fill="#6b7280" text-anchor="end">${escapeXml(
+          remainingLabel,
+        )}</text>`,
+      );
+      deadlineY += deadlineRowHeight;
+    }
+    if (hiddenDeadlineCount > 0) {
+      push(
+        `<text x="${margin + 16}" y="${deadlineY + 12}" font-size="10.5" fill="#9ca3af">${escapeXml(
+          `另有 ${hiddenDeadlineCount} 项 DDL 未展示`,
+        )}</text>`,
+      );
     }
   }
 

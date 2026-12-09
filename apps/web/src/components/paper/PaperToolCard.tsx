@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
   ArrowUpRight,
   BookOpen,
-  Check,
   ChevronRight,
   FileText,
   Library,
@@ -21,6 +19,7 @@ import type { ToolMessage } from "../../lib/store.js";
 import { useAppStore } from "../../lib/store.js";
 import { PAPER_TOOL_LABEL } from "../../lib/tool-labels.js";
 import { cn, formatDuration } from "../../lib/utils.js";
+import { ProcessRow } from "../ProcessRow.js";
 import { Button } from "../ui.js";
 
 interface PaperToolData {
@@ -64,34 +63,6 @@ function isPaperRecord(value: unknown): value is PaperRecord {
   );
 }
 
-function statusMeta(message: ToolMessage): {
-  label: string;
-  className: string;
-} {
-  if (message.status === "running") {
-    return {
-      label: "执行中",
-      className: "border-sky-400/30 bg-sky-400/10 text-sky-300",
-    };
-  }
-  if (message.status === "cancelled") {
-    return {
-      label: "已取消",
-      className: "border-border bg-muted/40 text-muted-foreground",
-    };
-  }
-  if (message.status === "error") {
-    return {
-      label: "失败",
-      className: "border-danger/35 bg-danger/10 text-danger",
-    };
-  }
-  return {
-    label: "完成",
-    className: "border-primary/30 bg-primary/10 text-primary",
-  };
-}
-
 export function PaperToolCard({ message }: { message: ToolMessage }) {
   const meta = message.meta ?? {};
   const data = (meta.data ?? {}) as PaperToolData;
@@ -102,7 +73,6 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [outputOpen, setOutputOpen] = useState(false);
   const label = PAPER_TOOL_LABEL[message.toolName] ?? message.toolName;
-  const status = statusMeta(message);
 
   const addToLibrary = async (arxivId: string): Promise<void> => {
     setBusy(`add:${arxivId}`);
@@ -160,123 +130,65 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
     setOpen((value) => !value);
   };
 
-  const headerContent = (
-    <>
-      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-black/30 text-primary/90">
-        {message.toolName.startsWith("arxiv") ? (
-          <Search className="h-3 w-3" />
-        ) : message.toolName.startsWith("library") ? (
-          <Library className="h-3 w-3" />
-        ) : (
-          <BookOpen className="h-3 w-3" />
-        )}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="text-xs font-medium text-foreground">{label}</span>
-          <span className="font-mono text-[9px] text-muted-foreground/60">
-            {message.toolName}
-          </span>
-          {typeof meta.resultCount === "number" ? (
-            <span className="text-[9px] text-muted-foreground/60">
-              · {meta.resultCount} 条
-            </span>
-          ) : null}
-        </span>
-        {meta.paperTitle ? (
-          <span className="mt-0.5 block truncate text-[11px] text-foreground/75">
-            {meta.paperTitle}
-            {meta.query ? (
-              <span className="font-mono text-muted-foreground/60">
-                {" "}
-                · “{meta.query}”
-              </span>
-            ) : null}
-          </span>
-        ) : meta.query ? (
-          <span className="mt-0.5 block truncate font-mono text-[11px] text-foreground/70">
-            “{meta.query}”
-          </span>
-        ) : null}
-        {!open &&
-        (typeof meta.pageRange === "string" ||
-          typeof meta.charCount === "number") ? (
-          <span className="mt-0.5 block truncate font-mono text-[9px] text-muted-foreground/50">
-            {typeof meta.pageRange === "string"
-              ? `第 ${meta.pageRange} 页`
-              : ""}
-            {typeof meta.pageRange === "string" &&
-            typeof meta.charCount === "number"
-              ? " · "
-              : ""}
-            {typeof meta.charCount === "number"
-              ? `${Math.round(meta.charCount / 1000)}k 字符`
-              : ""}
-          </span>
-        ) : null}
-      </span>
-      <span className="flex shrink-0 items-center gap-1.5">
-        {typeof meta.durationMs === "number" ? (
-          <span className="text-[9px] text-muted-foreground/60">
-            {formatDuration(meta.durationMs)}
-          </span>
-        ) : null}
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[9px] font-medium",
-            status.className,
-          )}
-        >
-          {message.status === "running" ? (
-            <Loader2 className="h-2.5 w-2.5 animate-spin" />
-          ) : message.status === "complete" ? (
-            <Check className="h-2.5 w-2.5" />
-          ) : (
-            <AlertTriangle className="h-2.5 w-2.5" />
-          )}
-          {status.label}
-        </span>
-        {hasDetails ? (
-          <ChevronRight
-            className={cn(
-              "h-3.5 w-3.5 text-muted-foreground/60 transition-transform",
-              open && "rotate-90",
-            )}
-          />
-        ) : null}
-      </span>
-    </>
-  );
+  const summaryParts = [
+    typeof meta.query === "string" ? `“${meta.query}”` : null,
+    meta.paperTitle ??
+      (isArxivPaper(paper)
+        ? paper.title
+        : isPaperRecord(paper)
+          ? paper.title
+          : null),
+    typeof meta.resultCount === "number" ? `${meta.resultCount} 条` : null,
+    typeof meta.pageRange === "string" ? `第 ${meta.pageRange} 页` : null,
+    typeof meta.charCount === "number"
+      ? `${Math.round(meta.charCount / 1000)}k 字符`
+      : null,
+  ].filter((part): part is string => part !== null && part !== "");
+  const summary = summaryParts.join(" · ");
 
   return (
-    <div className="cf-fade-up overflow-hidden rounded-xl border border-border bg-card/70">
-      {hasDetails ? (
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={open}
-          title={open ? "收起工具详情" : "展开工具详情"}
-          className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/20"
-        >
-          {headerContent}
-        </button>
-      ) : (
-        <div className="flex items-start gap-2.5 px-3.5 py-2.5">
-          {headerContent}
-        </div>
-      )}
+    <ProcessRow
+      className="cf-fade-up"
+      icon={
+        message.toolName.startsWith("arxiv") ? (
+          <Search className="h-3.5 w-3.5" />
+        ) : message.toolName.startsWith("library") ? (
+          <Library className="h-3.5 w-3.5" />
+        ) : (
+          <BookOpen className="h-3.5 w-3.5" />
+        )
+      }
+      title={label}
+      summary={summary}
+      suffix={
+        <>
+          {message.status === "error" ? (
+            <span className="text-danger/80">失败</span>
+          ) : null}
+          {message.status === "cancelled" ? <span>已取消</span> : null}
+          {typeof meta.durationMs === "number" ? (
+            <span>{formatDuration(meta.durationMs)}</span>
+          ) : null}
+        </>
+      }
+      status={message.status === "running" ? "running" : undefined}
+      open={open}
+      expandable={hasDetails}
+      onToggle={toggle}
+      bodyClassName="ml-0 border-0 pl-0"
+    >
 
       {open ? (
         <>
           {message.status === "running" ? (
-            <div className="flex items-center gap-2 border-t border-border/60 bg-[#080a0f] px-4 py-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 border-t border-border/60 bg-panel px-4 py-2 text-[11px] text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin text-primary/80" />
               {message.progress ?? "论文工具执行中…"}
             </div>
           ) : null}
 
           {message.toolName === "arxiv_search" && results.length > 0 ? (
-            <div className="space-y-2 border-t border-border/60 bg-[#080a0f] p-2.5">
+            <div className="space-y-2 border-t border-border/60 bg-panel p-2.5">
               {results.map((result, index) => (
                 <div
                   key={`${result.arxivId}-${index}`}
@@ -352,7 +264,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
           ) : null}
 
           {message.toolName === "arxiv_get" && isArxivPaper(paper) ? (
-            <div className="border-t border-border/60 bg-[#080a0f] p-3">
+            <div className="border-t border-border/60 bg-panel p-3">
               <div className="flex items-start gap-2">
                 <a
                   href={paper.absUrl}
@@ -410,7 +322,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
           {["paper_outline", "paper_read", "paper_search"].includes(
             message.toolName,
           ) ? (
-            <div className="space-y-2 border-t border-border/60 bg-[#080a0f] p-3">
+            <div className="space-y-2 border-t border-border/60 bg-panel p-3">
               <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground/65">
                 {meta.pageRange ? (
                   <span className="rounded border border-border/60 px-1.5 py-0.5">
@@ -493,7 +405,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                         : "目录详情"}
                   </button>
                   {outputOpen ? (
-                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-[#05070b] px-2 py-1.5 font-mono text-[10px] leading-5 text-foreground/80">
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-panel px-2 py-1.5 font-mono text-[10px] leading-5 text-foreground/80">
                       {message.content}
                     </pre>
                   ) : null}
@@ -503,7 +415,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
           ) : null}
 
           {message.toolName.startsWith("library_") ? (
-            <div className="space-y-2 border-t border-border/60 bg-[#080a0f] p-3">
+            <div className="space-y-2 border-t border-border/60 bg-panel p-3">
               {isPaperRecord(paper) ? (
                 <div className="rounded-lg border border-border/60 bg-card/40 p-2.5">
                   <div className="flex items-start gap-2">
@@ -613,7 +525,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                     导出内容（{data.format === "bibtex" ? "BibTeX" : "Markdown"}）
                   </button>
                   {outputOpen ? (
-                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-[#05070b] px-2 py-1.5 font-mono text-[10px] leading-5 text-foreground/80">
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-panel px-2 py-1.5 font-mono text-[10px] leading-5 text-foreground/80">
                       {message.content}
                     </pre>
                   ) : null}
@@ -629,6 +541,6 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
           ) : null}
         </>
       ) : null}
-    </div>
+    </ProcessRow>
   );
 }

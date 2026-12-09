@@ -1,5 +1,6 @@
-import { LlmSettingsDialog } from "../LlmSettingsDialog.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
+import { ComposerDock } from "../ComposerDock.js";
+import { SettingsDialog } from "../SettingsDialog.js";
 import { ChatComposer } from "./ChatComposer.js";
 import { ChatConversation } from "./ChatConversation.js";
 import { ChatSidebar } from "./ChatSidebar.js";
@@ -10,16 +11,18 @@ export function ChatShell() {
   return (
     <>
       <ChatSidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         <ChatTopBar />
         <main className="min-h-0 flex-1">
           <ChatConversation />
         </main>
-        <QuestionPrompt />
-        <ChatComposer />
+        <ComposerDock>
+          <QuestionPrompt />
+          <ChatComposer />
+        </ComposerDock>
       </div>
 
-      <LlmSettingsDialog />
+      <SettingsDialog />
     </>
   );
 }

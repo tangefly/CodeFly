@@ -1,13 +1,11 @@
-import { Activity, FolderOpen, Menu, Settings } from "lucide-react";
+import { Activity, FolderOpen, Menu } from "lucide-react";
 import { selectCurrentAgentSession, useAppStore } from "../../lib/store.js";
-import { PermissionPicker } from "../PermissionPicker.js";
 import { Button } from "../ui.js";
 
 export function AgentTopBar() {
   const session = useAppStore(selectCurrentAgentSession);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const openAudit = useAppStore((state) => state.openAudit);
-  const openSettings = useAppStore((state) => state.openSettings);
   const pendingApprovals = useAppStore((state) => state.approvals.length);
 
   return (
@@ -50,8 +48,6 @@ export function AgentTopBar() {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <PermissionPicker disabled={!session} />
-        <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
         <Button
           variant="ghost"
           size="icon"
@@ -61,15 +57,6 @@ export function AgentTopBar() {
           onClick={openAudit}
         >
           <Activity className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="设置"
-          title="设置"
-          onClick={openSettings}
-        >
-          <Settings className="h-4 w-4" />
         </Button>
       </div>
     </header>

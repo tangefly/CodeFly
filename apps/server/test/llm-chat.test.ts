@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,7 +13,9 @@ import {
   type LlmStreamResult,
   type StreamChatOptions,
 } from "../src/llm/client.js";
+import { config } from "../src/config.js";
 import {
+  DEFAULT_SYSTEM_PROMPT,
   LlmConfigStore,
   type LlmInternalConfig,
 } from "../src/llm/config-store.js";
@@ -209,7 +212,14 @@ describe("ChatService", () => {
     expect(history[1]!.id).toBe(started.assistantMessage.id);
 
     const sent = client.calls[0]!;
-    expect(sent.messages[0]).toMatchObject({ role: "system" });
+    const filePrompt = existsSync(config.chatPromptFile)
+      ? readFileSync(config.chatPromptFile, "utf8").trim()
+      : "";
+    expect(sent.messages[0]).toMatchObject({
+      role: "system",
+      // Chat uses the markdown prompt file; an absent/empty file falls back.
+      content: filePrompt || DEFAULT_SYSTEM_PROMPT,
+    });
     expect(sent.messages.at(-1)).toMatchObject({ role: "user", content: "hi" });
   });
 

@@ -1,5 +1,6 @@
 import type {
   ScheduleAgendaDay,
+  ScheduleAgendaDeadline,
   ScheduleAgendaItem,
   ScheduleAgendaModel,
   ScheduleAgendaParallelBlock,
@@ -7,6 +8,7 @@ import type {
   ScheduleFixedEvent,
   SchedulePlanSummary,
   SchedulePreferences,
+  SchedulePriority,
   ScheduleTask,
   ScheduleWindow,
 } from "@codefly/protocol";
@@ -227,6 +229,53 @@ function freeMinutesForDay(input: {
   return Math.max(0, totalMinutes(free));
 }
 
+const DEADLINE_PRIORITY_RANK: Record<SchedulePriority, number> = {
+  urgent: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
+/**
+ * Collects unfinished tasks due inside the rendered window. Done and
+ * cancelled tasks are ignored: their deadline no longer needs attention.
+ * Ties on the same day fall back to priority, then title, so the footer reads
+ * top-down in the order the user should tackle it.
+ */
+function deadlinesForWindow(input: {
+  tasks: ScheduleTask[];
+  startDate: string;
+  endDate: string;
+  today: string;
+}): ScheduleAgendaDeadline[] {
+  const pending = input.tasks.filter(
+    (task): task is ScheduleTask & { deadline: string } =>
+      task.deadline !== null &&
+      task.status !== "done" &&
+      task.status !== "cancelled" &&
+      compareDates(task.deadline, input.startDate) >= 0 &&
+      compareDates(task.deadline, input.endDate) <= 0,
+  );
+  return pending
+    .sort(
+      (a, b) =>
+        compareDates(a.deadline, b.deadline) ||
+        DEADLINE_PRIORITY_RANK[b.priority] -
+          DEADLINE_PRIORITY_RANK[a.priority] ||
+        a.title.localeCompare(b.title),
+    )
+    .map((task) => ({
+      taskId: task.id,
+      title: task.title,
+      deadline: task.deadline,
+      weekday: weekdayLabel(task.deadline),
+      priority: task.priority,
+      project: task.project,
+      daysLeft: daysBetween(input.today, task.deadline),
+      remainingMinutes: task.remainingMinutes,
+    }));
+}
+
 /**
  * Builds the day-by-day agenda shared by the schedule panel, tool cards and
  * the PNG renderer. It merges fixed commitments with task blocks, keeps each
@@ -296,6 +345,12 @@ export function buildScheduleAgenda(input: {
     today: input.today,
     generatedAt: new Date().toISOString(),
     days,
+    deadlines: deadlinesForWindow({
+      tasks: input.tasks,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      today: input.today,
+    }),
     summary: input.summary,
     unscheduled: input.window?.unscheduled.map((item) => ({ ...item })) ?? [],
     warnings: [...(input.window?.warnings ?? [])],

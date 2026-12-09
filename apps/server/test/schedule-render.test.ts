@@ -133,11 +133,12 @@ function agendaFor(
     window?: ScheduleWindow | null;
     events?: ScheduleFixedEvent[];
     summary?: SchedulePlanSummary;
+    tasks?: ScheduleTask[];
   } = {},
 ) {
   return buildScheduleAgenda({
     window: input.window === undefined ? window : input.window,
-    tasks: [task],
+    tasks: input.tasks ?? [task],
     fixedEvents: input.events ?? [],
     preferences,
     startDate: "2026-11-16",
@@ -228,6 +229,60 @@ describe("schedule agenda renderer", () => {
     // 2026-11-21 is Saturday and 2026-11-22 is Sunday.
     expect(agenda.days[5]?.freeMinutes).toBeNull();
     expect(agenda.days[6]?.freeMinutes).toBeNull();
+  });
+
+  it("collects unfinished deadlines inside the window, soonest first", () => {
+    const urgent: ScheduleTask = {
+      ...task,
+      id: "task_urgent",
+      title: "提交实验报告",
+      deadline: "2026-11-17",
+      priority: "urgent",
+      status: "todo",
+    };
+    const high: ScheduleTask = {
+      ...task,
+      id: "task_high",
+      title: "写论文初稿",
+      deadline: "2026-11-17",
+      priority: "high",
+      status: "in_progress",
+    };
+    const done: ScheduleTask = {
+      ...task,
+      id: "task_done",
+      title: "已完成任务",
+      deadline: "2026-11-18",
+      status: "done",
+    };
+    const beyondWindow: ScheduleTask = {
+      ...task,
+      id: "task_later",
+      title: "下周任务",
+      deadline: "2026-11-25",
+    };
+    const agenda = agendaFor({
+      tasks: [beyondWindow, done, high, urgent, task],
+    });
+    expect(agenda.deadlines.map((item) => item.taskId)).toEqual([
+      "task_urgent",
+      "task_high",
+    ]);
+    expect(agenda.deadlines[0]).toMatchObject({
+      title: "提交实验报告",
+      deadline: "2026-11-17",
+      weekday: "周二",
+      priority: "urgent",
+      daysLeft: 1,
+      remainingMinutes: task.remainingMinutes,
+    });
+  });
+
+  it("renders the deadline footer even when the window has no DDLs", async () => {
+    const agenda = agendaFor();
+    expect(agenda.deadlines).toEqual([]);
+    const result = await renderAgendaPng({ agenda, outputDir: dir, scale: 1 });
+    expect(result.buffer.byteLength).toBeGreaterThan(1000);
   });
 
   it("renders task blocks inside a non-busy course side by side", async () => {

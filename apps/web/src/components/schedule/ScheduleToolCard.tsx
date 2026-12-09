@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
-  ChevronRight,
   Clock3,
   Download,
   ListTodo,
@@ -22,6 +21,7 @@ import type { ToolMessage } from "../../lib/store.js";
 import { useAppStore } from "../../lib/store.js";
 import { SCHEDULE_TOOL_LABEL } from "../../lib/tool-labels.js";
 import { cn, formatDuration } from "../../lib/utils.js";
+import { ProcessRow } from "../ProcessRow.js";
 import { Button } from "../ui.js";
 import { ScheduleAgenda } from "./ScheduleAgenda.js";
 
@@ -63,7 +63,7 @@ const PRIORITY_LABEL: Record<SchedulePriority, string> = {
 const PRIORITY_CLASS: Record<SchedulePriority, string> = {
   urgent: "border-danger/30 bg-danger/10 text-danger",
   high: "border-warning/30 bg-warning/10 text-warning",
-  medium: "border-sky-400/30 bg-sky-400/10 text-sky-300",
+  medium: "border-info/30 bg-info/10 text-info",
   low: "border-border bg-muted/40 text-muted-foreground",
 };
 
@@ -73,34 +73,6 @@ function minutesLabel(minutes: number): string {
   const rest = minutes % 60;
   if (hours === 0) return `${rest}m`;
   return rest === 0 ? `${hours}h` : `${hours}h${rest}m`;
-}
-
-function statusMeta(message: ToolMessage): {
-  label: string;
-  className: string;
-} {
-  if (message.status === "running") {
-    return {
-      label: "执行中",
-      className: "border-sky-400/30 bg-sky-400/10 text-sky-300",
-    };
-  }
-  if (message.status === "cancelled") {
-    return {
-      label: "已取消",
-      className: "border-border bg-muted/40 text-muted-foreground",
-    };
-  }
-  if (message.status === "error") {
-    return {
-      label: "失败",
-      className: "border-danger/35 bg-danger/10 text-danger",
-    };
-  }
-  return {
-    label: "完成",
-    className: "border-primary/30 bg-primary/10 text-primary",
-  };
 }
 
 function PreferencesSummary({
@@ -221,7 +193,6 @@ export function ScheduleToolCard({ message }: { message: ToolMessage }) {
   const meta = message.meta ?? {};
   const data = (meta.data ?? {}) as ScheduleToolData;
   const label = SCHEDULE_TOOL_LABEL[message.toolName] ?? message.toolName;
-  const status = statusMeta(message);
   const sendScheduleEmailNow = useAppStore((state) => state.sendScheduleEmailNow);
   const openSchedulePanel = useAppStore((state) => state.openSchedulePanel);
   const [expanded, setExpanded] = useState(false);
@@ -245,70 +216,64 @@ export function ScheduleToolCard({ message }: { message: ToolMessage }) {
     setEmailing(false);
   };
 
-  return (
-    <div className="cf-fade-up overflow-hidden rounded-xl border border-border bg-card/70">
-      <button
-        type="button"
-        onClick={() => setExpanded((value) => !value)}
-        aria-expanded={expanded}
-        title={expanded ? "收起工具结果" : "展开工具结果"}
-        className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/20"
-      >
-        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
-          {hasPlan ? (
-            <CalendarDays className="h-3.5 w-3.5" />
-          ) : hasPreferences ? (
-            <Settings className="h-3.5 w-3.5" />
-          ) : (
-            <ListTodo className="h-3.5 w-3.5" />
-          )}
-        </span>
-        <span className="block min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-foreground/90">{label}</span>
-            <span
-              className={cn(
-                "rounded-full border px-1.5 py-px text-[8px]",
-                status.className,
-              )}
-            >
-              {status.label}
-            </span>
-            {agenda !== null ? (
-              <span className="font-mono text-[9px] text-muted-foreground/60">
-                {agenda.startDate} ~ {agenda.endDate}
-              </span>
-            ) : null}
-            {data.emailedTo ? (
-              <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[8px] text-primary">
-                已发送 {data.emailedTo}
-              </span>
-            ) : null}
-            {typeof meta.durationMs === "number" ? (
-              <span className="ml-auto text-[9px] text-muted-foreground/50">
-                {formatDuration(meta.durationMs)}
-              </span>
-            ) : null}
-          </span>
-          {agenda !== null ? (
-            <span className="mt-0.5 block text-[10px] text-muted-foreground/70">
-              {agenda.summary.taskCount} 项任务 · 计划{" "}
-              {minutesLabel(agenda.summary.totalPlannedMinutes)} · 已完成{" "}
-              {minutesLabel(agenda.summary.doneMinutes)}
-              {agenda.unscheduled.length > 0
-                ? ` · 未排期 ${agenda.unscheduled.length} 项`
-                : " · 全部已排入"}
-            </span>
-          ) : null}
-        </span>
-        <ChevronRight
-          className={cn(
-            "mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/50 transition-transform",
-            expanded && "rotate-90",
-          )}
-        />
-      </button>
+  const summaryParts: Array<string | null> = [
+    agenda !== null ? `${agenda.startDate} ~ ${agenda.endDate}` : null,
+    agenda !== null
+      ? `${agenda.summary.taskCount} 项任务 · 计划 ${minutesLabel(agenda.summary.totalPlannedMinutes)}`
+      : null,
+    agenda === null && hasPreferences && data.preferences
+      ? `${data.preferences.workdays.join(",")} ${data.preferences.workStart}-${data.preferences.workEnd}`
+      : null,
+    hasTasks ? `${data.tasks?.length ?? 0} 项任务` : null,
+    hasBlock && data.block
+      ? `${data.block.date} ${data.block.start}-${data.block.end} · ${data.block.status}`
+      : null,
+    data.emailedTo ? `已发送 ${data.emailedTo}` : null,
+    data.deletedId ? "已删除" : null,
+  ];
+  const summary = summaryParts
+    .filter((part): part is string => part !== null && part !== "")
+    .join(" · ");
+  const hasDetails =
+    hasPlan ||
+    hasAllocations ||
+    hasPreferences ||
+    hasTasks ||
+    hasBlock ||
+    imageDataUrl !== undefined ||
+    message.content.trim() !== "";
 
+  return (
+    <ProcessRow
+      className="cf-fade-up"
+      icon={
+        hasPlan ? (
+          <CalendarDays className="h-3.5 w-3.5" />
+        ) : hasPreferences ? (
+          <Settings className="h-3.5 w-3.5" />
+        ) : (
+          <ListTodo className="h-3.5 w-3.5" />
+        )
+      }
+      title={label}
+      summary={summary}
+      suffix={
+        <>
+          {message.status === "error" ? (
+            <span className="text-danger/80">失败</span>
+          ) : null}
+          {message.status === "cancelled" ? <span>已取消</span> : null}
+          {typeof meta.durationMs === "number" ? (
+            <span>{formatDuration(meta.durationMs)}</span>
+          ) : null}
+        </>
+      }
+      status={message.status === "running" ? "running" : undefined}
+      open={expanded}
+      expandable={hasDetails}
+      onToggle={() => setExpanded((value) => !value)}
+      bodyClassName="ml-0 border-0 pl-0"
+    >
       {expanded ? (
         <div className="space-y-2.5 px-3.5 pb-3">
           {agenda !== null ? <ScheduleAgenda agenda={agenda} compact /> : null}
@@ -440,6 +405,6 @@ export function ScheduleToolCard({ message }: { message: ToolMessage }) {
           </pre>
         </div>
       ) : null}
-    </div>
+    </ProcessRow>
   );
 }
