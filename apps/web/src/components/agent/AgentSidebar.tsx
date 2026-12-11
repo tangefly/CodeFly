@@ -5,6 +5,7 @@ import {
   FolderOpen,
   Loader2,
   MessageSquarePlus,
+  Plus,
   Settings,
   ShieldCheck,
   ShieldX,
@@ -15,6 +16,7 @@ import { useAppStore } from "../../lib/store.js";
 import { MODE_SHORT_LABEL, basename, cn, relativeTime } from "../../lib/utils.js";
 import { SidebarHeader } from "../SidebarHeader.js";
 import { NewSessionButton } from "../NewSessionButton.js";
+import { WorkspaceDialog } from "../WorkspaceDialog.js";
 import { Button, Modal, StatusDot } from "../ui.js";
 
 const MODE_DOT: Record<SandboxMode, string> = {
@@ -73,6 +75,7 @@ export function AgentSidebar() {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     new Set(),
   );
+  const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
   const groups = useMemo(() => groupSessions(sessions), [sessions]);
   // Keep a live handle on sessions so the auto-expand effect only reruns when
   // the selected conversation changes, not on every title update.
@@ -149,6 +152,21 @@ export function AgentSidebar() {
 
         <div className="px-3 pb-2">
           <NewSessionButton onClick={() => void newAgentSession()} />
+        </div>
+
+        <div className="flex items-center justify-between px-3 pb-1.5">
+          <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground/60">
+            工作区
+          </span>
+          <button
+            type="button"
+            onClick={() => setWorkspaceDialogOpen(true)}
+            aria-label="添加工作区"
+            title="添加工作区"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -336,6 +354,16 @@ export function AgentSidebar() {
           </button>
         </div>
       </aside>
+
+      <WorkspaceDialog
+        open={workspaceDialogOpen}
+        value=""
+        onOpen={(path) => {
+          setWorkspaceDialogOpen(false);
+          void createSession(path);
+        }}
+        onClose={() => setWorkspaceDialogOpen(false)}
+      />
 
       <Modal
         open={pendingDelete !== null}
