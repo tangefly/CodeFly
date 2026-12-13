@@ -45,6 +45,11 @@ const authToken =
 export const config = {
   host: process.env.CODEFLY_HOST ?? "127.0.0.1",
   port: num(process.env.CODEFLY_PORT, 8787),
+  /**
+   * When the configured port is busy the server falls back to the next free
+   * port; set CODEFLY_STRICT_PORT=1 to fail instead.
+   */
+  strictPort: process.env.CODEFLY_STRICT_PORT === "1",
   dataDir: process.env.CODEFLY_DATA_DIR
     ? path.resolve(process.env.CODEFLY_DATA_DIR)
     : repoDataDir,

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { chmod, mkdir } from "node:fs/promises";
-import Fastify from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
 import fastifyStatic from "@fastify/static";
 import fastifyMultipart from "@fastify/multipart";
 import { ZodError } from "zod";
@@ -54,6 +54,45 @@ import {
 
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Ports tried before giving up: preferred, preferred+1, … preferred+19. */
+const PORT_BIND_ATTEMPTS = 20;
+
+function isAddressInUse(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error as NodeJS.ErrnoException).code === "EADDRINUSE"
+  );
+}
+
+/**
+ * Binds to the configured port; when it is already in use, falls back to the
+ * next free port so a second instance can start side by side instead of
+ * crashing. Returns the port actually bound. CODEFLY_STRICT_PORT=1 disables
+ * the fallback and rethrows the original error.
+ */
+async function listenWithPortFallback(
+  app: FastifyInstance,
+  host: string,
+  preferredPort: number,
+): Promise<number> {
+  for (let attempt = 0; attempt < PORT_BIND_ATTEMPTS; attempt++) {
+    const port = preferredPort + attempt;
+    try {
+      await app.listen({ host, port });
+      if (port !== preferredPort) {
+        console.warn(
+          `[codefly] port ${preferredPort} is in use; listening on ${port} instead`,
+        );
+      }
+      return port;
+    } catch (error) {
+      if (!isAddressInUse(error) || config.strictPort) throw error;
+      if (attempt === PORT_BIND_ATTEMPTS - 1) throw error;
+    }
+  }
+  throw new Error("unreachable");
 }
 
 async function main(): Promise<void> {
@@ -407,13 +446,13 @@ async function main(): Promise<void> {
     }));
   }
 
-  await app.listen({ host: config.host, port: config.port });
+  const boundPort = await listenWithPortFallback(app, config.host, config.port);
 
   const status = sandbox.status();
   const llmStatus = llmConfig.getPublic();
   const searchStatus = searchConfig.getPublic();
   const displayHost = config.host === "0.0.0.0" ? "127.0.0.1" : config.host;
-  const url = `http://${displayHost}:${config.port}${rootPath}`;
+  const url = `http://${displayHost}:${boundPort}${rootPath}`;
 
   console.log("");
   console.log(`  CodeFly v${config.version}`);

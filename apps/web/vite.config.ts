@@ -10,7 +10,10 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8787",
+        // The server falls back to the next free port when 8787 is busy; if
+        // that happens in dev, point the proxy at the port it actually bound
+        // via CODEFLY_API_TARGET (see the server's startup warning).
+        target: process.env.CODEFLY_API_TARGET ?? "http://127.0.0.1:8787",
         changeOrigin: false,
       },
     },
