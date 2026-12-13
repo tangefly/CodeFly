@@ -250,6 +250,10 @@ export function AgentTimeline({
   }, [session?.id]);
 
   useEffect(() => {
+    // A new user message was sent: re-attach so the view jumps to the bottom
+    // to show the message and the reply as it streams in, even if the user had
+    // scrolled up earlier.
+    stickToBottom.current = true;
     updateActiveQuestion();
     // The active question depends on node positions, which only change when a
     // user message is added or the viewport scrolls. Streamed assistant text
@@ -321,9 +325,13 @@ export function AgentTimeline({
       // Upward movement always detaches, even by a sub-pixel amount close to
       // the bottom; otherwise one wheel notch would immediately re-stick.
       stickToBottom.current = false;
-    } else {
+    } else if (element.scrollTop > lastScrollTop.current) {
+      // Downward movement re-attaches only when close to the bottom.
       stickToBottom.current = distance <= STICK_THRESHOLD_PX;
     }
+    // A neutral event (scrollTop unchanged) comes from our own programmatic
+    // scroll-to-bottom. Content may have grown since, so the distance check
+    // would be misleading; leave the stick state untouched.
     lastScrollTop.current = element.scrollTop;
     updateActiveQuestion();
   };
