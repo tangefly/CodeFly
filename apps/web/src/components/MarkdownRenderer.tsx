@@ -12,6 +12,12 @@ const mathPlugin = createMathPlugin({
   singleDollarTextMath: true,
 });
 
+/** Keep the copy action; drop the download / fullscreen buttons. */
+const streamdownControls = {
+  table: { copy: true, download: false, fullscreen: false },
+  code: { copy: true, download: false },
+};
+
 /** While streaming, re-parse Markdown at most this often. */
 const STREAM_RENDER_INTERVAL_MS = 60;
 
@@ -83,6 +89,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         plugins={{ code: codePlugin, math: mathPlugin }}
         shikiTheme={["github-light", "github-dark"]}
         isAnimating={streaming}
+        controls={streamdownControls}
       >
         {renderedText}
       </Streamdown>
