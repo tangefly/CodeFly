@@ -147,6 +147,12 @@ export type AgentEvent =
   /** The session was retitled (first-exchange summary); emitted when ready. */
   | { type: "session.updated"; session: Session };
 
+/** The event union pushed over the paper translator SSE stream. */
+export type TranslationEvent =
+  | { type: "translation.delta"; data: string }
+  | { type: "translation.done"; text: string }
+  | { type: "translation.error"; code: string; message: string };
+
 /** Mock chat only exists to exercise the streaming markdown renderer. */
 export type MockChatEvent =
   | { type: "chunk"; data: string }

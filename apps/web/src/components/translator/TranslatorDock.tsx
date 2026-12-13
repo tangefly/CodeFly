@@ -1,0 +1,477 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { TranslateInput, TranslationEvent } from "@codefly/protocol";
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Languages,
+  Loader2,
+  Minimize2,
+  PictureInPicture2,
+  Sparkles,
+  Square,
+  X,
+} from "lucide-react";
+import { useAppStore } from "../../lib/store.js";
+import { isAbortError, streamSse } from "../../lib/sse.js";
+import {
+  openDocumentPip,
+  supportsDocumentPip,
+  type PipSession,
+} from "../../lib/document-pip.js";
+import { cn } from "../../lib/utils.js";
+import { Button } from "../ui.js";
+
+type Target = TranslateInput["target"];
+
+const TARGET_KEY = "codefly.translator.target";
+/** Mirrors translateSchema's limit so the UI can explain it before POSTing. */
+const MAX_TRANSLATE_CHARS = 20_000;
+
+function readTarget(): Target {
+  try {
+    return localStorage.getItem(TARGET_KEY) === "en" ? "en" : "zh";
+  } catch {
+    return "zh";
+  }
+}
+
+/**
+ * Floating translation assistant for paper reading. The collapsed tab lives
+ * on the page edge; the expanded panel can be detached into a Document
+ * Picture-in-Picture window so it stays visible above the PDF tab.
+ */
+export function TranslatorDock() {
+  const mode = useAppStore((state) => state.mode);
+  const llmSettings = useAppStore((state) => state.llmSettings);
+  const openLlmSettings = useAppStore((state) => state.openLlmSettings);
+  const notify = useAppStore((state) => state.notify);
+
+  const [canDetach] = useState(() => supportsDocumentPip());
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState<Target>(readTarget);
+  const [text, setText] = useState("");
+  const [result, setResult] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [detaching, setDetaching] = useState(false);
+  const [pipWindow, setPipWindow] = useState<Window | null>(null);
+
+  const pipRef = useRef<PipSession | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const copiedTimer = useRef<number | undefined>(undefined);
+
+  const ready = Boolean(llmSettings?.configured);
+  const inPaper = mode === "paper";
+  const detached = pipWindow !== null;
+
+  const handlePipClosed = useCallback((): void => {
+    pipRef.current?.dispose();
+    pipRef.current = null;
+    setPipWindow(null);
+    setOpen(false);
+  }, []);
+
+  const collapse = (): void => {
+    const session = pipRef.current;
+    pipRef.current = null;
+    if (session) {
+      session.dispose();
+      session.window.close();
+      setPipWindow(null);
+    }
+    setOpen(false);
+  };
+
+  const stop = (): void => {
+    const controller = abortRef.current;
+    abortRef.current = null;
+    controller?.abort();
+    setStreaming(false);
+  };
+
+  const changeTarget = (next: Target): void => {
+    setTarget(next);
+    try {
+      localStorage.setItem(TARGET_KEY, next);
+    } catch {
+      // Persistence is optional.
+    }
+  };
+
+  const runTranslate = async (value?: string): Promise<void> => {
+    const source = (value ?? text).trim();
+    if (source === "" || abortRef.current !== null) return;
+    if (source.length > MAX_TRANSLATE_CHARS) {
+      setError(
+        `单次最多翻译 ${MAX_TRANSLATE_CHARS.toLocaleString()} 个字符，请分段粘贴。`,
+      );
+      return;
+    }
+    if (!ready) {
+      openLlmSettings();
+      collapse();
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setStreaming(true);
+    setError(null);
+    setResult("");
+    setCopied(false);
+
+    const body: TranslateInput = { text: source, target };
+    try {
+      await streamSse<TranslationEvent>({
+        url: "/api/translate",
+        method: "POST",
+        body,
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (event.type === "translation.delta") {
+            setResult((current) => current + event.data);
+          } else if (event.type === "translation.done") {
+            setResult(event.text);
+          } else {
+            setError(event.message);
+          }
+        },
+      });
+    } catch (err) {
+      if (!isAbortError(err)) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setStreaming(false);
+      }
+    }
+  };
+
+  const copy = async (): Promise<void> => {
+    if (result === "") return;
+    try {
+      const clipboard = (pipWindow?.navigator ?? navigator).clipboard;
+      await clipboard.writeText(result);
+      setCopied(true);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      notify("error", "复制失败，请手动选择译文复制。");
+    }
+  };
+
+  const detach = async (): Promise<void> => {
+    if (detaching) return;
+    if (!canDetach) {
+      notify("error", "当前浏览器不支持画中画小窗，请使用 Chrome 或 Edge。");
+      return;
+    }
+    if (pipRef.current) {
+      pipRef.current.window.focus();
+      return;
+    }
+
+    setDetaching(true);
+    try {
+      // Must stay in the click turn: requestWindow needs transient activation.
+      const session = await openDocumentPip({
+        // Desktop Chrome clamps Document PiP to at least 300×300, so the
+        // detached window stays at the browser minimum; the in-page card is
+        // still 260px wide.
+        width: 260,
+        height: 330,
+        title: "翻译助手",
+      });
+      pipRef.current = session;
+      session.window.addEventListener("pagehide", handlePipClosed, {
+        once: true,
+      });
+      setPipWindow(session.window);
+      setOpen(true);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof Error ? err.message : "无法打开独立小窗",
+      );
+      // Falling back to the in-page panel is better than doing nothing when
+      // the browser rejects the request (permission, activation, …).
+      setOpen(true);
+    } finally {
+      setDetaching(false);
+    }
+  };
+
+  /** The edge tab prefers the detached window, matching the PIP affordance. */
+  const openTranslator = (): void => {
+    if (canDetach) {
+      void detach();
+    } else {
+      setOpen(true);
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== "paper" && pipWindow === null) setOpen(false);
+  }, [mode, pipWindow]);
+
+  useEffect(() => {
+    const element = textareaRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, 96)}px`;
+  }, [text, open, pipWindow]);
+
+  useEffect(() => {
+    if (!open && pipWindow === null) return;
+    const timer = window.setTimeout(() => textareaRef.current?.focus(), 40);
+    return () => window.clearTimeout(timer);
+  }, [open, pipWindow]);
+
+  useEffect(() => {
+    if (!streaming) return;
+    const element = resultRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [result, streaming]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      const session = pipRef.current;
+      pipRef.current = null;
+      session?.dispose();
+      session?.window.close();
+      window.clearTimeout(copiedTimer.current);
+    };
+  }, []);
+
+  if (!inPaper && !detached) return null;
+
+  const panel = (
+    <div
+      className={cn(
+        "flex h-full min-h-0 flex-col overflow-hidden bg-card text-foreground",
+        detached ? "" : "rounded-xl border border-border shadow-2xl",
+      )}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          collapse();
+        }
+      }}
+    >
+      <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 px-2.5">
+        <Languages className="h-3.5 w-3.5 shrink-0 text-primary" />
+        <p className="min-w-0 flex-1 truncate text-xs font-semibold">翻译助手</p>
+        {detached ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            title="收回并折叠"
+            aria-label="收回并折叠"
+            onClick={collapse}
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={!canDetach || detaching}
+              title={
+                canDetach
+                  ? "独立为始终置顶的小窗"
+                  : "当前浏览器不支持画中画小窗（需 Chrome / Edge）"
+              }
+              aria-label="独立小窗"
+              onClick={() => void detach()}
+            >
+              {detaching ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+              )}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="折叠"
+              aria-label="折叠翻译助手"
+              onClick={collapse}
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </>
+        )}
+      </header>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 p-2">
+        {!ready ? (
+          <div className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5 text-[10px] leading-4 text-warning">
+            <span className="min-w-0 flex-1">
+              尚未配置模型，翻译助手无法工作。
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                openLlmSettings();
+                collapse();
+              }}
+              className="shrink-0 underline underline-offset-2 hover:text-warning/80"
+            >
+              去配置
+            </button>
+          </div>
+        ) : null}
+
+        <textarea
+          ref={textareaRef}
+          value={text}
+          rows={2}
+          spellCheck={false}
+          disabled={!ready}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              (event.metaKey || event.ctrlKey) &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              void runTranslate();
+            }
+          }}
+          placeholder="粘贴或输入需要翻译的段落…"
+          className="max-h-24 min-h-[60px] w-full shrink-0 resize-none rounded-md border border-border bg-background/60 px-2 py-1.5 text-[12px] leading-5 text-foreground placeholder:text-muted-foreground/45 focus:border-primary/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+        />
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            title="点击切换翻译方向"
+            aria-label={
+              target === "zh"
+                ? "当前方向：英文到中文，点击切换"
+                : "当前方向：中文到英文，点击切换"
+            }
+            onClick={() => changeTarget(target === "zh" ? "en" : "zh")}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/70 bg-muted/40 px-2 text-[10px] font-medium text-foreground transition-colors hover:bg-muted/70"
+          >
+            <span>{target === "zh" ? "EN" : "中"}</span>
+            <ArrowRight className="h-3 w-3 text-muted-foreground" />
+            <span>{target === "zh" ? "中" : "EN"}</span>
+          </button>
+          <div className="ml-auto">
+            {streaming ? (
+              <Button
+                size="sm"
+                variant="primary"
+                className="h-7 px-2.5 text-[11px]"
+                onClick={stop}
+              >
+                <Square className="h-3 w-3" fill="currentColor" />
+                停止
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="primary"
+                className="h-7 px-2.5 text-[11px]"
+                title={
+                  ready
+                    ? "翻译（Ctrl/⌘ + Enter）"
+                    : "请先在设置中配置模型"
+                }
+                disabled={!ready || text.trim() === ""}
+                onClick={() => void runTranslate()}
+              >
+                <Sparkles className="h-3 w-3" />
+                翻译
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border/70 bg-background/40">
+          {result !== "" ? (
+            <button
+              type="button"
+              title={copied ? "已复制" : "复制译文"}
+              aria-label={copied ? "已复制" : "复制译文"}
+              onClick={() => void copy()}
+              className="absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted/60 hover:text-foreground"
+            >
+              {copied ? (
+                <Check className="h-3 w-3" />
+              ) : (
+                <Copy className="h-3 w-3" />
+              )}
+            </button>
+          ) : null}
+          <div
+            ref={resultRef}
+            className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5 pr-7"
+          >
+            {result === "" ? (
+              <p className="text-[11px] leading-5 text-muted-foreground/45">
+                {streaming ? "正在翻译…" : "译文显示在这里。"}
+              </p>
+            ) : (
+              <p className="whitespace-pre-wrap break-words text-[12px] leading-6 text-foreground/90">
+                {result}
+              </p>
+            )}
+            {error ? (
+              <p className="mt-1.5 rounded border border-danger/30 bg-danger/10 px-2 py-1 text-[10px] leading-4 text-danger">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (detached && pipWindow !== null) {
+    return createPortal(
+      <div className="flex h-dvh w-full flex-col overflow-hidden bg-card text-foreground">
+        {panel}
+      </div>,
+      pipWindow.document.body,
+    );
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        title="翻译助手（独立小窗）"
+        aria-label="打开翻译助手独立小窗"
+        disabled={detaching}
+        onClick={openTranslator}
+        className="fixed right-0 top-1/2 z-30 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-border bg-card/95 px-1.5 py-2.5 text-muted-foreground shadow-lg backdrop-blur transition-colors hover:bg-card hover:text-foreground disabled:opacity-60"
+      >
+        {detaching ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Languages className="h-3.5 w-3.5" />
+        )}
+      </button>
+    );
+  }
+
+  return createPortal(
+    <div className="fixed bottom-4 right-4 z-40 h-[min(70dvh,330px)] w-[min(92vw,260px)]">
+      {panel}
+    </div>,
+    document.body,
+  );
+}

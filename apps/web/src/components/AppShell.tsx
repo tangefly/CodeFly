@@ -6,6 +6,7 @@ import { AgentShell } from "./agent/AgentShell.js";
 import { ChatShell } from "./chat/ChatShell.js";
 import { PaperShell } from "./paper/PaperShell.js";
 import { ScheduleShell } from "./schedule/ScheduleShell.js";
+import { TranslatorDock } from "./translator/TranslatorDock.js";
 
 function NotificationToast() {
   const notification = useAppStore((state) => state.notification);
@@ -64,6 +65,9 @@ export function AppShell() {
           the user switches to chat; surfacing the dialog globally avoids
           silently blocking a background run until it times out. */}
       <ApprovalDialog />
+      {/* Mounted globally so a detached PiP window survives mode switches;
+          the dock itself only shows its entry in paper mode. */}
+      <TranslatorDock />
       <NotificationToast />
     </div>
   );

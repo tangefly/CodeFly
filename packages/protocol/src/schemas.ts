@@ -183,6 +183,12 @@ export const chatSchema = z.object({
   message: z.string().trim().min(1).max(50_000),
 });
 
+/** The floating paper translator: one paragraph or selection at a time. */
+export const translateSchema = z.object({
+  text: z.string().trim().min(1).max(20_000),
+  target: z.enum(["zh", "en"]),
+});
+
 /**
  * One thinking level name. Levels are free-form per model (`low`, `medium`,
  * `minimal`, …), so the API accepts any short token-like name; `default`
@@ -431,6 +437,7 @@ export type FsWriteInput = z.infer<typeof fsWriteSchema>;
 export type FsEditInput = z.infer<typeof fsEditSchema>;
 export type FsMkdirInput = z.infer<typeof fsMkdirSchema>;
 export type ChatInput = z.infer<typeof chatSchema>;
+export type TranslateInput = z.infer<typeof translateSchema>;
 export type LlmSettingsUpdateInput = z.infer<typeof llmSettingsUpdateSchema>;
 export type LlmTestInputSchema = z.infer<typeof llmTestSchema>;
 export type PaperCreateInputSchema = z.infer<typeof paperCreateSchema>;

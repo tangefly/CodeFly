@@ -21,6 +21,7 @@ import { registerFsRoutes } from "./routes/fs.js";
 import { registerAuditRoutes } from "./routes/audit.js";
 import { registerMockChatRoutes } from "./routes/mock-chat.js";
 import { registerLlmRoutes } from "./routes/llm.js";
+import { registerTranslateRoutes } from "./routes/translate.js";
 import { registerSearchRoutes } from "./routes/search.js";
 import { registerAgentRoutes } from "./routes/agent.js";
 import { registerPaperRoutes } from "./routes/papers.js";
@@ -381,6 +382,7 @@ async function main(): Promise<void> {
     titler,
     audit,
   });
+  registerTranslateRoutes(app, { llmConfig });
   registerSearchRoutes(app, { searchConfig, audit });
   registerAgentRoutes(app, {
     sessions,
