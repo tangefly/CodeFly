@@ -1,8 +1,10 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Brain,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Info,
 } from "lucide-react";
@@ -31,8 +33,39 @@ function reasoningSummary(text: string, streaming: boolean): string {
   return firstLine(target ?? "").replaceAll("**", "");
 }
 
+/** User messages longer than this many lines collapse until expanded. */
+const USER_MESSAGE_COLLAPSE_LINES = 6;
+/** Matches the bubble's `leading-6` line height (1.5rem = 24px). */
+const USER_MESSAGE_LINE_HEIGHT = 24;
+/**
+ * Fades out only the bottom of a collapsed message's text. Applied as a mask
+ * on the text layer, so the bubble's own background and rounded edge stay
+ * crisp instead of dissolving into the page.
+ */
+const USER_MESSAGE_FADE_MASK =
+  "linear-gradient(to bottom, black calc(100% - 40px), transparent 100%)";
+
 function UserMessage({ id, text }: { id: string; text: string }) {
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  // Detect whether the wrapped text exceeds the collapsed height; re-check
+  // when the bubble width changes. scrollHeight stays the full content
+  // height in both states, so the check is valid while expanded too.
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    const clampHeight = USER_MESSAGE_COLLAPSE_LINES * USER_MESSAGE_LINE_HEIGHT;
+    const check = (): void => {
+      setOverflowing(el.scrollHeight > clampHeight + 1);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
 
   const copy = (): void => {
     navigator.clipboard
@@ -43,6 +76,8 @@ function UserMessage({ id, text }: { id: string; text: string }) {
       })
       .catch(() => undefined);
   };
+
+  const collapsed = overflowing && !expanded;
 
   return (
     <div className="group flex justify-end gap-1">
@@ -60,11 +95,47 @@ function UserMessage({ id, text }: { id: string; text: string }) {
           <Copy className="h-3 w-3" />
         )}
       </Button>
-      <div
-        data-user-message-id={id}
-        className="max-w-[86%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-primary/10 px-3.5 py-2 text-[14px] leading-6 text-foreground"
-      >
-        {text}
+      <div className="relative max-w-[86%]">
+        {/* Bubble background lives on its own layer so the rounded edge stays
+            crisp while only the text fades at the bottom. */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 rounded-2xl rounded-br-md bg-primary/10"
+        />
+        <div
+          ref={contentRef}
+          data-user-message-id={id}
+          className={cn(
+            "relative whitespace-pre-wrap break-words px-3.5 py-2 text-[14px] leading-6 text-foreground",
+            collapsed && "overflow-hidden"
+          )}
+          style={
+            collapsed
+              ? {
+                  maxHeight: USER_MESSAGE_COLLAPSE_LINES * USER_MESSAGE_LINE_HEIGHT,
+                  maskImage: USER_MESSAGE_FADE_MASK,
+                  WebkitMaskImage: USER_MESSAGE_FADE_MASK,
+                }
+              : undefined
+          }
+        >
+          {text}
+        </div>
+        {overflowing ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((value) => !value)}
+            aria-label={expanded ? "收起消息" : "展开消息"}
+            title={expanded ? "收起" : "展开全部"}
+            className="absolute bottom-1 left-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground/60 transition-colors hover:bg-muted/70 hover:text-foreground"
+          >
+            {expanded ? (
+              <ChevronUp className="h-3 w-3" />
+            ) : (
+              <ChevronDown className="h-3 w-3" />
+            )}
+          </button>
+        ) : null}
       </div>
     </div>
   );
