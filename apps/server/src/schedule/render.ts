@@ -8,6 +8,7 @@ import type {
   SchedulePriority,
 } from "@codefly/protocol";
 import sharp from "sharp";
+import { pruneExportedImages } from "./exports.js";
 import { formatDateTimeInTimezone } from "./time.js";
 
 export interface RenderAgendaInput {
@@ -27,6 +28,46 @@ export interface RenderAgendaResult {
   width: number;
   height: number;
   dataUrl: string | null;
+}
+
+/** One row per item; a course with several parallel tasks grows by lines. */
+const ITEM_HEIGHT = 38;
+const PARALLEL_LINE_HEIGHT = 18;
+
+function clockMinutes(clock: string): number {
+  const [hour, minute] = clock.split(":");
+  return Number(hour) * 60 + Number(minute);
+}
+
+/**
+ * Groups chronologically sorted items whose time windows overlap. Items are
+ * already sorted by start, so a whole group is contiguous: keep extending it
+ * while the next item starts before the group's latest end.
+ */
+export function overlapGroups(
+  items: ScheduleAgendaItem[],
+): Array<{ first: number; last: number }> {
+  const groups: Array<{ first: number; last: number }> = [];
+  let first = 0;
+  while (first < items.length) {
+    let last = first;
+    let groupEnd = clockMinutes(items[first]!.end);
+    for (let index = first + 1; index < items.length; index += 1) {
+      if (clockMinutes(items[index]!.start) >= groupEnd) break;
+      last = index;
+      groupEnd = Math.max(groupEnd, clockMinutes(items[index]!.end));
+    }
+    if (last > first) groups.push({ first, last });
+    first = last + 1;
+  }
+  return groups;
+}
+
+function rowHeightFor(item: ScheduleAgendaItem): number {
+  const parallelCount = item.parallelBlocks?.length ?? 0;
+  return parallelCount > 1
+    ? ITEM_HEIGHT + (parallelCount - 1) * PARALLEL_LINE_HEIGHT
+    : ITEM_HEIGHT;
 }
 
 /**
@@ -138,31 +179,18 @@ function minutesLabel(minutes: number): string {
   return rest === 0 ? `${hours} 小时` : `${hours} 小时 ${rest} 分`;
 }
 
+/** Compact "11h40m" form used in the day header, where space is tight. */
+function compactMinutes(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest}m`;
+  return rest === 0 ? `${hours}h` : `${hours}h${rest}m`;
+}
+
 function itemColor(item: ScheduleAgendaItem): string {
   if (item.status === "done") return "#047857";
   if (item.status === "skipped") return "#9ca3af";
   return item.kind === "fixed" ? "#0f766e" : "#1d4ed8";
-}
-
-function itemMeta(item: ScheduleAgendaItem): string {
-  if (item.kind === "fixed") {
-    const location = item.location.trim();
-    const parts = location === "" ? ["固定"] : ["固定", location];
-    if (item.busy === false) parts.push("可并行");
-    return parts.join(" · ");
-  }
-  const status =
-    item.status === "done"
-      ? "已完成"
-      : item.status === "skipped"
-        ? "已跳过"
-        : "待办";
-  const priority = item.priority === null ? "" : `${PRIORITY_LABEL[item.priority]} · `;
-  const actual =
-    item.actualMinutes !== null && item.actualMinutes > 0
-      ? ` · 实际 ${item.actualMinutes}m`
-      : "";
-  return `${priority}${status}${actual}`;
 }
 
 /**
@@ -178,21 +206,42 @@ export async function renderAgendaPng(
   const width = 820;
   const scale = Math.min(4, Math.max(1, input.scale ?? 3));
   const contentWidth = width - margin * 2;
-  const summaryTop = 92;
-  const summaryHeight = 44;
-  const daysTop = summaryTop + summaryHeight + 24;
+  const daysTop = 100;
   const dayHeaderHeight = 34;
-  const itemHeight = 38;
   const emptyHeight = 34;
-  const dayFooterHeight = 22;
+  const dayBottomPadding = 10;
   const dayGap = 14;
 
   const dayLayouts = agenda.days.map((day) => {
-    const rows = Math.max(1, day.items.length);
-    const rowHeight = day.items.length === 0 ? emptyHeight : itemHeight;
+    const groups = overlapGroups(day.items);
+    const overlapFlags = day.items.map(() => ({
+      grouped: false,
+      first: false,
+      last: false,
+    }));
+    for (const group of groups) {
+      for (let index = group.first; index <= group.last; index += 1) {
+        overlapFlags[index] = {
+          grouped: true,
+          first: index === group.first,
+          last: index === group.last,
+        };
+      }
+    }
+    const rows = day.items.map((item, index) => ({
+      item,
+      height: rowHeightFor(item),
+      overlap: overlapFlags[index]!,
+    }));
     return {
       day,
-      height: dayHeaderHeight + rows * rowHeight + dayFooterHeight,
+      rows,
+      height:
+        dayHeaderHeight +
+        (rows.length === 0
+          ? emptyHeight
+          : rows.reduce((total, row) => total + row.height, 0)) +
+        dayBottomPadding,
     };
   });
   const daysHeight = dayLayouts.reduce(
@@ -221,13 +270,28 @@ export async function renderAgendaPng(
     10;
   const deadlineGap = 20;
 
+  // Warnings use the same card treatment as deadlines, in red.
+  const warningHeaderHeight = 30;
+  const warningRowHeight = 22;
+  const warningCardHeight =
+    agenda.warnings.length > 0
+      ? warningHeaderHeight + agenda.warnings.length * warningRowHeight + 10
+      : 0;
+
   const footerTop = daysTop + daysHeight + 28;
+  const unscheduledHeight =
+    agenda.unscheduled.length > 0
+      ? 20 + agenda.unscheduled.length * 18 + 8
+      : 0;
+  const notesHeight = notesLines > 0 ? 20 + notesLines * 18 : 0;
   const footerHeight =
-    (agenda.unscheduled.length > 0 ? 26 + agenda.unscheduled.length * 18 : 0) +
-    (agenda.warnings.length > 0 ? 26 + agenda.warnings.length * 18 : 0) +
-    (notesLines > 0 ? 26 + notesLines * 18 : 0) +
+    unscheduledHeight +
+    // A card needs breathing room above it, including before the deadline card.
+    (warningCardHeight > 0 ? deadlineGap + warningCardHeight : 0) +
     deadlineGap +
     deadlineCardHeight +
+    // Notes are rendered last, after the deadline card.
+    (notesHeight > 0 ? deadlineGap + notesHeight : 0) +
     44;
   const height = footerTop + footerHeight + margin;
 
@@ -243,36 +307,16 @@ export async function renderAgendaPng(
 
   push(
     `<text x="${margin}" y="50" font-size="25" font-weight="700" fill="#111827">${escapeXml(
-      `未来 ${agenda.days.length} 天日程 · ${agenda.startDate} ~ ${agenda.endDate}`,
+      `${agenda.startDate} ~ ${agenda.endDate}`,
     )}</text>`,
   );
   push(
     `<text x="${margin}" y="74" font-size="12" fill="#6b7280">${escapeXml(
-      `时区 ${agenda.timezone} · 生成于 ${formatDateTimeInTimezone(
+      `生成于 ${formatDateTimeInTimezone(
         agenda.generatedAt,
         agenda.timezone,
-      )}（当地时间）`,
+      )}`,
     )}</text>`,
-  );
-
-  const fixedCount = agenda.days.reduce(
-    (total, day) => total + day.items.filter((item) => item.kind === "fixed").length,
-    0,
-  );
-  push(
-    `<rect x="${margin}" y="${summaryTop}" width="${contentWidth}" height="${summaryHeight}" rx="10" fill="#f3f6fb" stroke="#dbe3ef"/>`,
-  );
-  const summaryText = [
-    `${agenda.summary.taskCount} 项任务`,
-    ...(fixedCount > 0 ? [`固定安排 ${fixedCount} 次`] : []),
-    `计划 ${minutesLabel(agenda.summary.totalPlannedMinutes)}`,
-    `已完成 ${minutesLabel(agenda.summary.doneMinutes)}`,
-    agenda.unscheduled.length > 0
-      ? `未排期 ${agenda.unscheduled.length} 项`
-      : "全部已排入",
-  ].join("   ·   ");
-  push(
-    `<text x="${margin + 16}" y="${summaryTop + 27}" font-size="13" fill="#374151">${escapeXml(summaryText)}</text>`,
   );
 
   let y = daysTop;
@@ -302,14 +346,20 @@ export async function renderAgendaPng(
         `<text x="${margin + 165}" y="${y + 21}" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">今天</text>`,
       );
     }
+    const freeLabel =
+      day.freeMinutes === null
+        ? day.items.length > 0
+          ? "非工作日"
+          : "休息日"
+        : `空闲 ${compactMinutes(Math.max(0, day.freeMinutes))}`;
     push(
       `<text x="${margin + contentWidth - 14}" y="${y + 22}" font-size="11" fill="#64748b" text-anchor="end">${escapeXml(
-        `${day.items.length} 项 · ${minutesLabel(day.plannedMinutes)}`,
+        `计划 ${compactMinutes(day.plannedMinutes)}，${freeLabel}`,
       )}</text>`,
     );
 
     let rowY = y + dayHeaderHeight;
-    if (day.items.length === 0) {
+    if (layout.rows.length === 0) {
       push(
         `<text x="${margin + 14}" y="${rowY + 22}" font-size="11.5" fill="#9ca3af">${escapeXml(
           "无安排",
@@ -317,22 +367,49 @@ export async function renderAgendaPng(
       );
       rowY += emptyHeight;
     } else {
-      day.items.forEach((item, index) => {
+      layout.rows.forEach((row, index) => {
+        const { item, height, overlap } = row;
         const color = itemColor(item);
-        if (index % 2 === 1) {
+        if (overlap.grouped) {
+          // Soft amber band marks rows that share a time slot.
           push(
-            `<rect x="${margin + 1}" y="${rowY}" width="${contentWidth - 2}" height="${itemHeight}" fill="#fafbfd"/>`,
+            `<rect x="${margin + 1}" y="${rowY}" width="${contentWidth - 2}" height="${height}" fill="#fff7ed"/>`,
+          );
+        } else if (index % 2 === 1) {
+          push(
+            `<rect x="${margin + 1}" y="${rowY}" width="${contentWidth - 2}" height="${height}" fill="#fafbfd"/>`,
           );
         }
         push(
-          `<rect x="${margin + 1}" y="${rowY + 7}" width="3" height="${itemHeight - 14}" rx="1.5" fill="${color}"/>`,
+          `<rect x="${margin + 1}" y="${rowY + 7}" width="3" height="${height - 14}" rx="1.5" fill="${color}"/>`,
         );
+        if (overlap.grouped) {
+          // Left bracket with end ticks: keeps the row layout unchanged while
+          // showing that these items happen simultaneously.
+          const bracketX = margin + 7;
+          const top = rowY + (overlap.first ? 6 : 0);
+          const bottom = rowY + height - (overlap.last ? 6 : 0);
+          push(
+            `<line x1="${bracketX}" y1="${top}" x2="${bracketX}" y2="${bottom}" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/>`,
+          );
+          if (overlap.first) {
+            push(
+              `<line x1="${bracketX}" y1="${top}" x2="${bracketX + 4}" y2="${top}" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/>`,
+            );
+          }
+          if (overlap.last) {
+            push(
+              `<line x1="${bracketX}" y1="${bottom}" x2="${bracketX + 4}" y2="${bottom}" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/>`,
+            );
+          }
+        }
         if (item.parallelBlocks !== undefined && item.parallelBlocks.length > 0) {
-          // Course on the left, task blocks running inside it on the right,
-          // split by a divider so the parallel arrangement reads at a glance.
+          // Course on the left, task blocks running inside it on the right.
+          // One block per line keeps every block readable; the row grows to
+          // fit instead of truncating or dropping the overflow.
           const splitX = margin + Math.round(contentWidth * 0.44);
           push(
-            `<line x1="${splitX}" y1="${rowY + 8}" x2="${splitX}" y2="${rowY + itemHeight - 8}" stroke="#dbe4ee"/>`,
+            `<line x1="${splitX}" y1="${rowY + 8}" x2="${splitX}" y2="${rowY + height - 8}" stroke="#dbe4ee"/>`,
           );
           push(
             `<text x="${margin + 14}" y="${rowY + 23}" font-size="11.5" fill="${color}">${escapeXml(
@@ -346,18 +423,8 @@ export async function renderAgendaPng(
           );
           const taskAreaStart = splitX + 14;
           const taskAreaEnd = margin + contentWidth - 14;
-          let taskX = taskAreaStart;
-          const separator = " ∥ ";
-          for (let blockIndex = 0; blockIndex < item.parallelBlocks.length; blockIndex += 1) {
-            const block = item.parallelBlocks[blockIndex]!;
-            if (blockIndex > 0) {
-              const separatorWidth = textWidth(separator, 10.5);
-              if (taskX + separatorWidth > taskAreaEnd) break;
-              push(
-                `<text x="${taskX}" y="${rowY + 23}" font-size="10.5" fill="#94a3b8">${escapeXml(separator)}</text>`,
-              );
-              taskX += separatorWidth;
-            }
+          item.parallelBlocks.forEach((block, blockIndex) => {
+            const lineY = rowY + 23 + blockIndex * PARALLEL_LINE_HEIGHT;
             const time = `${block.start}-${block.end} `;
             const mark =
               block.status === "done"
@@ -369,30 +436,24 @@ export async function renderAgendaPng(
             const timeWidth = textWidth(time, 11.5);
             const maxTitleWidth = Math.max(
               40,
-              taskAreaEnd - taskX - timeWidth,
-            );
-            const titleWidth = Math.min(
-              textWidth(truncate(title, maxTitleWidth, 11.5), 11.5),
-              maxTitleWidth,
-            );
-            if (taskX + timeWidth + 20 > taskAreaEnd) break;
-            push(
-              `<text x="${taskX}" y="${rowY + 23}" font-size="11.5" fill="#1d4ed8">${escapeXml(time)}</text>`,
+              taskAreaEnd - taskAreaStart - timeWidth,
             );
             push(
-              `<text x="${taskX + timeWidth}" y="${rowY + 23}" font-size="11.5" font-weight="600" fill="${
+              `<text x="${taskAreaStart}" y="${lineY}" font-size="11.5" fill="#1d4ed8">${escapeXml(time)}</text>`,
+            );
+            push(
+              `<text x="${taskAreaStart + timeWidth}" y="${lineY}" font-size="11.5" font-weight="600" fill="${
                 block.status === "skipped" ? "#9ca3af" : "#111827"
               }">${escapeXml(truncate(title, maxTitleWidth, 11.5))}</text>`,
             );
-            taskX += timeWidth + titleWidth;
-          }
+          });
         } else {
           push(
             `<text x="${margin + 14}" y="${rowY + 23}" font-size="11.5" fill="${color}">${escapeXml(
               `${item.start}-${item.end}`,
             )}</text>`,
           );
-          const titleMax = contentWidth - 110 - 170;
+          const titleMax = contentWidth - 110 - 14;
           push(
             `<text x="${margin + 108}" y="${rowY + 23}" font-size="12.5" font-weight="600" fill="${
               item.status === "skipped" ? "#9ca3af" : "#111827"
@@ -404,48 +465,20 @@ export async function renderAgendaPng(
               ),
             )}</text>`,
           );
+        }
+        if (index < layout.rows.length - 1) {
           push(
-            `<text x="${margin + contentWidth - 14}" y="${rowY + 23}" font-size="10.5" fill="#6b7280" text-anchor="end">${escapeXml(
-              truncate(
-                item.note.trim() === "" ? itemMeta(item) : `${itemMeta(item)} · ${item.note.trim()}`,
-                170,
-                10.5,
-              ),
-            )}</text>`,
+            `<line x1="${margin + 14}" y1="${rowY + height}" x2="${margin + contentWidth - 14}" y2="${rowY + height}" stroke="#eef2f7"/>`,
           );
         }
-        if (index < day.items.length - 1) {
-          push(
-            `<line x1="${margin + 14}" y1="${rowY + itemHeight}" x2="${margin + contentWidth - 14}" y2="${rowY + itemHeight}" stroke="#eef2f7"/>`,
-          );
-        }
-        rowY += itemHeight;
+        rowY += height;
       });
     }
-
-    const freeLabel =
-      day.freeMinutes === null
-        ? day.items.length > 0
-          ? "非工作日 · 有安排"
-          : "休息日"
-        : day.freeMinutes <= 0
-          ? "工作时段已排满"
-          : `空闲约 ${minutesLabel(day.freeMinutes)}`;
-    push(
-      `<text x="${margin + 14}" y="${rowY + 16}" font-size="10.5" fill="#64748b">${escapeXml(
-        freeLabel,
-      )}</text>`,
-    );
-    push(
-      `<text x="${margin + contentWidth - 14}" y="${rowY + 16}" font-size="10.5" fill="#94a3b8" text-anchor="end">${escapeXml(
-        `${day.date.slice(5)} 计划 ${minutesLabel(day.plannedMinutes)}`,
-      )}</text>`,
-    );
 
     y += layout.height + dayGap;
   });
 
-  // Footer: unscheduled work, warnings and notes.
+  // Footer: unscheduled work, warnings and deadlines. Notes come last.
   let footerY = footerTop;
   if (agenda.unscheduled.length > 0) {
     push(
@@ -469,37 +502,34 @@ export async function renderAgendaPng(
     footerY += 8;
   }
   if (agenda.warnings.length > 0) {
+    footerY += deadlineGap;
+    const warningCardTop = footerY;
     push(
-      `<text x="${margin}" y="${footerY}" font-size="13" font-weight="700" fill="#b91c1c">${escapeXml(
+      `<rect x="${margin}" y="${warningCardTop}" width="${contentWidth}" height="${warningCardHeight}" rx="10" fill="#fef2f2" stroke="#fecaca"/>`,
+    );
+    push(
+      `<text x="${margin + 16}" y="${warningCardTop + 20}" font-size="13" font-weight="700" fill="#b91c1c">${escapeXml(
         "提醒",
       )}</text>`,
     );
-    footerY += 20;
-    for (const warning of agenda.warnings) {
-      push(
-        `<text x="${margin + 8}" y="${footerY}" font-size="11.5" fill="#6b7280">${escapeXml(
-          truncate(`• ${warning}`, contentWidth - 8, 11.5),
-        )}</text>`,
-      );
-      footerY += 18;
-    }
-    footerY += 8;
-  }
-  if (agenda.notes.trim() !== "") {
     push(
-      `<text x="${margin}" y="${footerY}" font-size="13" font-weight="700" fill="#374151">${escapeXml(
-        "备注",
+      `<text x="${margin + contentWidth - 16}" y="${warningCardTop + 20}" font-size="10.5" fill="#b91c1c" text-anchor="end">${escapeXml(
+        `${agenda.warnings.length} 条`,
       )}</text>`,
     );
-    footerY += 20;
-    for (const line of wrap(agenda.notes.trim(), contentWidth - 8, 11.5, 5)) {
+    let warningY = warningCardTop + warningHeaderHeight;
+    for (const warning of agenda.warnings) {
       push(
-        `<text x="${margin + 8}" y="${footerY}" font-size="11.5" fill="#6b7280">${escapeXml(
-          line,
+        `<rect x="${margin + 16}" y="${warningY + 6}" width="3" height="12" rx="1.5" fill="#dc2626"/>`,
+      );
+      push(
+        `<text x="${margin + 30}" y="${warningY + 15}" font-size="11.5" fill="#7f1d1d">${escapeXml(
+          truncate(warning, contentWidth - 30 - 16, 11.5),
         )}</text>`,
       );
-      footerY += 18;
+      warningY += warningRowHeight;
     }
+    footerY = warningCardTop + warningCardHeight;
   }
 
   // Deadline card: always present at the bottom so the next few days' due
@@ -582,6 +612,25 @@ export async function renderAgendaPng(
     }
   }
 
+  footerY = deadlineCardTop + deadlineCardHeight;
+  if (agenda.notes.trim() !== "") {
+    footerY += deadlineGap;
+    push(
+      `<text x="${margin}" y="${footerY}" font-size="13" font-weight="700" fill="#374151">${escapeXml(
+        "备注",
+      )}</text>`,
+    );
+    footerY += 20;
+    for (const line of wrap(agenda.notes.trim(), contentWidth - 8, 11.5, 5)) {
+      push(
+        `<text x="${margin + 8}" y="${footerY}" font-size="11.5" fill="#6b7280">${escapeXml(
+          line,
+        )}</text>`,
+      );
+      footerY += 18;
+    }
+  }
+
   push(
     `<text x="${margin}" y="${height - 18}" font-size="10" fill="#9ca3af">${escapeXml(
       "CodeFly 日程助手 · 按天议程 · 时间均为本地墙钟时间",
@@ -601,6 +650,9 @@ export async function renderAgendaPng(
   const fileName = `week-${agenda.startDate}-${stamp}-${randomUUID().slice(0, 6)}.png`;
   const filePath = path.join(input.outputDir, fileName);
   await writeFile(filePath, data);
+  // Every plan render saves a new PNG, so keep the export directory bounded:
+  // the newest three are enough to compare recent versions of the plan.
+  await pruneExportedImages(input.outputDir);
 
   const inline =
     Math.max(info.width, info.height) <= INLINE_MAX_EDGE

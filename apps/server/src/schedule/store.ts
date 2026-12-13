@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { pruneExportedImages } from "./exports.js";
 import {
   SCHEDULE_BLOCK_STATUSES,
   SCHEDULE_CONFIDENCE,
@@ -629,6 +630,8 @@ export class ScheduleStore {
 
   async init(): Promise<void> {
     await mkdir(this.exportsDir, { recursive: true });
+    // Clear exports accumulated before retention existed.
+    await pruneExportedImages(this.exportsDir);
     await this.loadMemories();
     await this.loadTasks();
     await this.loadPlans();
