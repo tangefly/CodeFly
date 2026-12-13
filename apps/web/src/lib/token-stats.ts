@@ -13,7 +13,7 @@ export interface SessionUsage {
    * promptTokens total. Null before the first usage report.
    */
   contextTokens: number | null;
-  /** Output tokens per second, weighted by the generation time of each reply. */
+  /** Output tokens per second of the most recent timed reply. */
   speed: number | null;
   /** Share of prompt tokens served from the provider cache. */
   cacheHitRate: number | null;
@@ -102,8 +102,7 @@ export function computeSessionUsage(
   let reasoningTokens = 0;
   let contextTokens: number | null = null;
   let cachePromptTokens = 0;
-  let generationMs = 0;
-  let timedCompletionTokens = 0;
+  let speed: number | null = null;
   let hasInput = false;
   let hasOutput = false;
   let hasTotal = false;
@@ -123,11 +122,13 @@ export function computeSessionUsage(
       completionTokens += usage.completionTokens;
       hasOutput = true;
       if (message.durationMs !== undefined) {
-        generationMs += Math.max(
+        // Messages are chronological, so the last timed reply wins: the
+        // speed reflects the most recent request only.
+        const generationMs = Math.max(
           1,
           message.durationMs - (message.firstTokenMs ?? 0),
         );
-        timedCompletionTokens += usage.completionTokens;
+        speed = usage.completionTokens / (generationMs / 1000);
       }
     }
     if (usage.totalTokens !== undefined) {
@@ -157,10 +158,7 @@ export function computeSessionUsage(
     cachedTokens,
     reasoningTokens,
     contextTokens,
-    speed:
-      timedCompletionTokens > 0 && generationMs > 0
-        ? timedCompletionTokens / (generationMs / 1000)
-        : null,
+    speed,
     cacheHitRate:
       hasCache && cachePromptTokens > 0
         ? cachedTokens / cachePromptTokens

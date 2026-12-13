@@ -72,7 +72,7 @@ export function UsageBar({ messages }: { messages: ChatMessage[] }) {
         </span>
       ) : null}
       {sessionUsage.speed !== null ? (
-        <span title="按已上报用量的生成阶段耗时加权计算">
+        <span title="按最近一次请求的生成阶段耗时计算（不含首 token 延迟）">
           {formatSpeed(sessionUsage.speed)} tok/s
         </span>
       ) : null}
