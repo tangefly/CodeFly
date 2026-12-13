@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type {
+  ScheduleAgendaModel,
   ScheduleFixedEvent,
   ScheduleFixedEventKind,
   SchedulePreferences,
@@ -48,6 +49,91 @@ function minutesLabel(minutes: number): string {
   const rest = minutes % 60;
   if (hours === 0) return `${rest}m`;
   return rest === 0 ? `${hours}h` : `${hours}h${rest}m`;
+}
+
+function deadlineDaysLabel(daysLeft: number): string {
+  if (daysLeft < 0) return `已逾期 ${-daysLeft} 天`;
+  if (daysLeft === 0) return "今天";
+  if (daysLeft === 1) return "明天";
+  return `${daysLeft} 天后`;
+}
+
+function deadlineDateTone(daysLeft: number): string {
+  if (daysLeft < 0) return "text-danger";
+  if (daysLeft <= 1) return "text-warning";
+  return "text-muted-foreground";
+}
+
+const DEADLINE_PRIORITY_TONE: Record<string, string> = {
+  urgent: "bg-danger",
+  high: "bg-warning",
+  medium: "bg-info",
+  low: "bg-muted-foreground/40",
+};
+
+const MAX_RENDERED_DEADLINES = 8;
+
+function DeadlineCard({ agenda }: { agenda: ScheduleAgendaModel }) {
+  const shown = agenda.deadlines.slice(0, MAX_RENDERED_DEADLINES);
+  const hidden = agenda.deadlines.length - shown.length;
+  return (
+    <section className="rounded-xl border border-warning/30 bg-warning/5 px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] font-semibold text-warning">
+          近 {agenda.days.length} 天 DDL
+        </p>
+        <span className="font-mono text-[9px] text-warning/80">
+          {agenda.startDate.slice(5)} ~ {agenda.endDate.slice(5)} ·{" "}
+          {agenda.deadlines.length} 项
+        </span>
+      </div>
+      <div className="mt-1 space-y-0.5">
+        {shown.length === 0 ? (
+          <p className="py-1 text-[10px] text-muted-foreground/60">
+            近 {agenda.days.length} 天没有待办 DDL
+          </p>
+        ) : (
+          shown.map((deadline) => (
+            <div
+              key={deadline.taskId}
+              className="flex items-center gap-2 text-[10px]"
+            >
+              <span
+                className={cn(
+                  "w-[7.4rem] shrink-0 font-mono",
+                  deadlineDateTone(deadline.daysLeft),
+                )}
+              >
+                {deadline.deadline.slice(5)} {deadline.weekday} ·{" "}
+                {deadlineDaysLabel(deadline.daysLeft)}
+              </span>
+              <span
+                className={cn(
+                  "h-3 w-0.5 shrink-0 rounded-full",
+                  DEADLINE_PRIORITY_TONE[deadline.priority] ??
+                    "bg-muted-foreground/40",
+                )}
+              />
+              <span
+                className="min-w-0 flex-1 truncate font-medium text-foreground/90"
+                title={deadline.title}
+              >
+                {deadline.title}
+              </span>
+              <span className="shrink-0 text-[9px] text-muted-foreground/70">
+                剩余 {minutesLabel(deadline.remainingMinutes)}
+              </span>
+            </div>
+          ))
+        )}
+        {hidden > 0 ? (
+          <p className="pt-0.5 text-[9px] text-muted-foreground/60">
+            另有 {hidden} 项 DDL 未展示
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
 }
 
 function PreferencesPanel({
@@ -836,43 +922,64 @@ export function SchedulePanel() {
                       配置邮件
                     </Button>
                   ) : null}
-                  {overview.window?.warnings.length ? (
-                    <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[9px] text-warning">
-                      {overview.window.warnings.length} 条提醒
-                    </span>
-                  ) : null}
                 </div>
 
                 <ScheduleAgenda agenda={overview.agenda} />
 
-                {overview.window?.warnings.length ? (
-                  <div className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2">
-                    {overview.window.warnings.map((warning) => (
-                      <p
-                        key={warning}
-                        className="text-[10px] leading-5 text-warning"
-                      >
-                        • {warning}
-                      </p>
-                    ))}
-                  </div>
-                ) : null}
-
-                {overview.window?.unscheduled.length ? (
-                  <div className="rounded-lg border border-border/70 bg-background/30 px-3 py-2">
+                {overview.agenda.unscheduled.length ? (
+                  <section className="rounded-xl border border-border/70 bg-background/30 px-3 py-2">
                     <p className="text-[10px] font-medium text-foreground/80">
                       未排期任务
                     </p>
-                    {overview.window.unscheduled.map((item) => (
-                      <p
-                        key={item.taskId}
-                        className="text-[10px] leading-5 text-muted-foreground"
-                      >
-                        • {item.title} · 剩余 {minutesLabel(item.remainingMinutes)} ·{" "}
-                        {item.reason}
+                    <div className="mt-0.5 space-y-0.5">
+                      {overview.agenda.unscheduled.map((item) => (
+                        <p
+                          key={item.taskId}
+                          className="text-[10px] leading-5 text-muted-foreground"
+                        >
+                          • {item.title} · 剩余{" "}
+                          {minutesLabel(item.remainingMinutes)} · {item.reason}
+                        </p>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
+                {overview.agenda.warnings.length ? (
+                  <section className="rounded-xl border border-danger/30 bg-danger/5 px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold text-danger">
+                        提醒
                       </p>
-                    ))}
-                  </div>
+                      <span className="text-[9px] text-danger/80">
+                        {overview.agenda.warnings.length} 条
+                      </span>
+                    </div>
+                    <div className="mt-1 space-y-0.5">
+                      {overview.agenda.warnings.map((warning) => (
+                        <p
+                          key={warning}
+                          className="flex items-start gap-1.5 text-[10px] leading-5 text-danger/90"
+                        >
+                          <span className="mt-[7px] h-2.5 w-0.5 shrink-0 rounded-full bg-danger/70" />
+                          <span className="min-w-0 break-words">{warning}</span>
+                        </p>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
+                <DeadlineCard agenda={overview.agenda} />
+
+                {overview.agenda.notes.trim() !== "" ? (
+                  <section className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2">
+                    <p className="text-[10px] font-medium text-foreground/80">
+                      备注
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-wrap text-[10px] leading-5 text-muted-foreground">
+                      {overview.agenda.notes.trim()}
+                    </p>
+                  </section>
                 ) : null}
               </div>
             ) : null}
