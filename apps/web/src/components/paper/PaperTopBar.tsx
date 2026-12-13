@@ -38,7 +38,7 @@ export function PaperTopBar() {
                 论文助手
               </span>
             </div>
-            {contextPapers.length > 0 ? (
+            {contextPapers.length > 0 && (
               <div className="mt-0.5 flex flex-wrap items-center gap-1">
                 {contextPapers.slice(0, 4).map((paper) => (
                   <span
@@ -73,10 +73,6 @@ export function PaperTopBar() {
                   </span>
                 ) : null}
               </div>
-            ) : (
-              <p className="mt-0.5 text-[10px] text-muted-foreground/70">
-                arXiv 检索 · PDF 阅读 · 本地论文库
-              </p>
             )}
           </>
         ) : (
