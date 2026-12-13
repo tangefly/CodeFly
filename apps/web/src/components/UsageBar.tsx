@@ -78,7 +78,7 @@ export function UsageBar({ messages }: { messages: ChatMessage[] }) {
       ) : null}
       {sessionUsage.cacheHitRate !== null ? (
         <span title={`${sessionUsage.cachedTokens} cached prompt tokens`}>
-          缓存命中 {Math.round(sessionUsage.cacheHitRate * 100)}%
+          缓存命中 {(sessionUsage.cacheHitRate * 100).toFixed(2)}%
         </span>
       ) : null}
     </div>
