@@ -653,7 +653,6 @@ export function SchedulePanel() {
       open={open}
       onClose={close}
       title="日程面板"
-      description="未来 7 天日程、排期偏好与任务；删除和编辑会同步到助手使用的全局数据。"
       className="max-w-6xl"
     >
       <div className="flex min-h-[30rem] flex-col gap-3">
