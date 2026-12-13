@@ -360,11 +360,13 @@ body {
 }
 
 .sd-prose table {
-  display: block;
+  /* Keep this a real table box: `display: block` would shrink the table to
+     its content width (dead space on the right) instead of stretching to
+     100%. Wide tables overflow and scroll inside Streamdown's wrapper, and
+     the frame it draws means the table itself needs no margin. */
   width: 100%;
   max-width: 100%;
-  margin: 0.9em 0;
-  overflow-x: auto;
+  margin: 0;
   border-collapse: collapse;
   font-size: 0.82rem;
 }
@@ -383,6 +385,37 @@ body {
 
 .sd-prose tr:nth-child(even) td {
   background: var(--prose-row-bg);
+}
+
+/* Streamdown wraps every table in a toolbar + card. The toolbar (copy /
+   download / fullscreen) should not reserve a permanent row above the table:
+   float it over the top-right corner and reveal it on hover. The redundant
+   outer card is dropped so the table keeps a single clean border. */
+.sd-prose [data-streamdown="table-wrapper"] {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 0;
+}
+
+.sd-prose [data-streamdown="table-wrapper"] > div:has(button) {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.45rem;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--background);
+  padding: 0.1rem 0.2rem;
+}
+
+.sd-prose [data-streamdown="table-wrapper"]:hover > div:has(button) {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .sd-prose hr {
