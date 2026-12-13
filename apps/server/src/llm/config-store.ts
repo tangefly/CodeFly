@@ -21,7 +21,6 @@ export interface LlmInternalConfig {
   apiKey: string;
   model: string;
   temperature: number | null;
-  maxTokens: number | null;
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
@@ -46,7 +45,6 @@ export interface LlmProfileRecord {
   apiKey: string;
   model: string;
   temperature: number | null;
-  maxTokens: number | null;
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
@@ -70,7 +68,6 @@ const DEFAULTS: LlmInternalConfig = {
   apiKey: "",
   model: "",
   temperature: null,
-  maxTokens: null,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   timeoutMs: appConfig.llm.defaultTimeoutMs,
   thinking: true,
@@ -294,7 +291,6 @@ function profileToInternal(profile: LlmProfileRecord): LlmInternalConfig {
     apiKey: profile.apiKey,
     model: profile.model,
     temperature: profile.temperature,
-    maxTokens: profile.maxTokens,
     systemPrompt: profile.systemPrompt,
     timeoutMs: profile.timeoutMs,
     thinking: profile.thinking,
@@ -328,7 +324,6 @@ function sanitizeProfile(value: unknown): LlmProfileRecord | null {
     apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
     model,
     temperature: numberOrNull(parsed.temperature),
-    maxTokens: numberOrNull(parsed.maxTokens),
     systemPrompt:
       typeof parsed.systemPrompt === "string"
         ? parsed.systemPrompt
@@ -493,7 +488,6 @@ export class LlmConfigStore {
       apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
       model: migrateModel(baseUrl, rawModel),
       temperature: numberOrNull(parsed.temperature),
-      maxTokens: numberOrNull(parsed.maxTokens),
       systemPrompt:
         typeof parsed.systemPrompt === "string"
           ? parsed.systemPrompt
@@ -530,7 +524,6 @@ export class LlmConfigStore {
       hasApiKey: config.apiKey !== "",
       apiKeyHint: maskApiKey(config.apiKey),
       temperature: config.temperature,
-      maxTokens: config.maxTokens,
       systemPrompt: config.systemPrompt,
       timeoutMs: config.timeoutMs,
       thinking: config.thinking,
@@ -558,7 +551,6 @@ export class LlmConfigStore {
         hasApiKey: profile.apiKey !== "",
         apiKeyHint: maskApiKey(profile.apiKey),
         temperature: profile.temperature,
-        maxTokens: profile.maxTokens,
         systemPrompt: profile.systemPrompt,
         timeoutMs: profile.timeoutMs,
         thinking: profile.thinking,
@@ -728,8 +720,6 @@ export class LlmConfigStore {
         input.temperature === undefined
           ? basis.temperature
           : input.temperature,
-      maxTokens:
-        input.maxTokens === undefined ? basis.maxTokens : input.maxTokens,
       systemPrompt:
         input.systemPrompt === undefined
           ? basis.systemPrompt

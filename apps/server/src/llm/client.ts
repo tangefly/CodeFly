@@ -333,8 +333,9 @@ function bodyFor(
     body.stream_options = { include_usage: true };
   }
   if (config.temperature !== null) body.temperature = config.temperature;
-  const maxTokens = maxTokensOverride ?? config.maxTokens;
-  if (maxTokens !== null) body.max_tokens = maxTokens;
+  // User configurations never cap the output; only internal probes (the
+  // connection test and title generation) pass an explicit bound.
+  if (maxTokensOverride !== undefined) body.max_tokens = maxTokensOverride;
   if (options?.tools && options.tools.length > 0) {
     body.tools = options.tools;
     body.tool_choice = options.toolChoice ?? "auto";

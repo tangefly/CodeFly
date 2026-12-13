@@ -39,7 +39,6 @@ describe("LlmConfigStore", () => {
       model: "test-model",
       apiKey: "sk-secret-12345678",
       temperature: 0.2,
-      maxTokens: 1024,
     });
 
     expect(saved.configured).toBe(true);

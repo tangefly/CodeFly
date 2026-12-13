@@ -362,8 +362,6 @@ export class ChatService {
       apiKey,
       temperature:
         input.temperature === undefined ? stored.temperature : input.temperature,
-      maxTokens:
-        input.maxTokens === undefined ? stored.maxTokens : input.maxTokens,
       timeoutMs: input.timeoutMs ?? stored.timeoutMs,
       // Keep the connection probe small and predictable: reasoning tokens
       // would count against testMaxTokens.

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Loader2,
+  Plug,
   Plus,
   Trash2,
   X,
@@ -102,7 +103,6 @@ interface ModelDraftSeed {
   profileId?: string;
   model: string;
   temperature: string;
-  maxTokens: string;
   thinking: boolean;
   /** Levels offered for this model; `default` is always present. */
   reasoningEfforts: ReasoningEffort[];
@@ -123,8 +123,14 @@ interface ModelDraft extends ModelDraftSeed {
 interface RowError {
   model?: string;
   temperature?: string;
-  maxTokens?: string;
   pricing?: string;
+}
+
+/** Per-model connection-probe state shown on a model row. */
+interface ModelTestState {
+  testing: boolean;
+  result: LlmTestResult | null;
+  error: string | null;
 }
 
 interface ParsedModel {
@@ -132,7 +138,6 @@ interface ParsedModel {
   profileId?: string;
   model: string;
   temperature: number | null;
-  maxTokens: number | null;
   thinking: boolean;
   reasoningEfforts: ReasoningEffort[];
   reasoningEffort: ReasoningEffort;
@@ -145,7 +150,6 @@ function seedFromProfile(profile: LlmProfilePublic): ModelDraftSeed {
     model: profile.model,
     temperature:
       profile.temperature === null ? "" : String(profile.temperature),
-    maxTokens: profile.maxTokens === null ? "" : String(profile.maxTokens),
     thinking: profile.thinking,
     reasoningEfforts: profile.reasoningEfforts,
     reasoningEffort: profile.reasoningEffort,
@@ -168,7 +172,6 @@ function seedFromModel(
   return {
     model,
     temperature: "",
-    maxTokens: "",
     thinking: true,
     reasoningEfforts: [...reasoningEfforts],
     reasoningEffort: DEFAULT_REASONING_EFFORT,
@@ -415,9 +418,11 @@ function ModelRowEditor({
   systemEfforts,
   systemPricing,
   pricingLocked,
+  testState,
   onChange,
   onToggle,
   onRemove,
+  onTest,
 }: {
   index: number;
   draft: ModelDraft;
@@ -430,11 +435,24 @@ function ModelRowEditor({
   systemPricing: ModelPricing | null;
   /** Catalog providers keep their price; custom providers edit it. */
   pricingLocked: boolean;
+  /** Connection-probe state for this model; undefined until first tested. */
+  testState: ModelTestState | undefined;
   onChange: (patch: Partial<ModelDraft>) => void;
   onToggle: () => void;
   onRemove: () => void;
+  onTest: () => void;
 }) {
   const invalid = error !== undefined;
+  const testOk = testState?.error === null && testState?.result?.ok === true;
+  const testMessage =
+    testState?.error ??
+    (testState?.result !== null && testState?.result !== undefined
+      ? testOk
+        ? `连接成功 · ${testState.result.latencyMs} ms${
+            testState.result.message ? ` · 回复：${testState.result.message}` : ""
+          }`
+        : testState.result.message
+      : null);
   return (
     <div
       className={cn(
@@ -482,6 +500,17 @@ function ModelRowEditor({
           </button>
         )}
         <IconButton
+          label={`测试模型 ${index + 1} 的连接`}
+          disabled={disabled}
+          onClick={onTest}
+        >
+          {testState?.testing ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Plug className="h-3.5 w-3.5" />
+          )}
+        </IconButton>
+        <IconButton
           label={expanded ? "收起模型设置" : "展开模型设置"}
           onClick={onToggle}
         >
@@ -501,6 +530,22 @@ function ModelRowEditor({
         </IconButton>
       </div>
 
+      {testMessage !== null ? (
+        <div
+          className={cn(
+            "flex items-start gap-1.5 px-3 pb-2 text-[11px] leading-4",
+            testOk ? "text-primary" : "text-danger",
+          )}
+        >
+          {testOk ? (
+            <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <XCircle className="mt-px h-3.5 w-3.5 shrink-0" />
+          )}
+          <span className="break-words">{testMessage}</span>
+        </div>
+      ) : null}
+
       {expanded ? (
         <div className="space-y-3 border-t border-border/60 px-3 py-3">
           {error?.model ? (
@@ -519,22 +564,6 @@ function ModelRowEditor({
                 }
                 inputMode="decimal"
                 placeholder="0.7"
-                disabled={disabled}
-                className={cn(INPUT_CLASS, "font-mono")}
-              />
-            </Field>
-            <Field
-              label="最大输出 tokens"
-              hint="含思考 token"
-              error={error?.maxTokens}
-            >
-              <input
-                value={draft.maxTokens}
-                onChange={(event) =>
-                  onChange({ maxTokens: event.target.value })
-                }
-                inputMode="numeric"
-                placeholder="4096"
                 disabled={disabled}
                 className={cn(INPUT_CLASS, "font-mono")}
               />
@@ -687,7 +716,7 @@ function ModelRowEditor({
         </div>
       ) : invalid ? (
         <p className="px-3 pb-2 text-[11px] leading-4 text-danger">
-          {error?.model ?? error?.temperature ?? error?.maxTokens ?? error?.pricing}
+          {error?.model ?? error?.temperature ?? error?.pricing}
         </p>
       ) : null}
     </div>
@@ -771,9 +800,10 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
     new Map(),
   );
   const [failure, setFailure] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<LlmTestResult | null>(null);
+  const [modelTests, setModelTests] = useState<
+    ReadonlyMap<string, ModelTestState>
+  >(() => new Map());
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
 
   // Live variant: editing the Base URL in "高级设置" can move a card between
   // a catalog provider (fixed levels) and a custom provider (editable ones).
@@ -792,9 +822,35 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
   const systemPricingForModel = (model: string): ModelPricing | null =>
     pricingPreset?.pricing?.[model.trim()] ?? null;
 
+  const anyTesting = [...modelTests.values()].some((state) => state.testing);
+
   useEffect(() => {
-    onBusyChange?.(saving || testing);
-  }, [saving, testing, onBusyChange]);
+    onBusyChange?.(saving || anyTesting);
+  }, [saving, anyTesting, onBusyChange]);
+
+  const setModelTest = (key: string, patch: Partial<ModelTestState>): void => {
+    setModelTests((current) => {
+      const existing = current.get(key) ?? {
+        testing: false,
+        result: null,
+        error: null,
+      };
+      const next = new Map(current);
+      next.set(key, { ...existing, ...patch });
+      return next;
+    });
+  };
+
+  const clearModelTest = (key: string): void => {
+    setModelTests((current) => {
+      if (!current.has(key)) return current;
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+  };
+
+  const clearAllModelTests = (): void => setModelTests(new Map());
 
   const clearError = (key: string): void => {
     setRowErrors((current) => {
@@ -813,7 +869,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
     );
     clearError(key);
     setFailure(null);
-    setTestResult(null);
+    clearModelTest(key);
   };
 
   const addModel = (): void => {
@@ -825,7 +881,6 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
       key: uid(),
       model: "",
       temperature: base?.temperature ?? "",
-      maxTokens: base?.maxTokens ?? "",
       thinking: base?.thinking ?? true,
       reasoningEfforts: [...efforts],
       reasoningEffort: efforts.includes(selected)
@@ -850,7 +905,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
     });
     clearError(key);
     setFailure(null);
-    setTestResult(null);
+    clearModelTest(key);
   };
 
   const toggleExpanded = (key: string): void => {
@@ -929,16 +984,6 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         }
       }
 
-      let maxTokens: number | null = null;
-      if (row.maxTokens.trim() !== "") {
-        const value = Number(row.maxTokens);
-        if (!Number.isInteger(value) || value < 1) {
-          rowError.maxTokens = "必须是大于 0 的整数。";
-        } else {
-          maxTokens = value;
-        }
-      }
-
       const systemPricing = systemPricingForModel(id);
       const pricingResult = draftPricing(row, systemPricing, pricingLocked);
       if (pricingResult.error !== undefined) {
@@ -952,7 +997,6 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         profileId: row.profileId,
         model: id,
         temperature,
-        maxTokens,
         thinking: row.thinking,
         reasoningEfforts: [...efforts],
         reasoningEffort: efforts.includes(row.reasoningEffort)
@@ -979,49 +1023,70 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
     setExpanded((current) => new Set([...current, ...errors.keys()]));
   };
 
-  const runTest = async (): Promise<void> => {
-    setFailure(null);
-    setTestResult(null);
-    const parsed = parseAll();
-    showErrors(parsed.errors);
-    if (!/^https?:\/\/\S+$/i.test(parsed.baseUrl)) {
-      setFailure(parsed.failure ?? "Base URL 无效。");
+  /** Probes the connection for a single model row, not the whole provider. */
+  const runModelTest = async (key: string): Promise<void> => {
+    const row = models.find((model) => model.key === key);
+    if (row === undefined) return;
+    const model = row.model.trim();
+    const base = baseUrl.trim();
+    if (model === "") {
+      setModelTest(key, {
+        testing: false,
+        result: null,
+        error: "请先填写模型 ID。",
+      });
       return;
     }
-    if (!Number.isInteger(parsed.timeoutMs) || parsed.timeoutMs < 0) {
-      setFailure(parsed.failure ?? "超时必须是 0 到 600000 毫秒之间的整数。");
+    if (!/^https?:\/\/\S+$/i.test(base)) {
+      setModelTest(key, {
+        testing: false,
+        result: null,
+        error: "Base URL 必须以 http:// 或 https:// 开头。",
+      });
       return;
     }
-    const first = parsed.rows.find((row) => row.model !== "");
-    if (first === undefined) {
-      setFailure("请先填写至少一个模型 ID。");
+    const timeoutRaw = timeoutMs.trim();
+    const timeout = timeoutRaw === "" ? 120000 : Number(timeoutRaw);
+    if (!Number.isInteger(timeout) || timeout < 0 || timeout > 600_000) {
+      setModelTest(key, {
+        testing: false,
+        result: null,
+        error: "超时必须是 0 到 600000 毫秒之间的整数。",
+      });
       return;
     }
-    const key = apiKey.trim();
-    setTesting(true);
+    let temperature: number | null = null;
+    if (row.temperature.trim() !== "") {
+      const value = Number(row.temperature);
+      if (Number.isFinite(value) && value >= 0 && value <= 2) {
+        temperature = value;
+      }
+    }
+    const typedKey = apiKey.trim();
+    const testProfileId = row.profileId ?? baseline?.id;
+    setModelTest(key, { testing: true, result: null, error: null });
     try {
       const result = await testLlm({
-        baseUrl: parsed.baseUrl,
-        model: first.model,
-        ...(first.temperature !== null
-          ? { temperature: first.temperature }
-          : {}),
-        ...(first.maxTokens !== null ? { maxTokens: first.maxTokens } : {}),
-        timeoutMs: parsed.timeoutMs,
-        ...(key !== "" ? { apiKey: key } : {}),
-        ...(baseline !== undefined ? { profileId: baseline.id } : {}),
+        baseUrl: base,
+        model,
+        ...(temperature !== null ? { temperature } : {}),
+        timeoutMs: timeout,
+        ...(typedKey !== "" ? { apiKey: typedKey } : {}),
+        ...(testProfileId !== undefined ? { profileId: testProfileId } : {}),
       });
-      setTestResult(result);
+      setModelTest(key, { testing: false, result, error: null });
     } catch (error) {
-      setFailure(asApiError(error).message);
-    } finally {
-      setTesting(false);
+      setModelTest(key, {
+        testing: false,
+        result: null,
+        error: asApiError(error).message,
+      });
     }
   };
 
   const save = async (): Promise<void> => {
     setFailure(null);
-    setTestResult(null);
+    clearAllModelTests();
     const parsed = parseAll();
     showErrors(parsed.errors);
     if (parsed.failure !== null) {
@@ -1075,7 +1140,6 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         profileId: row.profileId,
         model: row.model,
         temperature: row.temperature,
-        maxTokens: row.maxTokens,
         thinking: row.thinking,
         reasoningEfforts: row.reasoningEfforts,
         reasoningEffort: row.reasoningEffort,
@@ -1093,46 +1157,18 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
     onClose(true);
   };
 
-  const busy = saving || testing;
+  const busy = saving || anyTesting;
   const disabled = busy;
   const notes =
-    failure !== null || testResult !== null
+    failure !== null
       ? [
-          ...(failure !== null
-            ? [
-                <p
-                  key="failure"
-                  className="flex items-start gap-1.5 text-[11px] leading-4 text-danger"
-                >
-                  <XCircle className="mt-px h-3.5 w-3.5 shrink-0" />
-                  <span className="break-words">{failure}</span>
-                </p>,
-              ]
-            : []),
-          ...(testResult !== null
-            ? [
-                <p
-                  key="test"
-                  className={cn(
-                    "flex items-start gap-1.5 text-[11px] leading-4",
-                    testResult.ok ? "text-primary" : "text-danger",
-                  )}
-                >
-                  {testResult.ok ? (
-                    <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <XCircle className="mt-px h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="break-words">
-                    {testResult.ok
-                      ? `连接成功 · ${testResult.latencyMs} ms · ${testResult.model}${
-                          testResult.message ? ` · 回复：${testResult.message}` : ""
-                        }`
-                      : testResult.message}
-                  </span>
-                </p>,
-              ]
-            : []),
+          <p
+            key="failure"
+            className="flex items-start gap-1.5 text-[11px] leading-4 text-danger"
+          >
+            <XCircle className="mt-px h-3.5 w-3.5 shrink-0" />
+            <span className="break-words">{failure}</span>
+          </p>,
         ]
       : null;
 
@@ -1167,7 +1203,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
               onChange={(event) => {
                 setProviderId(event.target.value);
                 setFailure(null);
-                setTestResult(null);
+                clearAllModelTests();
               }}
               placeholder="deepseek / my-relay"
               spellCheck={false}
@@ -1181,7 +1217,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
               onChange={(event) => {
                 setBaseUrl(event.target.value);
                 setFailure(null);
-                setTestResult(null);
+                clearAllModelTests();
               }}
               placeholder="https://api.example.com/v1"
               spellCheck={false}
@@ -1199,7 +1235,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         onChange={(value) => {
           setApiKey(value);
           setFailure(null);
-          setTestResult(null);
+          clearAllModelTests();
         }}
         clearKey={clearKey}
         onClearKey={(clear) => {
@@ -1246,9 +1282,11 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
             systemEfforts={systemEfforts}
             systemPricing={systemPricingForModel(model.model)}
             pricingLocked={pricingLocked}
+            testState={modelTests.get(model.key)}
             onChange={(patch) => patchModel(model.key, patch)}
             onToggle={() => toggleExpanded(model.key)}
             onRemove={() => removeModel(model.key)}
+            onTest={() => void runModelTest(model.key)}
           />
         ))}
         <button
@@ -1274,7 +1312,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
               onChange={(event) => {
                 setBaseUrl(event.target.value);
                 setFailure(null);
-                setTestResult(null);
+                clearAllModelTests();
               }}
               placeholder={
                 props.kind === "preset"
@@ -1311,17 +1349,6 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
           <div className="min-w-0 flex-1" />
         )}
         <div className="flex shrink-0 items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => void runTest()}
-          >
-            {testing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : null}
-            测试连接
-          </Button>
           <Button
             variant="outline"
             size="sm"

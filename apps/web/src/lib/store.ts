@@ -122,7 +122,6 @@ export interface LlmProviderModelSaveInput {
   profileId?: string;
   model: string;
   temperature: number | null;
-  maxTokens: number | null;
   thinking: boolean;
   /** Levels offered for this model; always includes `default`. */
   reasoningEfforts: ReasoningEffort[];
@@ -1528,7 +1527,6 @@ export const useAppStore = create<AppState>()((set, get) => {
           baseUrl: input.baseUrl,
           model: model.model,
           temperature: model.temperature,
-          maxTokens: model.maxTokens,
           thinking: model.thinking,
           reasoningEfforts: model.reasoningEfforts,
           reasoningEffort: model.reasoningEffort,

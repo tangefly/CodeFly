@@ -1012,7 +1012,6 @@ export interface LlmProfilePublic {
   hasApiKey: boolean;
   apiKeyHint: string | null;
   temperature: number | null;
-  maxTokens: number | null;
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
@@ -1036,7 +1035,6 @@ export interface LlmSettingsPublic {
   hasApiKey: boolean;
   apiKeyHint: string | null;
   temperature: number | null;
-  maxTokens: number | null;
   systemPrompt: string;
   /** Inactivity timeout in ms; 0 disables it. */
   timeoutMs: number;
@@ -1062,7 +1060,6 @@ export interface LlmSettingsInput {
   clearApiKey?: boolean;
   model: string;
   temperature?: number | null;
-  maxTokens?: number | null;
   systemPrompt?: string;
   /** Inactivity timeout in ms; 0 disables it. */
   timeoutMs?: number;
@@ -1086,7 +1083,6 @@ export interface LlmTestInput {
   apiKey?: string;
   model?: string;
   temperature?: number | null;
-  maxTokens?: number | null;
   timeoutMs?: number;
   /** Saved profile the form was loaded from, for API-key inheritance. */
   profileId?: string;

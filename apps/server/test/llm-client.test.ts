@@ -36,7 +36,6 @@ function makeConfig(baseUrl: string, overrides: Partial<LlmInternalConfig> = {})
     apiKey: "sk-test-key",
     model: "test-model",
     temperature: null,
-    maxTokens: null,
     systemPrompt: "system",
     timeoutMs: 5000,
     thinking: true,
