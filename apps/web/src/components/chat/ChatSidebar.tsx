@@ -161,7 +161,6 @@ export function ChatSidebar() {
         open={pendingDelete !== null}
         onClose={deleting ? undefined : () => setPendingDelete(null)}
         title="删除对话"
-        description="此操作不可撤销。"
         footer={
           <>
             <Button
@@ -184,7 +183,7 @@ export function ChatSidebar() {
         }
       >
         <p className="text-xs leading-5 text-muted-foreground">
-          将永久删除对话「{pendingDelete?.title ?? ""}」及其全部消息。
+          删除「{pendingDelete?.title ?? ""}」及其全部消息，无法恢复。
         </p>
       </Modal>
     </>

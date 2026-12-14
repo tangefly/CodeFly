@@ -103,10 +103,7 @@ describe("DELETE /api/sessions/:id", () => {
     expect(cleanedSessionIds).toEqual([sessionId]);
 
     const events = await audit.recent(sessionId, 10);
-    expect(events.at(-1)).toMatchObject({
-      type: "session.deleted",
-      sessionId,
-    });
+    expect(events).toEqual([]);
   });
 
   it("returns 404 for an unknown session", async () => {

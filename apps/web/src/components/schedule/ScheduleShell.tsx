@@ -1,3 +1,4 @@
+import { selectCurrentMessages, useAppStore } from "../../lib/store.js";
 import { AuditDrawer } from "../AuditDrawer.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
@@ -11,6 +12,8 @@ import { ScheduleTopBar } from "./ScheduleTopBar.js";
 
 /** The schedule assistant UI: memory, weekly plan and PNG/email export. */
 export function ScheduleShell() {
+  const messages = useAppStore(selectCurrentMessages);
+  const centered = messages !== undefined && messages.length === 0;
   return (
     <>
       <ScheduleSidebar />
@@ -19,9 +22,9 @@ export function ScheduleShell() {
         <main className="min-h-0 flex-1">
           <ScheduleTimeline />
         </main>
-        <ComposerDock>
+        <ComposerDock centered={centered}>
           <QuestionPrompt />
-          <ScheduleComposer />
+          <ScheduleComposer centered={centered} />
         </ComposerDock>
       </div>
 

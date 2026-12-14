@@ -1,12 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  BookOpen,
-  CalendarDays,
-  Plus,
-  Sparkles,
-  Terminal,
-  Zap,
-} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, CalendarDays, Plus, Terminal } from "lucide-react";
 import type {
   AgentSession,
   PaperSession,
@@ -133,15 +126,6 @@ export function AgentTimeline({
   const createScheduleSession = useAppStore(
     (state) => state.createScheduleSession,
   );
-  const sendAgent = useAppStore((state) => state.sendAgent);
-  const sendPaper = useAppStore((state) => state.sendPaper);
-  const sendSchedule = useAppStore((state) => state.sendSchedule);
-  const openPaperLibrary = useAppStore((state) => state.openPaperLibrary);
-  const openSchedulePanel = useAppStore((state) => state.openSchedulePanel);
-  const scheduleOverview = useAppStore((state) => state.scheduleOverview);
-  const openLlmSettings = useAppStore((state) => state.openLlmSettings);
-  const setMode = useAppStore((state) => state.setMode);
-  const llmSettings = useAppStore((state) => state.llmSettings);
   const busy = useAppStore(
     (state) =>
       state.currentSessionId !== null &&
@@ -151,12 +135,6 @@ export function AgentTimeline({
           ? state.paperBusy[state.currentSessionId]
           : state.scheduleBusy[state.currentSessionId]) === true,
   );
-  const send =
-    mode === "agent"
-      ? sendAgent
-      : mode === "paper"
-        ? sendPaper
-        : sendSchedule;
   const newSession =
     mode === "agent"
       ? newAgentSession
@@ -320,190 +298,7 @@ export function AgentTimeline({
           </Button>
         </div>
       ) : messages.length === 0 ? (
-        <div className="mx-auto flex max-w-2xl flex-col items-center justify-center gap-6 py-14 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary shadow-[0_0_40px_-12px_var(--primary)]">
-            {mode === "agent" ? (
-              <Zap className="h-6 w-6" />
-            ) : mode === "paper" ? (
-              <BookOpen className="h-6 w-6" />
-            ) : (
-              <CalendarDays className="h-6 w-6" />
-            )}
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-lg font-semibold">
-              {mode === "agent"
-                ? "本地安全执行，从这里开始"
-                : mode === "paper"
-                  ? "从 arXiv 到结构化笔记"
-                  : "把一周安排明白"}
-            </h2>
-            <p className="mx-auto max-w-md text-sm leading-6 text-muted-foreground">
-              {mode === "agent" ? (
-                <>
-                  Code 会在本机沙箱（bwrap / Landlock）内运行命令与文件工具，写操作被限制在工作区与{" "}
-                  <code className="rounded bg-muted/60 px-1 py-0.5 font-mono text-[11px]">
-                    /tmp
-                  </code>
-                  。默认权限为「工作区内修改」，越界命令需要一次性审批。
-                </>
-              ) : mode === "paper" ? (
-                "论文助手会检索 arXiv、下载并解析 PDF、把阅读笔记和标签整理进全局论文库。它不会执行命令，也不会读写工作区文件。"
-              ) : (
-                "日程助手会读取你的偏好、约束和任务，按工作时段生成今天起未来 7 天的按天议程；任务没做完时，会把剩余工作推后并重新排期，最后导出图片。"
-              )}
-            </p>
-          </div>
-          <div className="grid w-full gap-2 sm:grid-cols-3">
-            {mode === "agent" ? (
-              <>
-                <SuggestionCard
-                  icon={<Terminal className="h-4 w-4" />}
-                  title="让 Code 看看工作区"
-                  hint="列出内容并总结"
-                  onClick={() => {
-                    if (llmSettings?.configured) {
-                      void send("请列出当前工作区的内容，并简要总结项目结构。");
-                    } else {
-                      openLlmSettings();
-                    }
-                  }}
-                />
-                <SuggestionCard
-                  icon={<Zap className="h-4 w-4" />}
-                  title="运行 Node 检查"
-                  hint='node -e "console.log(2 ** 100)"'
-                  onClick={() => {
-                    if (llmSettings?.configured) {
-                      void send(
-                        '运行 node -e "console.log(2 ** 100)" 并告诉我结果。',
-                      );
-                    } else {
-                      openLlmSettings();
-                    }
-                  }}
-                />
-                <SuggestionCard
-                  icon={<Sparkles className="h-4 w-4" />}
-                  title="切换到对话模式"
-                  hint={
-                    llmSettings?.configured
-                      ? `模型：${llmSettings.model}`
-                      : "需要先配置模型 API"
-                  }
-                  onClick={() => setMode("chat")}
-                />
-              </>
-            ) : mode === "paper" ? (
-              <>
-                <SuggestionCard
-                  icon={<BookOpen className="h-4 w-4" />}
-                  title="找最新论文"
-                  hint="最近一周 cs.CL 的 RAG 论文"
-                  onClick={() => {
-                    if (llmSettings?.configured) {
-                      void send(
-                        "帮我搜索最近一周 cs.CL 中关于 RAG 的论文，按提交时间排序，并挑 3 篇值得读的列出理由。",
-                      );
-                    } else {
-                      openLlmSettings();
-                    }
-                  }}
-                />
-                <SuggestionCard
-                  icon={<BookOpen className="h-4 w-4" />}
-                  title="打开论文库"
-                  hint="标签、阅读状态与笔记"
-                  onClick={openPaperLibrary}
-                />
-                <SuggestionCard
-                  icon={<Sparkles className="h-4 w-4" />}
-                  title="读一篇论文"
-                  hint="先目录，再分节总结"
-                  onClick={() => {
-                    if (llmSettings?.configured) {
-                      void send(
-                        "找一篇最近高相关的 arXiv 论文，先给我目录，然后分节阅读并写出结构化笔记。",
-                      );
-                    } else {
-                      openLlmSettings();
-                    }
-                  }}
-                />
-              </>
-            ) : (
-              <>
-                <SuggestionCard
-                  icon={<CalendarDays className="h-4 w-4" />}
-                  title="规划这一周"
-                  hint="先读偏好，再生成计划"
-                  onClick={() => {
-                    if (llmSettings?.configured) {
-                      void send(
-                        "帮我规划这一周的安排。先读取我的排期偏好和任务清单；如果偏好还没配置，先问我要工作时段。",
-                      );
-                    } else {
-                      openLlmSettings();
-                    }
-                  }}
-                />
-                <SuggestionCard
-                  icon={<Sparkles className="h-4 w-4" />}
-                  title="记录任务进度"
-                  hint="没做完就自动推后"
-                  onClick={() => {
-                    if (llmSettings?.configured) {
-                      void send(
-                        "我有一个任务没做完，请帮我记录进度，并把未完成的部分从今天开始重新排期。",
-                      );
-                    } else {
-                      openLlmSettings();
-                    }
-                  }}
-                />
-                <SuggestionCard
-                  icon={<BookOpen className="h-4 w-4" />}
-                  title="打开日程面板"
-                  hint="日程、记忆与任务"
-                  onClick={openSchedulePanel}
-                />
-              </>
-            )}
-          </div>
-          {mode === "agent" ? (
-            <p className="max-w-md text-[11px] leading-5 text-muted-foreground/70">
-              当前会话工作区：
-              <span className="ml-1 break-all font-mono text-foreground/70">
-                {session.kind === "agent" ? session.workspaceRoot : ""}
-              </span>
-            </p>
-          ) : mode === "paper" ? (
-            <p className="max-w-md text-[11px] leading-5 text-muted-foreground/70">
-              当前上下文：
-              {session.kind === "paper" && session.paperIds.length > 0
-                ? `${session.paperIds.length} 篇论文`
-                : "尚未添加论文，可以让我先检索 arXiv"}
-            </p>
-          ) : (
-            <p className="max-w-md text-[11px] leading-5 text-muted-foreground/70">
-              未来 7 天：
-              {scheduleOverview
-                ? `${scheduleOverview.rangeStart} ~ ${scheduleOverview.rangeEnd} · ${
-                    scheduleOverview.tasks.filter(
-                      (task) =>
-                        (task.status === "todo" ||
-                          task.status === "in_progress") &&
-                        task.remainingMinutes > 0,
-                    ).length
-                  } 项待办 · 偏好${
-                    scheduleOverview.preferencesConfigured
-                      ? "已配置"
-                      : "待配置"
-                  }`
-                : "正在加载日程数据…"}
-            </p>
-          )}
-        </div>
+        null
       ) : (
         <div
           ref={contentRef}
@@ -572,30 +367,3 @@ export function AgentTimeline({
   );
 }
 
-function SuggestionCard({
-  icon,
-  title,
-  hint,
-  onClick,
-}: {
-  icon: ReactNode;
-  title: string;
-  hint: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group rounded-xl border border-border bg-card/60 p-3 text-left transition-colors hover:border-primary/35 hover:bg-card"
-    >
-      <span className="flex items-center gap-2 text-xs font-medium text-foreground">
-        <span className="text-primary/80">{icon}</span>
-        {title}
-      </span>
-      <span className="mt-2 block truncate font-mono text-[10px] text-muted-foreground/80">
-        {hint}
-      </span>
-    </button>
-  );
-}

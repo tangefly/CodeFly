@@ -1199,12 +1199,7 @@ export const useAppStore = create<AppState>()((set, get) => {
       set((state) => ({
         sessions: [session, ...state.sessions],
         currentSessionId: session.id,
-        messages: {
-          ...state.messages,
-          [session.id]: [
-            systemMessage(`会话已创建，工作区：${session.workspaceRoot ?? ""}`),
-          ],
-        },
+        messages: { ...state.messages, [session.id]: [] },
         ui: { ...state.ui, sidebarOpen: false },
       }));
       storeCurrentSessionId("agent", session.id);

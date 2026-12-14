@@ -453,8 +453,12 @@ export class ExecService {
    */
   async deleteSession(sessionId: string): Promise<void> {
     for (const record of this.records.values()) {
-      if (record.sessionId === sessionId && record.finishedAt === null) {
+      if (record.sessionId !== sessionId) continue;
+      if (record.finishedAt === null) {
         this.cancel(record.id);
+      }
+      for (const spillPath of record.spillPaths) {
+        await rm(spillPath, { force: true });
       }
     }
     await rm(`/tmp/codefly/${sessionId}`, { recursive: true, force: true });

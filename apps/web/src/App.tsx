@@ -1,8 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { AlertTriangle, Loader2, Terminal } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { bootstrapToken, clearToken } from "./lib/api.js";
 import { useAppStore } from "./lib/store.js";
 import { AppShell } from "./components/AppShell.js";
+import { BrandLogo } from "./components/BrandLogo.js";
 import { TokenGate } from "./components/TokenGate.js";
 import { Button } from "./components/ui.js";
 
@@ -20,9 +21,7 @@ function CenteredCard({ children }: { children: ReactNode }) {
 function LoadingScreen() {
   return (
     <CenteredCard>
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-[0_0_40px_-10px_var(--primary)]">
-        <Terminal className="h-6 w-6" />
-      </div>
+      <BrandLogo alt="" className="mx-auto h-12 w-auto" />
       <h1 className="mt-4 text-lg font-semibold">CodeFly</h1>
       <p className="mt-1 text-xs text-muted-foreground">正在连接本地服务…</p>
       <Loader2 className="mx-auto mt-6 h-5 w-5 animate-spin text-primary" />

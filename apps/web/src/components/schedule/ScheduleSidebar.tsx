@@ -182,7 +182,6 @@ export function ScheduleSidebar() {
         open={pendingDelete !== null}
         onClose={deleting ? undefined : () => setPendingDelete(null)}
         title="删除日程会话"
-        description="此操作仅删除会话与聊天记录，不会删除全局日程数据。"
         footer={
           <>
             <Button
@@ -205,11 +204,7 @@ export function ScheduleSidebar() {
         }
       >
         <p className="text-xs leading-5 text-muted-foreground">
-          将永久删除日程会话「{pendingDelete?.title ?? ""}」及其全部消息。偏好、任务与计划仍然保留在
-          <code className="mx-1 rounded bg-muted/50 px-1 font-mono text-[10px]">
-            data/schedule/
-          </code>
-          中。
+          删除「{pendingDelete?.title ?? ""}」及其全部消息，日程数据不受影响。
         </p>
       </Modal>
     </>

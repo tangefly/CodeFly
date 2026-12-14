@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { KeyRound, Loader2, Terminal } from "lucide-react";
+import { KeyRound, Loader2 } from "lucide-react";
 import { useAppStore } from "../lib/store.js";
+import { BrandLogo } from "./BrandLogo.js";
 import { ThemeToggle } from "./ThemeToggle.js";
 import { Button } from "./ui.js";
 
@@ -32,9 +33,7 @@ export function TokenGate() {
         className="cf-fade-up relative w-full max-w-sm rounded-2xl border border-border bg-card/80 p-6 shadow-2xl backdrop-blur"
       >
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-[0_0_30px_-8px_var(--primary)]">
-            <Terminal className="h-5 w-5" />
-          </div>
+          <BrandLogo alt="" className="h-10 w-auto" />
           <div>
             <h1 className="text-base font-semibold tracking-tight">CodeFly</h1>
             <p className="text-[11px] text-muted-foreground">本地编码控制台</p>

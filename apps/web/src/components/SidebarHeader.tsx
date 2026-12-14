@@ -1,13 +1,11 @@
-import { Terminal } from "lucide-react";
+import { BrandLogo } from "./BrandLogo.js";
 import { ModeSwitcher } from "./ModeSwitcher.js";
 
 export function SidebarHeader() {
   return (
     <div className="px-3 pb-2 pt-4">
       <div className="flex items-center gap-2.5 px-1">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-[0_0_30px_-10px_var(--primary)]">
-          <Terminal className="h-4.5 w-4.5" />
-        </div>
+        <BrandLogo alt="" className="h-8 w-auto" />
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="text-sm font-semibold tracking-tight">CodeFly</span>
@@ -16,9 +14,9 @@ export function SidebarHeader() {
             </span>
           </div>
         </div>
-      </div>
-      <div className="mt-3">
-        <ModeSwitcher />
+        <div className="ml-auto shrink-0">
+          <ModeSwitcher />
+        </div>
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import { ComposerQueue } from "../ComposerQueue.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
 import { ModelSelect } from "../ModelSelect.js";
 import { PermissionPicker } from "../PermissionPicker.js";
+import { SessionHero } from "../SessionHero.js";
 import { UsageBar } from "../UsageBar.js";
 import { WorkspaceMenu } from "../WorkspaceMenu.js";
 import { cn } from "../../lib/utils.js";
@@ -18,7 +19,7 @@ import { cn } from "../../lib/utils.js";
 const EMPTY: ChatMessage[] = [];
 const EMPTY_QUEUE: QueuedMessage[] = [];
 
-export function AgentComposer() {
+export function AgentComposer({ centered = false }: { centered?: boolean }) {
   const session = useAppStore(selectCurrentAgentSession);
   const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
   const sendAgent = useAppStore((state) => state.sendAgent);
@@ -95,13 +96,22 @@ export function AgentComposer() {
   return (
     <div
       className={cn(
-        "pointer-events-none bg-gradient-to-t from-background via-background/85 to-transparent px-4 pb-3 pt-8 sm:px-6",
+        "pointer-events-none px-4 pb-3 sm:px-6",
+        !centered &&
+          "bg-gradient-to-t from-background via-background/85 to-transparent pt-8",
         reserveQuestionNav && "md:pr-14",
       )}
     >
       <div className="pointer-events-auto mx-auto w-full max-w-5xl">
+        {centered ? <SessionHero /> : null}
+
         {showWorkspacePicker ? (
-          <div className="mb-1 flex items-center pl-2">
+          <div
+            className={cn(
+              "flex items-center",
+              centered ? "mb-2 pl-5 pr-4" : "mb-1 pl-2",
+            )}
+          >
             <WorkspaceMenu
               value={session?.workspaceRoot ?? null}
               onSelect={(path) => void createSessionIn(path)}

@@ -10,13 +10,14 @@ import {
 import { ComposerQueue } from "../ComposerQueue.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
 import { ModelSelect } from "../ModelSelect.js";
+import { SessionHero } from "../SessionHero.js";
 import { UsageBar } from "../UsageBar.js";
 import { cn } from "../../lib/utils.js";
 
 const EMPTY: ChatMessage[] = [];
 const EMPTY_QUEUE: QueuedMessage[] = [];
 
-export function ScheduleComposer() {
+export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
   const session = useAppStore(selectCurrentScheduleSession);
   const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
   const overview = useAppStore((state) => state.scheduleOverview);
@@ -79,11 +80,14 @@ export function ScheduleComposer() {
   return (
     <div
       className={cn(
-        "pointer-events-none bg-gradient-to-t from-background via-background/85 to-transparent px-4 pb-3 pt-8 sm:px-6",
+        "pointer-events-none px-4 pb-3 sm:px-6",
+        !centered &&
+          "bg-gradient-to-t from-background via-background/85 to-transparent pt-8",
         reserveQuestionNav && "md:pr-14",
       )}
     >
       <div className="pointer-events-auto mx-auto w-full max-w-5xl">
+        {centered ? <SessionHero /> : null}
         {!ready ? (
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-[11px] text-warning">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />

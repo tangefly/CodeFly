@@ -1,3 +1,4 @@
+import { selectCurrentMessages, useAppStore } from "../../lib/store.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
 import { SettingsDialog } from "../SettingsDialog.js";
@@ -8,6 +9,8 @@ import { ChatTopBar } from "./ChatTopBar.js";
 
 /** The chat UI: workspace-free conversations with the model. */
 export function ChatShell() {
+  const messages = useAppStore(selectCurrentMessages);
+  const centered = messages !== undefined && messages.length === 0;
   return (
     <>
       <ChatSidebar />
@@ -16,9 +19,9 @@ export function ChatShell() {
         <main className="min-h-0 flex-1">
           <ChatConversation />
         </main>
-        <ComposerDock>
+        <ComposerDock centered={centered}>
           <QuestionPrompt />
-          <ChatComposer />
+          <ChatComposer centered={centered} />
         </ComposerDock>
       </div>
 

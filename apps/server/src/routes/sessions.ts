@@ -107,10 +107,9 @@ export function registerSessionRoutes(
     await deps.exec.deleteSession(id);
     await deps.messages.delete(id);
     await deps.sessions.delete(id);
-
+    await deps.audit.removeSession(id);
     await deps.audit.append({
       type: "session.deleted",
-      sessionId: id,
       workspaceRoot: session.workspaceRoot,
       title: session.title,
     });

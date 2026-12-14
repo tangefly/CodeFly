@@ -8,20 +8,6 @@ import type {
 import { formatDuration } from "../lib/utils.js";
 import { MessageBubble } from "./MessageBubble.js";
 import { ProcessRow } from "./ProcessRow.js";
-import { TOOL_LABEL } from "./ToolCard.js";
-
-function toolSummary(tools: ToolMessage[]): string {
-  const counts = new Map<string, number>();
-  for (const tool of tools) {
-    counts.set(tool.toolName, (counts.get(tool.toolName) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .map(([name, count]) => {
-      const label = TOOL_LABEL[name] ?? name;
-      return count > 1 ? `${label} ×${count}` : label;
-    })
-    .join(" · ");
-}
 
 /**
  * Folds one turn's intermediate work — tool-call steps, results, and the
@@ -48,8 +34,6 @@ export function TurnActivity({
       ),
     [messages],
   );
-  const summary = useMemo(() => toolSummary(tools), [tools]);
-
   const live =
     busy ||
     final?.streaming === true ||
@@ -112,7 +96,6 @@ export function TurnActivity({
       className="cf-fade-up"
       icon={<Wrench className="h-3.5 w-3.5" />}
       title="工作过程"
-      summary={summary}
       status={live ? "running" : undefined}
       suffix={
         <>

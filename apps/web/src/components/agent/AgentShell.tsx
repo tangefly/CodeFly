@@ -1,3 +1,4 @@
+import { selectCurrentMessages, useAppStore } from "../../lib/store.js";
 import { AuditDrawer } from "../AuditDrawer.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
@@ -9,6 +10,8 @@ import { AgentTopBar } from "./AgentTopBar.js";
 
 /** The agent UI: workspace-bound sessions that can run tools. */
 export function AgentShell() {
+  const messages = useAppStore(selectCurrentMessages);
+  const centered = messages !== undefined && messages.length === 0;
   return (
     <>
       <AgentSidebar />
@@ -17,9 +20,9 @@ export function AgentShell() {
         <main className="min-h-0 flex-1">
           <AgentTimeline />
         </main>
-        <ComposerDock>
+        <ComposerDock centered={centered}>
           <QuestionPrompt />
-          <AgentComposer />
+          <AgentComposer centered={centered} />
         </ComposerDock>
       </div>
 

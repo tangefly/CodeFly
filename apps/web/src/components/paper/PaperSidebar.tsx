@@ -177,7 +177,6 @@ export function PaperSidebar() {
         open={pendingDelete !== null}
         onClose={deleting ? undefined : () => setPendingDelete(null)}
         title="删除论文会话"
-        description="此操作仅删除会话与聊天记录，不会删除论文库中的论文。"
         footer={
           <>
             <Button
@@ -200,7 +199,7 @@ export function PaperSidebar() {
         }
       >
         <p className="text-xs leading-5 text-muted-foreground">
-          将永久删除论文会话「{pendingDelete?.title ?? ""}」及其全部消息。
+          删除「{pendingDelete?.title ?? ""}」及其全部消息，论文库不受影响。
         </p>
       </Modal>
     </>

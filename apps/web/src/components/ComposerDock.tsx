@@ -5,8 +5,18 @@ import { useEffect, useRef, type ReactNode } from "react";
  * conversation instead of taking a row below it, and publishes its measured
  * height as `--composer-height` on the column so the message list can reserve
  * enough space to scroll clear of it.
+ *
+ * When `centered` is true (empty session), the dock fills the column and
+ * vertically centers the composer — mirroring the hero phase in
+ * deepseek-harness where the scroll body uses `justify-content: center`.
  */
-export function ComposerDock({ children }: { children: ReactNode }) {
+export function ComposerDock({
+  children,
+  centered = false,
+}: {
+  children: ReactNode;
+  centered?: boolean;
+}) {
   const dockRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,7 +47,11 @@ export function ComposerDock({ children }: { children: ReactNode }) {
   return (
     <div
       ref={dockRef}
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-10"
+      className={
+        centered
+          ? "pointer-events-none absolute inset-0 z-10 flex flex-col justify-center pb-8"
+          : "pointer-events-none absolute inset-x-0 bottom-0 z-10"
+      }
     >
       {children}
     </div>

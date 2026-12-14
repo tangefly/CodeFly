@@ -369,7 +369,6 @@ export function AgentSidebar() {
         open={pendingDelete !== null}
         onClose={deleting ? undefined : () => setPendingDelete(null)}
         title="删除会话"
-        description="此操作不可撤销。"
         footer={
           <>
             <Button
@@ -392,8 +391,7 @@ export function AgentSidebar() {
         }
       >
         <p className="text-xs leading-5 text-muted-foreground">
-          将永久删除会话「{pendingDelete?.title ?? ""}」及其全部聊天与工具记录。
-          工作区中的文件不会被删除。
+          删除「{pendingDelete?.title ?? ""}」及其全部记录，工作区文件不受影响。
         </p>
       </Modal>
 

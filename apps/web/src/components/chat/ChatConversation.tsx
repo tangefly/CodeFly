@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Loader2, MessageSquare, Plus, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, MessageSquare, Plus } from "lucide-react";
 import {
   selectCurrentChatSession,
   selectCurrentMessages,
@@ -19,9 +19,6 @@ export function ChatConversation() {
   const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
   const createChatSession = useAppStore((state) => state.createChatSession);
   const chatCreating = useAppStore((state) => state.chatCreating);
-  const sendChat = useAppStore((state) => state.sendChat);
-  const openLlmSettings = useAppStore((state) => state.openLlmSettings);
-  const llmSettings = useAppStore((state) => state.llmSettings);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -32,8 +29,6 @@ export function ChatConversation() {
     contentRef,
     messages.length > 0,
   );
-
-  const ready = Boolean(llmSettings?.configured);
 
   const questions = useMemo(
     () =>
@@ -124,14 +119,6 @@ export function ChatConversation() {
     }, 800);
   };
 
-  const startChat = (message: string): void => {
-    if (!ready) {
-      openLlmSettings();
-      return;
-    }
-    void sendChat(message);
-  };
-
   return (
     <div className="relative h-full">
       <div
@@ -180,50 +167,7 @@ export function ChatConversation() {
             </Button>
           </div>
         ) : messages.length === 0 ? (
-          <div className="mx-auto flex max-w-2xl flex-col items-center justify-center gap-6 py-14 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary shadow-[0_0_40px_-12px_var(--primary)]">
-              <Sparkles className="h-6 w-6" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-semibold">有什么想聊的？</h2>
-              <p className="mx-auto max-w-md text-sm leading-6 text-muted-foreground">
-                {ready
-                  ? `当前模型：${llmSettings?.model ?? "未配置"}。消息只会在本机与模型服务之间传输。`
-                  : "尚未配置模型，请在左下角「设置 → 模型」中添加。"}
-              </p>
-            </div>
-
-            {!ready ? (
-              <Button variant="primary" onClick={openLlmSettings}>
-                打开设置
-              </Button>
-            ) : null}
-
-            <div className="grid w-full gap-2 sm:grid-cols-3">
-              <SuggestionCard
-                icon={<MessageSquare className="h-4 w-4" />}
-                title="认识一下"
-                hint="介绍一下你自己"
-                onClick={() => startChat("你好，请简单介绍一下你自己。")}
-              />
-              <SuggestionCard
-                icon={<Sparkles className="h-4 w-4" />}
-                title="解释概念"
-                hint="什么是事件循环"
-                onClick={() =>
-                  startChat("用简单的语言解释一下什么是事件循环。")
-                }
-              />
-              <SuggestionCard
-                icon={<Sparkles className="h-4 w-4" />}
-                title="获取建议"
-                hint="如何提高代码质量"
-                onClick={() =>
-                  startChat("给我三个提高代码质量的建议，并举例说明。")
-                }
-              />
-            </div>
-          </div>
+          null
         ) : (
           <div
             ref={contentRef}
@@ -279,30 +223,3 @@ export function ChatConversation() {
   );
 }
 
-function SuggestionCard({
-  icon,
-  title,
-  hint,
-  onClick,
-}: {
-  icon: ReactNode;
-  title: string;
-  hint: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group rounded-xl border border-border bg-card/60 p-3 text-left transition-colors hover:border-primary/35 hover:bg-card"
-    >
-      <span className="flex items-center gap-2 text-xs font-medium text-foreground">
-        <span className="text-primary/80">{icon}</span>
-        {title}
-      </span>
-      <span className="mt-2 block truncate text-[10px] text-muted-foreground/80">
-        {hint}
-      </span>
-    </button>
-  );
-}
