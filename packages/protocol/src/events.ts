@@ -98,6 +98,12 @@ export type ChatEvent =
  */
 export type AgentEvent =
   | { type: "agent.started"; userMessage: ChatMessageRecord }
+  /**
+   * A user message steered into a running turn reached a step boundary. The
+   * message is already persisted; this event marks the point where the model
+   * will see it in its next request.
+   */
+  | { type: "agent.steered"; message: ChatMessageRecord }
   | { type: "agent.step"; message: ChatMessageRecord }
   | { type: "agent.delta"; messageId: string; data: string }
   | { type: "agent.reasoning"; messageId: string; data: string }

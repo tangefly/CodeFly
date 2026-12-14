@@ -19,6 +19,7 @@ import type { LlmInternalConfig } from "./config-store.js";
 import type { MessageStore } from "./messages.js";
 import { computeMessageCost } from "./pricing.js";
 import type { RunKind, SessionRunLock } from "./run-lock.js";
+import type { SteerInboxLike } from "./steer-inbox.js";
 import type { ToolResult } from "../agent/tools.js";
 
 /** Everything a tool-calling turn needs from a concrete session kind. */
@@ -52,6 +53,12 @@ export interface ToolLoopProfile {
   ) => Promise<ToolResult>;
   auditType: "agent.run" | "paper.run" | "schedule.run";
   auditExtra?: Record<string, unknown>;
+  /**
+   * Steering queue for this run. When present, user messages the client sends
+   * while the turn is running are injected at the next step boundary instead
+   * of starting a new turn.
+   */
+  steerInbox?: SteerInboxLike;
 }
 
 export interface ToolCallContext {
@@ -88,6 +95,7 @@ export async function runToolLoop(
   if (clientSignal.aborted) return;
 
   const runSignal = profile.lock.acquire(profile.sessionId, profile.runKind);
+  profile.steerInbox?.open(profile.sessionId);
   const signal = AbortSignal.any([clientSignal, runSignal]);
   const startedAt = Date.now();
   const conversation: LlmChatMessage[] = [
@@ -95,6 +103,21 @@ export async function runToolLoop(
     ...(profile.contextMessages ?? []),
     ...profile.priorMessages,
   ];
+
+  /**
+   * Move steering messages queued since the last drain into the conversation.
+   * They are already persisted, so this only feeds the next request and tells
+   * the client the model has reached the point where it sees them. Returns
+   * whether anything was delivered.
+   */
+  const deliverSteers = (): boolean => {
+    const steered = profile.steerInbox?.take(profile.sessionId) ?? [];
+    for (const message of steered) {
+      conversation.push({ role: "user", content: message.content });
+      emit({ type: "agent.steered", message });
+    }
+    return steered.length > 0;
+  };
 
   const now = new Date().toISOString();
   const userMessage: ChatMessageRecord = {
@@ -127,6 +150,9 @@ export async function runToolLoop(
         outcome = "cancelled";
         break;
       }
+      // Messages steered in during the previous step or its tools join the
+      // conversation before the next model request.
+      deliverSteers();
 
       const stepNow = new Date().toISOString();
       const assistantMessage: ChatMessageRecord = {
@@ -317,10 +343,15 @@ export async function runToolLoop(
       });
 
       if (toolCalls.length === 0) {
-        finalMessage = assistantRecord;
-        outcome = "complete";
-        emit({ type: "agent.done", message: assistantRecord });
-        break;
+        // A steer that arrived while this final answer streamed keeps the
+        // turn alive: the message joins the conversation and the model gets
+        // another step instead of the turn ending.
+        if (!deliverSteers()) {
+          finalMessage = assistantRecord;
+          outcome = "complete";
+          emit({ type: "agent.done", message: assistantRecord });
+          break;
+        }
       }
 
       const toolOptions: ToolRunOptions = { signal, emit };
@@ -409,6 +440,7 @@ export async function runToolLoop(
       finalMessageId: finalMessage?.id,
     });
   } finally {
+    profile.steerInbox?.close(profile.sessionId);
     profile.lock.release(profile.sessionId);
   }
 }

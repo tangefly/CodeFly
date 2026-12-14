@@ -33,6 +33,7 @@ import { LlmClient } from "./llm/client.js";
 import { ChatService } from "./llm/service.js";
 import { SessionTitler } from "./llm/title.js";
 import { SessionRunLock } from "./llm/run-lock.js";
+import { SteerInbox } from "./llm/steer-inbox.js";
 import { AgentConfigStore } from "./agent/config-store.js";
 import { AgentToolExecutor } from "./agent/tools.js";
 import { AgentService } from "./agent/service.js";
@@ -161,6 +162,7 @@ async function main(): Promise<void> {
   await messageStore.init();
 
   const runLock = new SessionRunLock();
+  const steerInbox = new SteerInbox(messageStore);
   const chat = new ChatService({
     messages: messageStore,
     llmConfig,
@@ -229,6 +231,7 @@ async function main(): Promise<void> {
     approvals,
     questions,
     fileVersions,
+    steerInbox,
     approvalTimeoutMs: config.approvalTimeoutMs,
     dataDir: config.dataDir,
     maxReadBytes: config.fs.maxReadBytes,
@@ -251,6 +254,7 @@ async function main(): Promise<void> {
     text: paperText,
     arxiv,
     tools: paperTools,
+    steerInbox,
     maxSteps: config.papers.maxSteps,
     maxReadChars: config.papers.maxReadChars,
     historyBudgetChars: config.papers.historyBudgetChars,
@@ -272,6 +276,7 @@ async function main(): Promise<void> {
     email: scheduleEmailConfig,
     tools: scheduleTools,
     questions,
+    steerInbox,
     maxSteps: config.schedule.maxSteps,
     historyBudgetChars: config.schedule.historyBudgetChars,
   });
@@ -362,6 +367,7 @@ async function main(): Promise<void> {
     audit,
     messages: messageStore,
     lock: runLock,
+    steerInbox,
     exec,
   });
   registerExecRoutes(app, { sessions, exec });

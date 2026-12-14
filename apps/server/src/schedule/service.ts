@@ -10,6 +10,7 @@ import type { LlmChatMessage, LlmClientLike } from "../llm/client.js";
 import type { LlmConfigStore } from "../llm/config-store.js";
 import type { MessageStore } from "../llm/messages.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
+import type { SteerInboxLike } from "../llm/steer-inbox.js";
 import {
   recordsToLlmMessages,
   runToolLoop,
@@ -38,6 +39,8 @@ export interface ScheduleServiceDeps {
   email: ScheduleEmailConfigStore;
   tools: ScheduleToolExecutor;
   questions: QuestionServiceLike;
+  /** Steering queue; omitted in unit tests that never steer. */
+  steerInbox?: SteerInboxLike;
   maxSteps: number;
   historyBudgetChars: number;
 }
@@ -107,6 +110,7 @@ export class ScheduleService {
         ],
         messages: this.deps.messages,
         lock: this.deps.lock,
+        steerInbox: this.deps.steerInbox,
         audit: this.deps.audit,
         client: this.deps.client,
         priorMessages: scheduleHistoryForModel(

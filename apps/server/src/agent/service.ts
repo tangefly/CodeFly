@@ -24,6 +24,7 @@ import {
 import type { LlmConfigStore } from "../llm/config-store.js";
 import type { MessageStore } from "../llm/messages.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
+import type { SteerInboxLike } from "../llm/steer-inbox.js";
 import { agentContextMessages } from "./context.js";
 import { toolGuidanceSection } from "./tool-guidance.js";
 import type {
@@ -57,6 +58,8 @@ export interface AgentServiceDeps {
   approvals: ApprovalService;
   questions: QuestionService;
   fileVersions: FileVersionStore;
+  /** Steering queue; omitted in unit tests that never steer. */
+  steerInbox?: SteerInboxLike;
   approvalTimeoutMs: number;
   dataDir: string;
   maxReadBytes: number;
@@ -127,6 +130,7 @@ export class AgentService {
         contextMessages,
         messages: this.deps.messages,
         lock: this.deps.lock,
+        steerInbox: this.deps.steerInbox,
         audit: this.deps.audit,
         client: this.deps.client,
         priorMessages: recordsToLlmMessages(prior),

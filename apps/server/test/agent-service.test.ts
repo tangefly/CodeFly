@@ -26,6 +26,7 @@ import {
 import { LlmConfigStore, type LlmInternalConfig } from "../src/llm/config-store.js";
 import { MessageStore } from "../src/llm/messages.js";
 import { SessionRunLock } from "../src/llm/run-lock.js";
+import { SteerInbox } from "../src/llm/steer-inbox.js";
 import { AgentConfigStore } from "../src/agent/config-store.js";
 import { AgentService } from "../src/agent/service.js";
 import type {
@@ -35,11 +36,19 @@ import type {
 } from "../src/agent/tools.js";
 
 class FakeAgentClient implements LlmClientLike {
-  mode: "two-step" | "always-tool" | "error" | "abort" | "multi-read" | "image" =
-    "two-step";
+  mode:
+    | "two-step"
+    | "always-tool"
+    | "error"
+    | "abort"
+    | "multi-read"
+    | "image"
+    | "final" = "two-step";
   reasoning = "";
   calls: LlmChatMessage[][] = [];
   toolSets: LlmToolDefinition[][] = [];
+  /** Runs once before the first response, e.g. to steer mid-stream. */
+  onFirstStream?: () => Promise<void>;
   private count = 0;
 
   async streamChat(
@@ -49,7 +58,9 @@ class FakeAgentClient implements LlmClientLike {
     signal: AbortSignal,
     options?: StreamChatOptions,
   ): Promise<LlmStreamResult> {
-    this.calls.push(messages);
+    // Snapshot the conversation: the loop keeps mutating its array, and a
+    // test comparing request N must see what the provider actually got.
+    this.calls.push([...messages]);
     this.toolSets.push(options?.tools ?? []);
 
     if (this.mode === "error") {
@@ -117,6 +128,13 @@ class FakeAgentClient implements LlmClientLike {
       };
     }
 
+    if (this.mode === "final") {
+      if (this.count === 0) await this.onFirstStream?.();
+      this.count += 1;
+      onDelta("final answer");
+      return { content: "final answer", finishReason: "stop", toolCalls: [] };
+    }
+
     if (this.count === 0) {
       this.count += 1;
       onDelta("working");
@@ -168,6 +186,8 @@ class FakeTools implements AgentToolExecutorLike {
   delayMs = 0;
   active = 0;
   maxActive = 0;
+  /** Runs while a tool is executing, e.g. to steer mid-turn. */
+  onExecute?: (ctx: ToolExecutionContext) => Promise<void>;
 
   definitions(enabledTools: AgentToolName[]): LlmToolDefinition[] {
     return enabledTools.map((name) => ({
@@ -189,6 +209,7 @@ class FakeTools implements AgentToolExecutorLike {
     this.active += 1;
     this.maxActive = Math.max(this.maxActive, this.active);
     try {
+      await this.onExecute?.(ctx);
       if (this.delayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, this.delayMs));
       }
@@ -260,6 +281,7 @@ describe("AgentService", () => {
   let client: FakeAgentClient;
   let tools: FakeTools;
   let lock: SessionRunLock;
+  let steerInbox: SteerInbox;
   let auditEvents: AuditEvent[];
   let service: AgentService;
   let session: AgentSession;
@@ -280,6 +302,7 @@ describe("AgentService", () => {
     client = new FakeAgentClient();
     tools = new FakeTools();
     lock = new SessionRunLock();
+    steerInbox = new SteerInbox(messageStore);
     auditEvents = [];
     service = new AgentService({
       messages: messageStore,
@@ -289,6 +312,7 @@ describe("AgentService", () => {
       client,
       tools,
       lock,
+      steerInbox,
       exec: {} as ExecService,
       approvals: {} as ApprovalService,
       questions: {} as QuestionService,
@@ -590,5 +614,56 @@ describe("AgentService", () => {
       toolCallId: "call_1",
       requestedMode: "danger-full-access",
     });
+  });
+
+  it("delivers a steered message at the next step boundary", async () => {
+    tools.onExecute = async () => {
+      const steered = await steerInbox.enqueue(session.id, "also check the logs");
+      expect(steered).not.toBeNull();
+    };
+    const events: AgentEvent[] = [];
+
+    await service.run(session, "first", new AbortController().signal, (event) =>
+      events.push(event),
+    );
+
+    expect(client.calls).toHaveLength(2);
+    // The first request predates the steer; the second one carries it.
+    expect(
+      client.calls[0]!.some((message) => message.content === "also check the logs"),
+    ).toBe(false);
+    expect(
+      client.calls[1]!.some((message) => message.content === "also check the logs"),
+    ).toBe(true);
+    expect(events.some((event) => event.type === "agent.steered")).toBe(true);
+
+    const records = messageStore.list(session.id);
+    expect(
+      records.filter((record) => record.content === "also check the logs"),
+    ).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: "agent.done" });
+  });
+
+  it("keeps the turn alive when a steer arrives during the final answer", async () => {
+    client.mode = "final";
+    client.onFirstStream = async () => {
+      await steerInbox.enqueue(session.id, "one more thing");
+    };
+    const events: AgentEvent[] = [];
+
+    await service.run(session, "first", new AbortController().signal, (event) =>
+      events.push(event),
+    );
+
+    expect(client.calls).toHaveLength(2);
+    expect(
+      client.calls[1]!.some((message) => message.content === "one more thing"),
+    ).toBe(true);
+    expect(events.filter((event) => event.type === "agent.done")).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: "agent.done" });
+  });
+
+  it("rejects steering when no tool-loop run is open", async () => {
+    await expect(steerInbox.enqueue(session.id, "late")).resolves.toBeNull();
   });
 });

@@ -96,6 +96,17 @@ export interface SystemMessage extends BaseMessage {
   text: string;
 }
 
+/**
+ * A message the user submitted while a turn was running. It waits above the
+ * composer: steering delivers it into the running turn immediately, while
+ * otherwise it is sent as the next turn once the current one finishes.
+ */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  createdAt: number;
+}
+
 /** A blocking ask_user_question call waiting for the user's answer. */
 export interface PendingQuestion {
   id: string;
@@ -201,6 +212,11 @@ export interface AppState {
   paperBusy: Record<string, boolean>;
   /** Per-session schedule run in flight. */
   scheduleBusy: Record<string, boolean>;
+  /**
+   * Draft messages submitted during a run, shown above the composer until
+   * they are steered or sent as the next turn.
+   */
+  queuedMessages: Record<string, QueuedMessage[]>;
   /** A chat session creation request is in flight. */
   chatCreating: boolean;
   /** A paper session creation request is in flight. */
@@ -258,6 +274,17 @@ export interface AppState {
   cancelPaper(): void;
   sendSchedule(text: string): Promise<void>;
   cancelSchedule(): void;
+  /** Queue a draft above the composer instead of sending it now. */
+  queueDraft(text: string): void;
+  /** Drop one queued message. */
+  removeQueuedMessage(id: string): void;
+  /** Rewrite one queued message in place. */
+  editQueuedMessage(id: string, text: string): void;
+  /**
+   * Send one queued message now: steer into the running turn when it is
+   * still running, otherwise start the next turn with it.
+   */
+  sendQueuedMessage(id: string): Promise<boolean>;
   loadScheduleOverview(startDate?: string): Promise<void>;
   updateSchedulePreferences(
     input: SchedulePreferencesUpdateInput,
@@ -588,6 +615,32 @@ function upsertStoredMessage(
 
 export const useAppStore = create<AppState>()((set, get) => {
   /**
+   * Send the oldest queued message as the next turn once the current one has
+   * finished. Only the viewing session is flushed: another session's run must
+   * not pull its queue into a view the user left.
+   */
+  const flushQueued = (sessionId: string): void => {
+    const state = get();
+    if (state.currentSessionId !== sessionId) return;
+    if (!state.llmSettings?.configured) return;
+    const session = state.sessions.find(
+      (candidate) => candidate.id === sessionId,
+    );
+    const next = (state.queuedMessages[sessionId] ?? [])[0];
+    if (!session || session.kind === "chat" || !next) return;
+
+    set((current) => ({
+      queuedMessages: {
+        ...current.queuedMessages,
+        [sessionId]: (current.queuedMessages[sessionId] ?? []).slice(1),
+      },
+    }));
+    if (session.kind === "agent") void get().sendAgent(next.text);
+    else if (session.kind === "paper") void get().sendPaper(next.text);
+    else void get().sendSchedule(next.text);
+  };
+
+  /**
    * Shared streaming loop for Agent, paper and schedule sessions. Their SSE
    * event contract is identical; only the endpoint and busy bookkeeping differ.
    */
@@ -652,6 +705,9 @@ export const useAppStore = create<AppState>()((set, get) => {
     }
 
     let finished = false;
+    // A user stop or a broken stream keeps queued messages waiting instead of
+    // starting the next turn by itself.
+    let holdQueue = false;
     const approvalsAdded = new Set<string>();
     try {
       await streamSse<AgentEvent>({
@@ -664,6 +720,13 @@ export const useAppStore = create<AppState>()((set, get) => {
             case "agent.started":
               set((current) =>
                 upsertStoredMessage(current, sessionId, event.userMessage),
+              );
+              break;
+            case "agent.steered":
+              // The model reached a step boundary and picked up the steered
+              // message; the transcript already shows it from the steer call.
+              set((current) =>
+                upsertStoredMessage(current, sessionId, event.message),
               );
               break;
             case "agent.step":
@@ -835,10 +898,12 @@ export const useAppStore = create<AppState>()((set, get) => {
           settleAgentStreaming(current, sessionId, { cancelled: true }),
         );
         // The stream ended without agent.done/agent.error — abnormal stop.
+        holdQueue = true;
         dingWhenAway();
       }
     } catch (error) {
       if (isAbortError(error)) {
+        holdQueue = true;
         set((current) =>
           settleAgentStreaming(current, sessionId, { cancelled: true }),
         );
@@ -881,6 +946,30 @@ export const useAppStore = create<AppState>()((set, get) => {
         }));
         void get().loadScheduleOverview();
       }
+      if (finished && !holdQueue) flushQueued(sessionId);
+    }
+  };
+
+  /**
+   * Insert a message into the running turn instead of starting a new one.
+   * The server persists it and delivers it at the next step boundary; the
+   * transcript shows it right away. Returns false when the turn has already
+   * ended.
+   */
+  const steerRun = async (text: string): Promise<boolean> => {
+    const sessionId = get().currentSessionId;
+    const content = text.trim();
+    if (!sessionId || !content) return false;
+    try {
+      const result = await api.steerRun(sessionId, content);
+      if (!result.accepted) return false;
+      set((current) =>
+        upsertStoredMessage(current, sessionId, result.message),
+      );
+      return true;
+    } catch (error) {
+      get().notify("error", asApiError(error).message);
+      return false;
     }
   };
 
@@ -905,6 +994,7 @@ export const useAppStore = create<AppState>()((set, get) => {
   agentBusy: {},
   paperBusy: {},
   scheduleBusy: {},
+  queuedMessages: {},
   chatCreating: false,
   paperCreating: false,
   scheduleCreating: false,
@@ -1235,6 +1325,8 @@ export const useAppStore = create<AppState>()((set, get) => {
       delete paperBusy[sessionId];
       const scheduleBusy = { ...current.scheduleBusy };
       delete scheduleBusy[sessionId];
+      const queuedMessages = { ...current.queuedMessages };
+      delete queuedMessages[sessionId];
       return {
         sessions: remaining,
         currentSessionId: nextId,
@@ -1243,6 +1335,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         agentBusy,
         paperBusy,
         scheduleBusy,
+        queuedMessages,
         approvals: current.approvals.filter(
           (approval) => approval.sessionId !== sessionId,
         ),
@@ -1679,6 +1772,105 @@ export const useAppStore = create<AppState>()((set, get) => {
     if (!sessionId) return;
     void api.cancelRun(sessionId).catch(() => undefined);
     scheduleAborters.get(sessionId)?.abort();
+  },
+
+  queueDraft: (text: string) => {
+    const sessionId = get().currentSessionId;
+    const content = text.trim();
+    const session = get().sessions.find(
+      (candidate) => candidate.id === sessionId,
+    );
+    if (!sessionId || !session || session.kind === "chat" || !content) return;
+    set((current) => ({
+      queuedMessages: {
+        ...current.queuedMessages,
+        [sessionId]: [
+          ...(current.queuedMessages[sessionId] ?? []),
+          { id: uid(), text: content, createdAt: Date.now() },
+        ],
+      },
+    }));
+  },
+
+  removeQueuedMessage: (id: string) => {
+    const sessionId = get().currentSessionId;
+    if (!sessionId) return;
+    set((current) => ({
+      queuedMessages: {
+        ...current.queuedMessages,
+        [sessionId]: (current.queuedMessages[sessionId] ?? []).filter(
+          (message) => message.id !== id,
+        ),
+      },
+    }));
+  },
+
+  editQueuedMessage: (id: string, text: string) => {
+    const sessionId = get().currentSessionId;
+    const content = text.trim();
+    if (!sessionId || !content) return;
+    set((current) => ({
+      queuedMessages: {
+        ...current.queuedMessages,
+        [sessionId]: (current.queuedMessages[sessionId] ?? []).map((message) =>
+          message.id === id ? { ...message, text: content } : message,
+        ),
+      },
+    }));
+  },
+
+  sendQueuedMessage: async (id: string) => {
+    const state = get();
+    const sessionId = state.currentSessionId;
+    const session = state.sessions.find(
+      (candidate) => candidate.id === sessionId,
+    );
+    const item = (sessionId ? state.queuedMessages[sessionId] : undefined)
+      ?.find((candidate) => candidate.id === id);
+    if (!sessionId || !session || session.kind === "chat" || !item) {
+      return false;
+    }
+    if (!state.llmSettings?.configured) {
+      get().notify("info", "需要先配置模型 API");
+      get().openLlmSettings();
+      return false;
+    }
+
+    const busy = Boolean(
+      state.chatBusy[sessionId] ||
+        state.agentBusy[sessionId] ||
+        state.paperBusy[sessionId] ||
+        state.scheduleBusy[sessionId],
+    );
+    // Remove the row before awaiting so a concurrent auto-flush cannot send
+    // the same message twice.
+    set((current) => ({
+      queuedMessages: {
+        ...current.queuedMessages,
+        [sessionId]: (current.queuedMessages[sessionId] ?? []).filter(
+          (message) => message.id !== id,
+        ),
+      },
+    }));
+
+    if (busy) {
+      if (await steerRun(item.text)) return true;
+      // The turn ended between the click and the request: put it back so it
+      // can be sent as the next turn instead of being dropped.
+      set((current) => ({
+        queuedMessages: {
+          ...current.queuedMessages,
+          [sessionId]: [item, ...(current.queuedMessages[sessionId] ?? [])],
+        },
+      }));
+      get().notify("info", "当前回合已结束，消息已保留在排队列表");
+      return false;
+    }
+
+    if (session.kind === "agent") await get().sendAgent(item.text);
+    else if (session.kind === "paper") await get().sendPaper(item.text);
+    else await get().sendSchedule(item.text);
+    return true;
   },
 
   loadScheduleOverview: async (startDate?: string) => {

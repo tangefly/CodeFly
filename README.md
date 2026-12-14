@@ -21,6 +21,14 @@
   用户自己的邮箱。
 - **聊天模型**：通过 OpenAI-compatible `/chat/completions` 流式对话，支持多轮上下文、
   取消生成、Markdown / GFM / KaTeX / Shiki 渲染。
+- **插话与停止**：Code / 论文 / 日程回合运行时，输入框右侧同时提供排队发送与停止。
+  运行中输入消息后按 Enter（或点 ↑）不会开启新回合，也不会打断正在输出的回复：消息会
+  排队显示在输入框上方（单条直接展开，多条折叠为「N 条排队消息」，与
+  deepseek-harness 的 QueueDock 一致）。每条排队消息可编辑、删除，或点右侧的上箭头
+  立即插入当前回合的下一步（steer），消息立即出现在对话中，并在下一个模型步骤前交给
+  模型；不点则会在当前回合结束后按顺序作为下一回合自动发送。点停止会立即中止上游模型
+  请求与正在执行的工具，已排队但未发送的消息会保留。草稿为空时输入框右侧只保留停止
+  按钮。对话模式没有工具步骤，只支持停止，重新发送会开启新回合。
 - **Code 模式**：tool-calling loop，可调用 `run_command`、`read_file`、`write_file`、
   `edit_file`、`apply_patch`、`list_files`、`grep`、`glob`、`web_search`、`web_fetch`、
   `read_image`、`job_output`、`job_list`、`job_kill`、`write_stdin`、`todo_write`、

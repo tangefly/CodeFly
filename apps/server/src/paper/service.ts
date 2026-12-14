@@ -11,6 +11,7 @@ import type { LlmConfigStore } from "../llm/config-store.js";
 import type { MessageStore } from "../llm/messages.js";
 import { loadPromptFile } from "../prompt-file.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
+import type { SteerInboxLike } from "../llm/steer-inbox.js";
 import {
   recordsToLlmMessages,
   runToolLoop,
@@ -37,6 +38,8 @@ export interface PaperServiceDeps {
   text: PaperTextStore;
   arxiv: ArxivClient;
   tools: PaperToolExecutor;
+  /** Steering queue; omitted in unit tests that never steer. */
+  steerInbox?: SteerInboxLike;
   maxSteps: number;
   maxReadChars: number;
   historyBudgetChars: number;
@@ -114,6 +117,7 @@ export class PaperService {
         contextMessages,
         messages: this.deps.messages,
         lock: this.deps.lock,
+        steerInbox: this.deps.steerInbox,
         audit: this.deps.audit,
         client: this.deps.client,
         priorMessages: paperHistoryForModel(prior, this.deps.historyBudgetChars),

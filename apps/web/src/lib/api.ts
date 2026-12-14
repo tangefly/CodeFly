@@ -141,6 +141,17 @@ export const api = {
     });
   },
 
+  /** Insert a user message into a running Code/paper/schedule turn. */
+  steerRun(
+    sessionId: string,
+    message: string,
+  ): Promise<{ accepted: false } | { accepted: true; message: ChatMessageRecord }> {
+    return request(`/api/sessions/${sessionId}/steer`, {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    });
+  },
+
   browseWorkspaces(path?: string): Promise<WorkspaceBrowseResponse> {
     const query =
       path === undefined || path.trim() === ""

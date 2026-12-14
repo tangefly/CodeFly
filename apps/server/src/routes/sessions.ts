@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import {
+  chatSchema,
   createSessionSchema,
   permissionsSchema,
   updateSettingsSchema,
@@ -10,6 +11,7 @@ import type { ExecService } from "../exec/service.js";
 import { AppError } from "../http/errors.js";
 import type { MessageStore } from "../llm/messages.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
+import type { SteerInbox } from "../llm/steer-inbox.js";
 import type { SessionStore } from "../session/store.js";
 import type { SettingsStore } from "../settings/store.js";
 
@@ -19,6 +21,7 @@ export interface SessionRouteDeps {
   audit: AuditLog;
   messages: MessageStore;
   lock: SessionRunLock;
+  steerInbox: SteerInbox;
   exec: ExecService;
 }
 
@@ -66,6 +69,28 @@ export function registerSessionRoutes(
     // torn down even if the SSE connection close never reaches the server.
     const kind = deps.lock.cancel(id);
     return { cancelled: kind !== null, kind };
+  });
+
+  /**
+   * Steering: insert a user message into a running tool-loop turn instead of
+   * starting a new one. The message is persisted immediately and delivered
+   * to the model at the next step boundary; `accepted: false` means the turn
+   * is no longer running and the client should send a normal message.
+   */
+  app.post("/api/sessions/:id/steer", async (request) => {
+    const { id } = request.params as { id: string };
+    const session = deps.sessions.getOrThrow(id);
+    if (session.kind === "chat") {
+      throw new AppError(
+        "STEER_UNSUPPORTED",
+        "对话模式没有工具步骤，无法插话；请先停止当前回复再发送。",
+        400,
+      );
+    }
+    const body = chatSchema.parse(request.body);
+    const message = await deps.steerInbox.enqueue(id, body.message);
+    if (message === null) return { accepted: false as const };
+    return { accepted: true as const, message };
   });
 
   app.delete("/api/sessions/:id", async (request, reply) => {

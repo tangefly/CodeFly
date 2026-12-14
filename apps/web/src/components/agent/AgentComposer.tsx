@@ -5,7 +5,9 @@ import {
   selectCurrentMessages,
   useAppStore,
   type ChatMessage,
+  type QueuedMessage,
 } from "../../lib/store.js";
+import { ComposerQueue } from "../ComposerQueue.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
 import { ModelSelect } from "../ModelSelect.js";
 import { PermissionPicker } from "../PermissionPicker.js";
@@ -14,15 +16,24 @@ import { WorkspaceMenu } from "../WorkspaceMenu.js";
 import { cn } from "../../lib/utils.js";
 
 const EMPTY: ChatMessage[] = [];
+const EMPTY_QUEUE: QueuedMessage[] = [];
 
 export function AgentComposer() {
   const session = useAppStore(selectCurrentAgentSession);
   const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
   const sendAgent = useAppStore((state) => state.sendAgent);
   const cancelAgent = useAppStore((state) => state.cancelAgent);
+  const queueDraft = useAppStore((state) => state.queueDraft);
+  const removeQueuedMessage = useAppStore((state) => state.removeQueuedMessage);
+  const editQueuedMessage = useAppStore((state) => state.editQueuedMessage);
+  const sendQueuedMessage = useAppStore((state) => state.sendQueuedMessage);
   const openLlmSettings = useAppStore((state) => state.openLlmSettings);
   const llmSettings = useAppStore((state) => state.llmSettings);
   const agentBusy = useAppStore((state) => state.agentBusy);
+  const queued = useAppStore(
+    (state) =>
+      (session ? state.queuedMessages[session.id] : undefined) ?? EMPTY_QUEUE,
+  );
   const createSession = useAppStore((state) => state.createSession);
 
   const [text, setText] = useState("");
@@ -55,7 +66,15 @@ export function AgentComposer() {
       openLlmSettings();
       return;
     }
-    if (streaming) return;
+    if (streaming) {
+      // Queue it above the composer: the user can steer it into the running
+      // turn, or it is sent as the next turn when this one finishes.
+      queueDraft(value);
+      setText("");
+      const element = textareaRef.current;
+      if (element) element.style.height = "auto";
+      return;
+    }
 
     void sendAgent(value);
     setText("");
@@ -101,12 +120,25 @@ export function AgentComposer() {
           </div>
         ) : null}
 
+        <ComposerQueue
+          items={queued}
+          running={streaming}
+          onSendNow={sendQueuedMessage}
+          onRemove={removeQueuedMessage}
+          onEdit={editQueuedMessage}
+        />
+
         <form
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
-          className="rounded-2xl border border-border bg-card/70 shadow-sm transition-colors focus-within:border-primary/35"
+          className={cn(
+            "rounded-2xl border border-border shadow-sm transition-colors focus-within:border-primary/35",
+            // The queue panel tucks 3px under the opaque input card, whose
+            // own rounded top border closes the shared surface (dsh's dock).
+            queued.length > 0 ? "relative bg-card" : "bg-card/70",
+          )}
         >
           <div className="flex items-start gap-2 px-3 pt-2.5">
             <span className="mt-1.5 select-none font-mono text-xs text-primary/70">
@@ -139,6 +171,7 @@ export function AgentComposer() {
               <ModelSelect />
               <ComposerSendButton
                 busy={streaming}
+                queueable={streaming && text.trim() !== ""}
                 disabled={!session || !text.trim() || !ready}
                 label="开始"
                 onStop={cancelAgent}

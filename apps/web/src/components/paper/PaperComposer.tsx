@@ -5,22 +5,33 @@ import {
   selectCurrentPaperSession,
   useAppStore,
   type ChatMessage,
+  type QueuedMessage,
 } from "../../lib/store.js";
+import { ComposerQueue } from "../ComposerQueue.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
 import { ModelSelect } from "../ModelSelect.js";
 import { UsageBar } from "../UsageBar.js";
 import { cn } from "../../lib/utils.js";
 
 const EMPTY: ChatMessage[] = [];
+const EMPTY_QUEUE: QueuedMessage[] = [];
 
 export function PaperComposer() {
   const session = useAppStore(selectCurrentPaperSession);
   const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
   const sendPaper = useAppStore((state) => state.sendPaper);
   const cancelPaper = useAppStore((state) => state.cancelPaper);
+  const queueDraft = useAppStore((state) => state.queueDraft);
+  const removeQueuedMessage = useAppStore((state) => state.removeQueuedMessage);
+  const editQueuedMessage = useAppStore((state) => state.editQueuedMessage);
+  const sendQueuedMessage = useAppStore((state) => state.sendQueuedMessage);
   const openLlmSettings = useAppStore((state) => state.openLlmSettings);
   const llmSettings = useAppStore((state) => state.llmSettings);
   const paperBusy = useAppStore((state) => state.paperBusy);
+  const queued = useAppStore(
+    (state) =>
+      (session ? state.queuedMessages[session.id] : undefined) ?? EMPTY_QUEUE,
+  );
 
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -49,7 +60,13 @@ export function PaperComposer() {
       openLlmSettings();
       return;
     }
-    if (streaming) return;
+    if (streaming) {
+      queueDraft(value);
+      setText("");
+      const element = textareaRef.current;
+      if (element) element.style.height = "auto";
+      return;
+    }
 
     void sendPaper(value);
     setText("");
@@ -75,12 +92,23 @@ export function PaperComposer() {
           </div>
         ) : null}
 
+        <ComposerQueue
+          items={queued}
+          running={streaming}
+          onSendNow={sendQueuedMessage}
+          onRemove={removeQueuedMessage}
+          onEdit={editQueuedMessage}
+        />
+
         <form
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
-          className="rounded-2xl border border-border bg-card/70 shadow-sm transition-colors focus-within:border-primary/35"
+          className={cn(
+            "rounded-2xl border border-border shadow-sm transition-colors focus-within:border-primary/35",
+            queued.length > 0 ? "relative bg-card" : "bg-card/70",
+          )}
         >
           <div className="flex items-start gap-2 px-3 pt-2.5">
             <span className="mt-1.5 select-none font-mono text-xs text-primary/70">
@@ -112,6 +140,7 @@ export function PaperComposer() {
               <ModelSelect />
               <ComposerSendButton
                 busy={streaming}
+                queueable={streaming && text.trim() !== ""}
                 disabled={!session || !text.trim() || !ready}
                 label="发送"
                 onStop={cancelPaper}
