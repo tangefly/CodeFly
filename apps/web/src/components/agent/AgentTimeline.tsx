@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type TouchEvent as ReactTouchEvent,
-  type WheelEvent as ReactWheelEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   BookOpen,
   CalendarDays,
@@ -28,6 +20,7 @@ import {
   type ChatMessage,
   type UserMessage,
 } from "../../lib/store.js";
+import { useStickToBottom } from "../../lib/use-stick-to-bottom.js";
 import { cn } from "../../lib/utils.js";
 import { MessageBubble } from "../MessageBubble.js";
 import { TurnActivity } from "../TurnActivity.js";
@@ -123,10 +116,6 @@ function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
   return items;
 }
 
-/** Distance from the bottom under which scrolling down re-attaches. */
-const STICK_THRESHOLD_PX = 48;
-const TOUCH_DETACH_PX = 6;
-
 export function AgentTimeline({
   mode = "agent",
 }: {
@@ -176,13 +165,14 @@ export function AgentTimeline({
         : () => void createScheduleSession();
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const stickToBottom = useRef(true);
+  const contentRef = useRef<HTMLDivElement>(null);
   const activeFrame = useRef<number | null>(null);
-  const scrollFrame = useRef<number | null>(null);
-  /** Last known scrollTop, used to tell upward movement from stream growth. */
-  const lastScrollTop = useRef(0);
-  const touchStartY = useRef<number | null>(null);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  const { handlers, stickToBottom, release } = useStickToBottom(
+    scrollRef,
+    contentRef,
+    messages.length > 0,
+  );
 
   const questions = useMemo(
     () =>
@@ -231,20 +221,12 @@ export function AgentTimeline({
       if (activeFrame.current !== null) {
         window.cancelAnimationFrame(activeFrame.current);
       }
-      if (scrollFrame.current !== null) {
-        window.cancelAnimationFrame(scrollFrame.current);
-      }
     };
   }, []);
 
   useEffect(() => {
-    stickToBottom.current = true;
+    stickToBottom();
     setActiveQuestionId(null);
-    const element = scrollRef.current;
-    if (element) {
-      element.scrollTop = element.scrollHeight;
-      lastScrollTop.current = element.scrollTop;
-    }
     updateActiveQuestion();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.id]);
@@ -253,88 +235,13 @@ export function AgentTimeline({
     // A new user message was sent: re-attach so the view jumps to the bottom
     // to show the message and the reply as it streams in, even if the user had
     // scrolled up earlier.
-    stickToBottom.current = true;
+    stickToBottom();
     updateActiveQuestion();
     // The active question depends on node positions, which only change when a
     // user message is added or the viewport scrolls. Streamed assistant text
     // must not force a layout read on every chunk.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questionSignature]);
-
-  useEffect(() => {
-    // Coalesce streamed deltas into one scroll per frame, and re-check the
-    // user's intent at frame time so an upward scroll cannot be overridden.
-    if (scrollFrame.current === null) {
-      scrollFrame.current = window.requestAnimationFrame(() => {
-        scrollFrame.current = null;
-        const element = scrollRef.current;
-        if (!element || !stickToBottom.current) return;
-        if (element.scrollTop < lastScrollTop.current) {
-          // The compositor can move the viewport before the wheel/scroll
-          // handler runs. Treat that upward movement as user intent instead of
-          // yanking the viewport back to the bottom.
-          stickToBottom.current = false;
-          return;
-        }
-        element.scrollTop = element.scrollHeight;
-        lastScrollTop.current = element.scrollTop;
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages]);
-
-  const detachFromBottom = (): void => {
-    const element = scrollRef.current;
-    if (element && element.scrollHeight > element.clientHeight + 1) {
-      stickToBottom.current = false;
-    }
-  };
-
-  const onWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
-    // Wheel-up is explicit user intent: detach before the next streamed delta
-    // can snap the viewport back to the bottom.
-    if (event.deltaY < 0) detachFromBottom();
-  };
-
-  const onTouchStart = (event: ReactTouchEvent<HTMLDivElement>): void => {
-    touchStartY.current = event.touches[0]?.clientY ?? null;
-  };
-
-  const onTouchMove = (event: ReactTouchEvent<HTMLDivElement>): void => {
-    const y = event.touches[0]?.clientY;
-    if (
-      y !== undefined &&
-      touchStartY.current !== null &&
-      y > touchStartY.current + TOUCH_DETACH_PX
-    ) {
-      // Dragging the content down means the user is scrolling up.
-      detachFromBottom();
-    }
-  };
-
-  const onTouchEnd = (): void => {
-    touchStartY.current = null;
-  };
-
-  const onScroll = (): void => {
-    const element = scrollRef.current;
-    if (!element) return;
-    const distance =
-      element.scrollHeight - element.scrollTop - element.clientHeight;
-    if (element.scrollTop < lastScrollTop.current) {
-      // Upward movement always detaches, even by a sub-pixel amount close to
-      // the bottom; otherwise one wheel notch would immediately re-stick.
-      stickToBottom.current = false;
-    } else if (element.scrollTop > lastScrollTop.current) {
-      // Downward movement re-attaches only when close to the bottom.
-      stickToBottom.current = distance <= STICK_THRESHOLD_PX;
-    }
-    // A neutral event (scrollTop unchanged) comes from our own programmatic
-    // scroll-to-bottom. Content may have grown since, so the distance check
-    // would be misleading; leave the stick state untouched.
-    lastScrollTop.current = element.scrollTop;
-    updateActiveQuestion();
-  };
 
   const jumpToQuestion = (id: string): void => {
     const element = scrollRef.current;
@@ -343,7 +250,7 @@ export function AgentTimeline({
       element.querySelectorAll<HTMLElement>("[data-user-message-id]"),
     ).find((node) => node.dataset.userMessageId === id);
     if (!target) return;
-    stickToBottom.current = false;
+    release();
     setActiveQuestionId(id);
     const top =
       target.getBoundingClientRect().top -
@@ -361,11 +268,14 @@ export function AgentTimeline({
     <div className="relative h-full">
       <div
         ref={scrollRef}
-        onScroll={onScroll}
-        onWheel={onWheel}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
+        onScroll={() => {
+          handlers.onScroll();
+          updateActiveQuestion();
+        }}
+        onWheel={handlers.onWheel}
+        onTouchStart={handlers.onTouchStart}
+        onTouchMove={handlers.onTouchMove}
+        onTouchEnd={handlers.onTouchEnd}
         style={{
           overflowAnchor: "none",
           // The composer floats over this scroll area; reserve its measured
@@ -595,7 +505,10 @@ export function AgentTimeline({
           )}
         </div>
       ) : (
-        <div className="mx-auto flex max-w-[60rem] flex-col gap-5 pb-2">
+        <div
+          ref={contentRef}
+          className="mx-auto flex max-w-[60rem] flex-col gap-5 pb-2"
+        >
           {timeline.map((item, index) =>
             item.kind === "message" ? (
               <MessageBubble key={item.message.id} message={item.message} />

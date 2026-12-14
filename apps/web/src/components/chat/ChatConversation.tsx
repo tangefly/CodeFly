@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type TouchEvent as ReactTouchEvent,
-  type WheelEvent as ReactWheelEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Loader2, MessageSquare, Plus, Sparkles } from "lucide-react";
 import {
   selectCurrentChatSession,
@@ -15,14 +7,12 @@ import {
   type ChatMessage,
   type UserMessage,
 } from "../../lib/store.js";
+import { useStickToBottom } from "../../lib/use-stick-to-bottom.js";
 import { cn } from "../../lib/utils.js";
 import { MessageBubble } from "../MessageBubble.js";
 import { Button } from "../ui.js";
 
 const EMPTY: ChatMessage[] = [];
-/** Distance from the bottom under which scrolling down re-attaches. */
-const STICK_THRESHOLD_PX = 48;
-const TOUCH_DETACH_PX = 6;
 
 export function ChatConversation() {
   const session = useAppStore(selectCurrentChatSession);
@@ -34,12 +24,14 @@ export function ChatConversation() {
   const llmSettings = useAppStore((state) => state.llmSettings);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const stickToBottom = useRef(true);
-  const scrollFrame = useRef<number | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const activeFrame = useRef<number | null>(null);
-  const lastScrollTop = useRef(0);
-  const touchStartY = useRef<number | null>(null);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  const { handlers, stickToBottom, release } = useStickToBottom(
+    scrollRef,
+    contentRef,
+    messages.length > 0,
+  );
 
   const ready = Boolean(llmSettings?.configured);
 
@@ -89,20 +81,12 @@ export function ChatConversation() {
       if (activeFrame.current !== null) {
         window.cancelAnimationFrame(activeFrame.current);
       }
-      if (scrollFrame.current !== null) {
-        window.cancelAnimationFrame(scrollFrame.current);
-      }
     };
   }, []);
 
   useEffect(() => {
-    stickToBottom.current = true;
+    stickToBottom();
     setActiveQuestionId(null);
-    const element = scrollRef.current;
-    if (element) {
-      element.scrollTop = element.scrollHeight;
-      lastScrollTop.current = element.scrollTop;
-    }
     updateActiveQuestion();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.id]);
@@ -111,79 +95,13 @@ export function ChatConversation() {
     // A new user message was sent: re-attach so the view jumps to the bottom
     // to show the message and the reply as it streams in, even if the user had
     // scrolled up earlier.
-    stickToBottom.current = true;
+    stickToBottom();
     updateActiveQuestion();
     // The active question depends on node positions, which only change when a
     // user message is added or the viewport scrolls. Streamed assistant text
     // must not force a layout read on every chunk.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questionSignature]);
-
-  useEffect(() => {
-    if (scrollFrame.current === null) {
-      scrollFrame.current = window.requestAnimationFrame(() => {
-        scrollFrame.current = null;
-        const element = scrollRef.current;
-        if (!element || !stickToBottom.current) return;
-        if (element.scrollTop < lastScrollTop.current) {
-          stickToBottom.current = false;
-          return;
-        }
-        element.scrollTop = element.scrollHeight;
-        lastScrollTop.current = element.scrollTop;
-      });
-    }
-  }, [messages]);
-
-  const detachFromBottom = (): void => {
-    const element = scrollRef.current;
-    if (element && element.scrollHeight > element.clientHeight + 1) {
-      stickToBottom.current = false;
-    }
-  };
-
-  const onWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
-    if (event.deltaY < 0) detachFromBottom();
-  };
-
-  const onTouchStart = (event: ReactTouchEvent<HTMLDivElement>): void => {
-    touchStartY.current = event.touches[0]?.clientY ?? null;
-  };
-
-  const onTouchMove = (event: ReactTouchEvent<HTMLDivElement>): void => {
-    const y = event.touches[0]?.clientY;
-    if (
-      y !== undefined &&
-      touchStartY.current !== null &&
-      y > touchStartY.current + TOUCH_DETACH_PX
-    ) {
-      detachFromBottom();
-    }
-  };
-
-  const onTouchEnd = (): void => {
-    touchStartY.current = null;
-  };
-
-  const onScroll = (): void => {
-    const element = scrollRef.current;
-    if (!element) return;
-    const distance =
-      element.scrollHeight - element.scrollTop - element.clientHeight;
-    if (element.scrollTop < lastScrollTop.current) {
-      // Upward movement always detaches, even by a sub-pixel amount close to
-      // the bottom; otherwise one wheel notch would immediately re-stick.
-      stickToBottom.current = false;
-    } else if (element.scrollTop > lastScrollTop.current) {
-      // Downward movement re-attaches only when close to the bottom.
-      stickToBottom.current = distance <= STICK_THRESHOLD_PX;
-    }
-    // A neutral event (scrollTop unchanged) comes from our own programmatic
-    // scroll-to-bottom. Content may have grown since, so the distance check
-    // would be misleading; leave the stick state untouched.
-    lastScrollTop.current = element.scrollTop;
-    updateActiveQuestion();
-  };
 
   const jumpToQuestion = (id: string): void => {
     const element = scrollRef.current;
@@ -192,7 +110,7 @@ export function ChatConversation() {
       element.querySelectorAll<HTMLElement>("[data-user-message-id]"),
     ).find((node) => node.dataset.userMessageId === id);
     if (!target) return;
-    stickToBottom.current = false;
+    release();
     setActiveQuestionId(id);
     const top =
       target.getBoundingClientRect().top -
@@ -218,11 +136,14 @@ export function ChatConversation() {
     <div className="relative h-full">
       <div
         ref={scrollRef}
-        onScroll={onScroll}
-        onWheel={onWheel}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
+        onScroll={() => {
+          handlers.onScroll();
+          updateActiveQuestion();
+        }}
+        onWheel={handlers.onWheel}
+        onTouchStart={handlers.onTouchStart}
+        onTouchMove={handlers.onTouchMove}
+        onTouchEnd={handlers.onTouchEnd}
         style={{
           overflowAnchor: "none",
           // The composer floats over this scroll area; reserve its measured
@@ -304,7 +225,10 @@ export function ChatConversation() {
             </div>
           </div>
         ) : (
-          <div className="mx-auto flex max-w-[60rem] flex-col gap-5 pb-2">
+          <div
+            ref={contentRef}
+            className="mx-auto flex max-w-[60rem] flex-col gap-5 pb-2"
+          >
             {messages.map((message) => (
               <MessageBubble key={message.id} message={message} />
             ))}
