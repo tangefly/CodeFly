@@ -1,4 +1,8 @@
-import { selectCurrentMessages, useAppStore } from "../../lib/store.js";
+import {
+  hasUserMessage,
+  selectCurrentMessages,
+  useAppStore,
+} from "../../lib/store.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
 import { SettingsDialog } from "../SettingsDialog.js";
@@ -10,7 +14,7 @@ import { ChatTopBar } from "./ChatTopBar.js";
 /** The chat UI: workspace-free conversations with the model. */
 export function ChatShell() {
   const messages = useAppStore(selectCurrentMessages);
-  const centered = messages !== undefined && messages.length === 0;
+  const centered = messages !== undefined && !hasUserMessage(messages);
   return (
     <>
       <ChatSidebar />

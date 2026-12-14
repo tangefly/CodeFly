@@ -6,6 +6,7 @@ import type {
   ScheduleSession,
 } from "@codefly/protocol";
 import {
+  hasUserMessage,
   selectCurrentMessages,
   selectCurrentSession,
   useAppStore,
@@ -146,10 +147,11 @@ export function AgentTimeline({
   const contentRef = useRef<HTMLDivElement>(null);
   const activeFrame = useRef<number | null>(null);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  const started = hasUserMessage(messages);
   const { handlers, stickToBottom, release } = useStickToBottom(
     scrollRef,
     contentRef,
-    messages.length > 0,
+    started,
   );
 
   const questions = useMemo(
@@ -167,6 +169,25 @@ export function AgentTimeline({
     [questions],
   );
   const timeline = useMemo(() => buildTimeline(messages), [messages]);
+  // A run flips the busy flag before its first message lands. Remember which
+  // turn was on screen at that moment so the previous turn is not treated as
+  // the live one and auto-expanded until the new turn actually appears.
+  const busyAnchor = useRef<{
+    sessionId: string | null;
+    lastTurnId: string | null;
+  } | null>(null);
+  if (!busy) {
+    busyAnchor.current = null;
+  } else if (
+    busyAnchor.current === null ||
+    busyAnchor.current.sessionId !== (session?.id ?? null)
+  ) {
+    const last = timeline[timeline.length - 1];
+    busyAnchor.current = {
+      sessionId: session?.id ?? null,
+      lastTurnId: last?.kind === "turn" ? last.id : null,
+    };
+  }
 
   const updateActiveQuestion = (): void => {
     if (activeFrame.current !== null) return;
@@ -297,7 +318,7 @@ export function AgentTimeline({
             新建会话
           </Button>
         </div>
-      ) : messages.length === 0 ? (
+      ) : !started ? (
         null
       ) : (
         <div
@@ -312,7 +333,11 @@ export function AgentTimeline({
                 <TurnActivity
                   messages={item.activity}
                   final={item.answer}
-                  busy={busy && index === timeline.length - 1}
+                  busy={
+                    busy &&
+                    index === timeline.length - 1 &&
+                    item.id !== busyAnchor.current?.lastTurnId
+                  }
                 />
                 {item.answer ? (
                   <MessageBubble message={item.answer} />

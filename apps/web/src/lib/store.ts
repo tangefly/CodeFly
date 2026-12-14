@@ -2323,6 +2323,11 @@ export const useAppStore = create<AppState>()((set, get) => {
   };
 });
 
+/** True once the user has sent at least one message in the conversation. */
+export function hasUserMessage(messages: ChatMessage[] | undefined): boolean {
+  return messages?.some((message) => message.kind === "user") ?? false;
+}
+
 export function selectCurrentSession(state: AppState): Session | null {
   return (
     state.sessions.find((session) => session.id === state.currentSessionId) ??

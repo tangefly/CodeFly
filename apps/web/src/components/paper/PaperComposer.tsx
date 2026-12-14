@@ -153,7 +153,10 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
           </div>
         </form>
 
-        <UsageBar messages={messages} />
+        <UsageBar
+          messages={messages}
+          reserveSpace={!centered && session !== null}
+        />
       </div>
     </div>
   );

@@ -190,7 +190,10 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
           </div>
         </form>
 
-        <UsageBar messages={messages} />
+        <UsageBar
+          messages={messages}
+          reserveSpace={!centered && session !== null}
+        />
       </div>
     </div>
   );

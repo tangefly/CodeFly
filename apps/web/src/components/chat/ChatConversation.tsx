@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MessageSquare, Plus } from "lucide-react";
 import {
+  hasUserMessage,
   selectCurrentChatSession,
   selectCurrentMessages,
   useAppStore,
@@ -24,10 +25,11 @@ export function ChatConversation() {
   const contentRef = useRef<HTMLDivElement>(null);
   const activeFrame = useRef<number | null>(null);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  const started = hasUserMessage(messages);
   const { handlers, stickToBottom, release } = useStickToBottom(
     scrollRef,
     contentRef,
-    messages.length > 0,
+    started,
   );
 
   const questions = useMemo(
@@ -166,7 +168,7 @@ export function ChatConversation() {
               {chatCreating ? "创建中…" : "新建对话"}
             </Button>
           </div>
-        ) : messages.length === 0 ? (
+        ) : !started ? (
           null
         ) : (
           <div

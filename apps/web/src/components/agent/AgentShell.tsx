@@ -1,4 +1,8 @@
-import { selectCurrentMessages, useAppStore } from "../../lib/store.js";
+import {
+  hasUserMessage,
+  selectCurrentMessages,
+  useAppStore,
+} from "../../lib/store.js";
 import { AuditDrawer } from "../AuditDrawer.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
@@ -11,7 +15,7 @@ import { AgentTopBar } from "./AgentTopBar.js";
 /** The agent UI: workspace-bound sessions that can run tools. */
 export function AgentShell() {
   const messages = useAppStore(selectCurrentMessages);
-  const centered = messages !== undefined && messages.length === 0;
+  const centered = messages !== undefined && !hasUserMessage(messages);
   return (
     <>
       <AgentSidebar />

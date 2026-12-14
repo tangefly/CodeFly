@@ -1,4 +1,8 @@
-import { selectCurrentMessages, useAppStore } from "../../lib/store.js";
+import {
+  hasUserMessage,
+  selectCurrentMessages,
+  useAppStore,
+} from "../../lib/store.js";
 import { AuditDrawer } from "../AuditDrawer.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
@@ -12,7 +16,7 @@ import { PaperTopBar } from "./PaperTopBar.js";
 /** The paper assistant UI: global library, arXiv search and PDF reading. */
 export function PaperShell() {
   const messages = useAppStore(selectCurrentMessages);
-  const centered = messages !== undefined && messages.length === 0;
+  const centered = messages !== undefined && !hasUserMessage(messages);
   return (
     <>
       <PaperSidebar />

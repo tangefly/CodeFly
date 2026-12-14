@@ -9,8 +9,18 @@ import {
   formatTokens,
 } from "../lib/token-stats.js";
 
-/** Token usage summary shared by the chat and agent composers. */
-export function UsageBar({ messages }: { messages: ChatMessage[] }) {
+/**
+ * Token usage summary shared by the chat and agent composers. In the docked
+ * composer the slot keeps a fixed height even before readings arrive so the
+ * input card never shifts when usage appears.
+ */
+export function UsageBar({
+  messages,
+  reserveSpace = false,
+}: {
+  messages: ChatMessage[];
+  reserveSpace?: boolean;
+}) {
   const sessionUsage = useMemo(
     () => computeSessionUsage(messages),
     [messages],
@@ -21,12 +31,16 @@ export function UsageBar({ messages }: { messages: ChatMessage[] }) {
   );
   const sessionCost = useMemo(() => computeSessionCost(messages), [messages]);
 
-  if (!sessionUsage) return null;
+  if (!sessionUsage) {
+    return reserveSpace ? (
+      <div aria-hidden="true" className="mt-1.5 h-5" />
+    ) : null;
+  }
 
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 font-mono text-[10px] text-muted-foreground/55">
+    <div className="mt-1.5 flex h-5 items-center gap-x-3 overflow-x-auto whitespace-nowrap px-1 font-mono text-[10px] leading-4 text-muted-foreground/55 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {sessionCost.length > 0 ? (
-        <span className="flex flex-wrap items-center gap-x-2">
+        <span className="flex shrink-0 items-center gap-x-2">
           <span className="font-sans text-foreground/70">花费</span>
           {sessionCost.map((cost) => (
             <span
