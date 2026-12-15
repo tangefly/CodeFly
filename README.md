@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="apps/web/src/assets/codefly-logo.png" alt="CodeFly logo" width="360" />
+  <img src="apps/web/src/assets/codefly-logo.png" alt="CodeFly logo" width="520" />
 </p>
-
-<h1 align="center">CodeFly</h1>
 
 <p align="center">
   English | <a href="README.zh-CN.md">简体中文</a>
