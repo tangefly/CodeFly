@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/web/src/assets/kunpeng.png" alt="CodeFly logo" width="240" />
+  <img src="apps/web/src/assets/codefly-logo.png" alt="CodeFly logo" width="360" />
 </p>
 
 <h1 align="center">CodeFly</h1>
