@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Eye,
   Globe,
+  Monitor,
   Moon,
   Pencil,
   ShieldCheck,
@@ -69,7 +70,7 @@ export function GeneralSettingsPanel() {
   const searchSettings = useAppStore((state) => state.searchSettings);
   const agentSettings = useAppStore((state) => state.agentSettings);
   const saveDefaultPreset = useAppStore((state) => state.saveDefaultPreset);
-  const theme = useThemeStore((state) => state.theme);
+  const themeChoice = useThemeStore((state) => state.choice);
   const setTheme = useThemeStore((state) => state.setTheme);
 
   const [preset, setPreset] = useState<SandboxMode>("workspace-write");
@@ -113,15 +114,16 @@ export function GeneralSettingsPanel() {
             </span>
           }
         >
-          <div className="grid grid-cols-2 gap-2 p-3">
+          <div className="grid grid-cols-1 gap-2 p-3 min-[480px]:grid-cols-3">
             {(
               [
                 { value: "light", icon: Sun, label: "浅色", hint: "纯白背景" },
                 { value: "dark", icon: Moon, label: "深色", hint: "纯黑背景" },
+                { value: "system", icon: Monitor, label: "跟随系统", hint: "跟随系统外观" },
               ] as const
             ).map((option) => {
               const Icon = option.icon;
-              const active = theme === option.value;
+              const active = themeChoice === option.value;
               return (
                 <button
                   key={option.value}
