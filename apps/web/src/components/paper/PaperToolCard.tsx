@@ -105,7 +105,8 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
 
   // A card folds its execution details behind the header. Live runs and failed
   // calls open themselves; once a call settles it folds back up, unless the
-  // user toggled it by hand.
+  // user toggled it by hand. arxiv_get and paper_outline always fold after
+  // settling, even when they fail.
   const hasDetails =
     message.status === "running" ||
     (message.status === "error" && Boolean(message.content)) ||
@@ -115,9 +116,12 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
       message.toolName,
     ) ||
     message.toolName.startsWith("library_");
+  const foldOnError =
+    message.toolName !== "arxiv_get" && message.toolName !== "paper_outline";
   const autoOpen =
     hasDetails &&
-    (message.status === "running" || message.status === "error");
+    (message.status === "running" ||
+      (message.status === "error" && foldOnError));
   const [open, setOpen] = useState(autoOpen);
   const manual = useRef(false);
 
