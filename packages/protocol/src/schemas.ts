@@ -250,7 +250,8 @@ export const llmSettingsUpdateSchema = z.object({
   apiKey: z.string().max(8192).optional(),
   clearApiKey: z.boolean().optional(),
   model: z.string().trim().min(1).max(200),
-  temperature: z.number().min(0).max(2).nullable().optional(),
+  contextWindow: z.number().int().positive().nullable().optional(),
+  maxTokens: z.number().int().positive().nullable().optional(),
   systemPrompt: z.string().max(20_000).optional(),
   /** Inactivity timeout: 0 disables it. */
   timeoutMs: z.number().int().min(0).max(600_000).optional(),
@@ -266,7 +267,6 @@ export const llmTestSchema = z.object({
   baseUrl: z.string().trim().min(1).max(2048).optional(),
   apiKey: z.string().max(8192).optional(),
   model: z.string().trim().min(1).max(200).optional(),
-  temperature: z.number().min(0).max(2).nullable().optional(),
   timeoutMs: z.number().int().min(0).max(600_000).optional(),
   /** Saved profile the form was loaded from, for API-key inheritance. */
   profileId: z.string().trim().min(1).max(200).optional(),

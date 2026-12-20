@@ -8,6 +8,7 @@ import {
   LlmError,
   type LlmChatMessage,
   type LlmClientLike,
+  type LlmCompleteOptions,
   type LlmCompleteResult,
   type LlmStreamResult,
 } from "../src/llm/client.js";
@@ -25,8 +26,8 @@ class FakeTitleClient implements LlmClientLike {
   title = "修复日志解析";
   fail = false;
   readonly prompts: string[] = [];
-  readonly options: Array<{ chatTemplateKwargs?: Record<string, unknown> } | undefined> =
-    [];
+  readonly options: Array<LlmCompleteOptions | undefined> = [];
+  readonly maxTokens: Array<number | undefined> = [];
 
   async streamChat(): Promise<LlmStreamResult> {
     throw new Error("not used");
@@ -36,10 +37,11 @@ class FakeTitleClient implements LlmClientLike {
     _config: LlmInternalConfig,
     messages: LlmChatMessage[],
     _signal: AbortSignal,
-    _maxTokens?: number,
-    options?: { chatTemplateKwargs?: Record<string, unknown> },
+    maxTokens?: number,
+    options?: LlmCompleteOptions,
   ): Promise<LlmCompleteResult> {
     this.prompts.push(String(messages.at(-1)?.content ?? ""));
+    this.maxTokens.push(maxTokens);
     this.options.push(options);
     if (this.fail) throw new LlmError("LLM_NETWORK_ERROR", "offline", 502);
     return { content: this.title, latencyMs: 5, model: "test-model" };
@@ -116,6 +118,8 @@ describe("SessionTitler", () => {
     expect(titled?.titleSource).toBe("auto");
     expect(client.prompts[0]).toContain("帮我修一下日志解析的报错");
     expect(client.prompts[0]).toContain("问题出在分隔符上");
+    expect(client.options[0]?.temperature).toBe(0.2);
+    expect(client.maxTokens[0]).toBe(48);
 
     // Persisted, and a second turn does not rename again.
     const reloaded = new SessionStore(path.join(dir, "sessions.json"));
@@ -162,6 +166,7 @@ describe("SessionTitler", () => {
     await titler.maybeTitle(session.id, "总结一下这段代码");
 
     expect(client.options[0]).toEqual({
+      temperature: 0.2,
       chatTemplateKwargs: { enable_thinking: false },
     });
 
@@ -173,7 +178,7 @@ describe("SessionTitler", () => {
       apiKey: "test-key",
     });
     await titler.maybeTitle(other.id, "另一个话题");
-    expect(client.options[0]).toBeUndefined();
+    expect(client.options[0]).toEqual({ temperature: 0.2 });
   });
 
   it("sanitizes quotes, prefixes, and trailing punctuation", () => {

@@ -16,7 +16,11 @@ import { LlmConfigStore, type LlmInternalConfig } from "../src/llm/config-store.
 import { registerTranslateRoutes } from "../src/routes/translate.js";
 
 class FakeClient implements LlmClientLike {
-  calls: Array<{ config: LlmInternalConfig; messages: LlmChatMessage[] }> = [];
+  calls: Array<{
+    config: LlmInternalConfig;
+    messages: LlmChatMessage[];
+    options?: StreamChatOptions;
+  }> = [];
 
   async streamChat(
     config: LlmInternalConfig,
@@ -25,7 +29,7 @@ class FakeClient implements LlmClientLike {
     _signal: AbortSignal,
     options?: StreamChatOptions,
   ): Promise<LlmStreamResult> {
-    this.calls.push({ config, messages });
+    this.calls.push({ config, messages, options });
     options?.onActivity?.();
     onDelta("你好");
     onDelta("，世界");
@@ -125,7 +129,9 @@ describe("translation route", () => {
     expect(done.text).toBe("你好，世界");
 
     const call = client.calls[0]!;
-    expect(call.config).toMatchObject({ thinking: false, temperature: 0.2 });
+    expect(call.config).toMatchObject({ thinking: false });
+    expect(call.config).not.toHaveProperty("temperature");
+    expect(call.options?.temperature).toBe(0.2);
     expect(call.messages[0]?.content).toContain("Simplified Chinese");
     expect(call.messages.at(-1)).toEqual({
       role: "user",

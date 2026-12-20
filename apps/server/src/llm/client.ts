@@ -43,9 +43,14 @@ export interface LlmToolDefinition {
   };
 }
 
-export interface StreamChatOptions {
+export interface LlmRequestOptions {
+  /** Internal per-request override for feature-specific calls. */
+  temperature?: number;
   tools?: LlmToolDefinition[];
   toolChoice?: "auto" | "none";
+}
+
+export interface StreamChatOptions extends LlmRequestOptions {
   /** Called for each streamed reasoning/thinking delta. */
   onReasoningDelta?: (text: string) => void;
   /**
@@ -76,7 +81,7 @@ export interface LlmCompleteResult {
   usage?: ChatUsage;
 }
 
-export interface LlmCompleteOptions {
+export interface LlmCompleteOptions extends LlmRequestOptions {
   /**
    * Provider-specific chat template kwargs (vLLM passes these straight to
    * the template; e.g. Qwen's `enable_thinking`).
@@ -321,7 +326,7 @@ function bodyFor(
   messages: LlmChatMessage[],
   stream: boolean,
   maxTokensOverride?: number,
-  options?: StreamChatOptions,
+  options?: LlmRequestOptions,
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: config.model,
@@ -332,7 +337,7 @@ function bodyFor(
     // OpenAI only reports usage on streamed responses when asked.
     body.stream_options = { include_usage: true };
   }
-  if (config.temperature !== null) body.temperature = config.temperature;
+  if (options?.temperature !== undefined) body.temperature = options.temperature;
   // User configurations never cap the output; only internal probes (the
   // connection test and title generation) pass an explicit bound.
   if (maxTokensOverride !== undefined) body.max_tokens = maxTokensOverride;
@@ -640,7 +645,7 @@ export class LlmClient implements LlmClientLike {
     options?: LlmCompleteOptions,
   ): Promise<LlmCompleteResult> {
     const startedAt = Date.now();
-    const body = bodyFor(config, messages, false, maxTokens);
+    const body = bodyFor(config, messages, false, maxTokens, options);
     if (options?.chatTemplateKwargs !== undefined) {
       body.chat_template_kwargs = options.chatTemplateKwargs;
     }

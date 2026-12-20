@@ -76,7 +76,6 @@ export function registerTranslateRoutes(
       ...deps.llmConfig.getInternal(),
       // Translation wants speed and determinism, not reasoning.
       thinking: false,
-      temperature: 0.2,
     };
 
     reply.hijack();
@@ -139,7 +138,7 @@ export function registerTranslateRoutes(
           emit({ type: "translation.delta", data: delta });
         },
         signal,
-        { onActivity: armTimeout },
+        { temperature: 0.2, onActivity: armTimeout },
       );
 
       if (result.content !== "" && result.content.length >= content.length) {

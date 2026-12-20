@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -11,6 +18,8 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_TOKENS,
   DEFAULT_REASONING_EFFORT,
   type LlmProfilePublic,
   type LlmTestResult,
@@ -19,6 +28,7 @@ import {
   type ReasoningEffort,
 } from "@codefly/protocol";
 import { asApiError } from "../lib/api.js";
+import { parseCapacity } from "../lib/llm-capacity.js";
 import {
   LLM_PROVIDERS,
   findPresetForProvider,
@@ -102,7 +112,8 @@ function groupProfiles(profiles: LlmProfilePublic[]): ProviderGroup[] {
 interface ModelDraftSeed {
   profileId?: string;
   model: string;
-  temperature: string;
+  contextWindow: string;
+  maxTokens: string;
   thinking: boolean;
   /** Levels offered for this model; `default` is always present. */
   reasoningEfforts: ReasoningEffort[];
@@ -122,7 +133,8 @@ interface ModelDraft extends ModelDraftSeed {
 
 interface RowError {
   model?: string;
-  temperature?: string;
+  contextWindow?: string;
+  maxTokens?: string;
   pricing?: string;
 }
 
@@ -137,19 +149,24 @@ interface ParsedModel {
   key: string;
   profileId?: string;
   model: string;
-  temperature: number | null;
+  contextWindow: number | null;
+  maxTokens: number | null;
   thinking: boolean;
   reasoningEfforts: ReasoningEffort[];
   reasoningEffort: ReasoningEffort;
   pricing: ModelPricing | null;
 }
 
+function formatMaxTokens(value: number): string {
+  return value === DEFAULT_MAX_TOKENS ? "256k" : String(value);
+}
+
 function seedFromProfile(profile: LlmProfilePublic): ModelDraftSeed {
   return {
     profileId: profile.id,
     model: profile.model,
-    temperature:
-      profile.temperature === null ? "" : String(profile.temperature),
+    contextWindow: String(profile.contextWindow ?? DEFAULT_CONTEXT_WINDOW),
+    maxTokens: formatMaxTokens(profile.maxTokens ?? DEFAULT_MAX_TOKENS),
     thinking: profile.thinking,
     reasoningEfforts: profile.reasoningEfforts,
     reasoningEffort: profile.reasoningEffort,
@@ -171,7 +188,8 @@ function seedFromModel(
 ): ModelDraftSeed {
   return {
     model,
-    temperature: "",
+    contextWindow: String(DEFAULT_CONTEXT_WINDOW),
+    maxTokens: formatMaxTokens(DEFAULT_MAX_TOKENS),
     thinking: true,
     reasoningEfforts: [...reasoningEfforts],
     reasoningEffort: DEFAULT_REASONING_EFFORT,
@@ -306,37 +324,100 @@ function ThinkingEffortsEditor({
   selected,
   disabled,
   onChange,
+  draftKey,
+  onOpenChange,
 }: {
   efforts: ReasoningEffort[];
   selected: ReasoningEffort;
   disabled: boolean;
   onChange: (patch: Partial<ModelDraft>) => void;
+  draftKey: string;
+  onOpenChange: (key: string, open: boolean) => void;
 }) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const skipBlurRef = useRef(false);
+  const actionButtonRef = useRef<HTMLButtonElement>(null);
 
-  const add = (): void => {
-    const value = draft.trim();
-    if (value === "") return;
+  useEffect(() => {
+    onOpenChange(draftKey, adding);
+  }, [adding, draftKey, onOpenChange]);
+
+  useEffect(() => {
+    if (disabled) {
+      setAdding(false);
+      setDraft("");
+      setError(null);
+    }
+  }, [disabled]);
+
+  useEffect(
+    () => () => onOpenChange(draftKey, false),
+    [draftKey, onOpenChange],
+  );
+
+  const startAdd = (): void => {
+    if (disabled) return;
     if (efforts.length >= 20) {
       setError("最多添加 20 个思考等级。");
       return;
     }
+    skipBlurRef.current = false;
+    setError(null);
+    setDraft("");
+    setAdding(true);
+  };
+
+  const cancelAdd = (): void => {
+    skipBlurRef.current = true;
+    setAdding(false);
+    setDraft("");
+    setError(null);
+  };
+
+  /** Returns whether the editor closed, so key handling can suppress its blur. */
+  const add = (): boolean => {
+    if (disabled) return false;
+    const value = draft.trim();
+    if (value === "") return false;
+    if (efforts.length >= 20) {
+      setError("最多添加 20 个思考等级。");
+      return false;
+    }
     if (value.length > 64) {
       setError("等级名不能超过 64 个字符。");
-      return;
+      return false;
     }
     if (!EFFORT_NAME_PATTERN.test(value)) {
       setError("只能包含字母、数字、点、下划线和短横线。");
-      return;
+      return false;
     }
     if (efforts.includes(value)) {
       setError("该等级已存在。");
-      return;
+      return false;
     }
     setError(null);
     setDraft("");
+    setAdding(false);
     onChange({ reasoningEfforts: [...efforts, value] });
+    return true;
+  };
+
+  const handleBlur = (event: FocusEvent<HTMLInputElement>): void => {
+    if (
+      skipBlurRef.current ||
+      event.relatedTarget === actionButtonRef.current
+    ) {
+      skipBlurRef.current = false;
+      return;
+    }
+    if (disabled) return;
+    if (draft.trim() === "") {
+      cancelAdd();
+      return;
+    }
+    add();
   };
 
   const remove = (effort: ReasoningEffort): void => {
@@ -356,7 +437,7 @@ function ThinkingEffortsEditor({
         {efforts.map((effort) => (
           <span
             key={effort}
-            className="inline-flex h-6 items-center gap-0.5 rounded-md border border-border bg-background pl-2 pr-0.5 font-mono text-[11px] text-foreground"
+            className="inline-flex h-6 w-fit shrink-0 items-center justify-center gap-0.5 whitespace-nowrap rounded-md border border-border bg-background px-2 font-mono text-[11px] text-foreground"
           >
             {effort}
             {effort === DEFAULT_REASONING_EFFORT ? null : (
@@ -366,40 +447,56 @@ function ThinkingEffortsEditor({
                 title={`删除思考等级 ${effort}`}
                 disabled={disabled}
                 onClick={() => remove(effort)}
-                className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
               >
                 <X className="h-3 w-3" />
               </button>
             )}
           </span>
         ))}
-      </div>
-      <div className="flex items-center gap-1.5">
-        <input
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setError(null);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            add();
-          }}
-          placeholder="添加等级，例如 medium"
-          aria-label="添加思考等级"
+        {adding ? (
+          <span className="inline-flex h-6 w-fit shrink-0 items-center rounded-md border border-primary/40 bg-background px-2 font-mono text-[11px] text-foreground">
+            <input
+              autoFocus
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelAdd();
+                  return;
+                }
+                const composing =
+                  event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+                if (event.key !== "Enter" || composing) return;
+                event.preventDefault();
+                if (add()) skipBlurRef.current = true;
+              }}
+              onBlur={handleBlur}
+              aria-label="思考强度名称"
+              aria-invalid={error !== null}
+              disabled={disabled}
+              spellCheck={false}
+              className="h-5 min-w-[5ch] max-w-40 bg-transparent p-0 font-mono text-[11px] outline-none"
+              style={{ width: `${Math.max(5, draft.length)}ch` }}
+            />
+          </span>
+        ) : null}
+        <button
+          ref={actionButtonRef}
+          type="button"
+          aria-label={adding ? "取消添加思考等级" : "添加思考等级"}
+          title={adding ? "取消添加思考等级" : "添加思考等级"}
           disabled={disabled}
-          spellCheck={false}
-          className={cn(INPUT_CLASS, "h-8 flex-1 font-mono")}
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled || draft.trim() === ""}
-          onClick={add}
+          onClick={adding ? cancelAdd : startAdd}
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-40"
         >
-          添加
-        </Button>
+          {adding ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+        </button>
       </div>
       {error !== null ? (
         <p className="text-[11px] leading-4 text-danger">{error}</p>
@@ -423,6 +520,7 @@ function ModelRowEditor({
   onToggle,
   onRemove,
   onTest,
+  onEffortEditorOpenChange,
 }: {
   index: number;
   draft: ModelDraft;
@@ -441,6 +539,7 @@ function ModelRowEditor({
   onToggle: () => void;
   onRemove: () => void;
   onTest: () => void;
+  onEffortEditorOpenChange: (key: string, open: boolean) => void;
 }) {
   const invalid = error !== undefined;
   const testOk = testState?.error === null && testState?.result?.ok === true;
@@ -552,55 +651,43 @@ function ModelRowEditor({
             <p className="text-[11px] leading-4 text-danger">{error.model}</p>
           ) : null}
           <div className="grid grid-cols-2 gap-3">
-            <Field
-              label="温度"
-              hint="留空用服务端默认"
-              error={error?.temperature}
-            >
+            <Field label="上下文窗口" error={error?.contextWindow}>
               <input
-                value={draft.temperature}
+                value={draft.contextWindow}
                 onChange={(event) =>
-                  onChange({ temperature: event.target.value })
+                  onChange({ contextWindow: event.target.value })
                 }
-                inputMode="decimal"
-                placeholder="0.7"
+                inputMode="numeric"
+                placeholder="1048576"
+                disabled={disabled}
+                className={cn(INPUT_CLASS, "font-mono")}
+              />
+            </Field>
+            <Field label="最大输出 token 数" error={error?.maxTokens}>
+              <input
+                value={draft.maxTokens}
+                onChange={(event) =>
+                  onChange({ maxTokens: event.target.value })
+                }
+                inputMode="numeric"
+                placeholder="256k"
                 disabled={disabled}
                 className={cn(INPUT_CLASS, "font-mono")}
               />
             </Field>
           </div>
           <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
-            <label className="flex cursor-pointer items-center justify-between gap-3">
-              <span>
-                <span className="block text-[11px] font-medium text-foreground">
-                  思考模式
-                </span>
-                <span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground/70">
-                  仅对支持思考的模型生效；思考 token 计入输出。
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                checked={draft.thinking}
-                onChange={(event) =>
-                  onChange({ thinking: event.target.checked })
-                }
-                disabled={disabled}
-                className="h-4 w-4 shrink-0 accent-[var(--primary)]"
-              />
-            </label>
             {draft.thinking ? (
               <div className="mt-2.5">
                 {systemEfforts === null ? (
-                  <Field
-                    label="思考强度"
-                    hint="default 表示不指定；可添加等级"
-                  >
+                  <Field label="思考强度" wrapper="div">
                     <ThinkingEffortsEditor
                       efforts={draft.reasoningEfforts}
                       selected={draft.reasoningEffort}
                       disabled={disabled}
                       onChange={onChange}
+                      draftKey={draft.key}
+                      onOpenChange={onEffortEditorOpenChange}
                     />
                   </Field>
                 ) : (
@@ -707,16 +794,16 @@ function ModelRowEditor({
                     {error.pricing}
                   </p>
                 ) : null}
-                <p className="mt-1.5 text-[10px] leading-4 text-muted-foreground/60">
-                  全部留空表示不计算费用；思考 token 已计入输出。
-                </p>
               </>
             )}
           </div>
         </div>
       ) : invalid ? (
         <p className="px-3 pb-2 text-[11px] leading-4 text-danger">
-          {error?.model ?? error?.temperature ?? error?.pricing}
+          {error?.model ??
+            error?.contextWindow ??
+            error?.maxTokens ??
+            error?.pricing}
         </p>
       ) : null}
     </div>
@@ -788,6 +875,18 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
       };
     }),
   );
+  const [openEffortEditors, setOpenEffortEditors] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const setEffortEditorOpen = useCallback((key: string, open: boolean) => {
+    setOpenEffortEditors((current) => {
+      if (current.has(key) === open) return current;
+      const next = new Set(current);
+      if (open) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const first = models[0];
     return props.kind === "custom" && first !== undefined
@@ -880,7 +979,8 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
     const row: ModelDraft = {
       key: uid(),
       model: "",
-      temperature: base?.temperature ?? "",
+      contextWindow: String(DEFAULT_CONTEXT_WINDOW),
+      maxTokens: formatMaxTokens(DEFAULT_MAX_TOKENS),
       thinking: base?.thinking ?? true,
       reasoningEfforts: [...efforts],
       reasoningEffort: efforts.includes(selected)
@@ -974,14 +1074,17 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         seen.add(id);
       }
 
-      let temperature: number | null = null;
-      if (row.temperature.trim() !== "") {
-        const value = Number(row.temperature);
-        if (!Number.isFinite(value) || value < 0 || value > 2) {
-          rowError.temperature = "温度必须在 0 到 2 之间。";
-        } else {
-          temperature = value;
-        }
+      const contextWindow = parseCapacity(
+        row.contextWindow,
+        DEFAULT_CONTEXT_WINDOW,
+      );
+      if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) {
+        rowError.contextWindow = "上下文窗口必须是正整数。";
+      }
+
+      const maxTokens = parseCapacity(row.maxTokens, DEFAULT_MAX_TOKENS);
+      if (!Number.isSafeInteger(maxTokens) || maxTokens <= 0) {
+        rowError.maxTokens = "最大输出 token 数必须是正整数。";
       }
 
       const systemPricing = systemPricingForModel(id);
@@ -996,7 +1099,8 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
         key: row.key,
         profileId: row.profileId,
         model: id,
-        temperature,
+        contextWindow,
+        maxTokens,
         thinking: row.thinking,
         reasoningEfforts: [...efforts],
         reasoningEffort: efforts.includes(row.reasoningEffort)
@@ -1055,13 +1159,6 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
       });
       return;
     }
-    let temperature: number | null = null;
-    if (row.temperature.trim() !== "") {
-      const value = Number(row.temperature);
-      if (Number.isFinite(value) && value >= 0 && value <= 2) {
-        temperature = value;
-      }
-    }
     const typedKey = apiKey.trim();
     const testProfileId = row.profileId ?? baseline?.id;
     setModelTest(key, { testing: true, result: null, error: null });
@@ -1069,7 +1166,6 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
       const result = await testLlm({
         baseUrl: base,
         model,
-        ...(temperature !== null ? { temperature } : {}),
         timeoutMs: timeout,
         ...(typedKey !== "" ? { apiKey: typedKey } : {}),
         ...(testProfileId !== undefined ? { profileId: testProfileId } : {}),
@@ -1139,7 +1235,8 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
       models: orderedRows.map((row) => ({
         profileId: row.profileId,
         model: row.model,
-        temperature: row.temperature,
+        contextWindow: row.contextWindow,
+        maxTokens: row.maxTokens,
         thinking: row.thinking,
         reasoningEfforts: row.reasoningEfforts,
         reasoningEffort: row.reasoningEffort,
@@ -1159,6 +1256,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
 
   const busy = saving || anyTesting;
   const disabled = busy;
+  const effortEditorOpen = openEffortEditors.size > 0;
   const notes =
     failure !== null
       ? [
@@ -1287,6 +1385,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
             onToggle={() => toggleExpanded(model.key)}
             onRemove={() => removeModel(model.key)}
             onTest={() => void runModelTest(model.key)}
+            onEffortEditorOpenChange={setEffortEditorOpen}
           />
         ))}
         <button
@@ -1325,10 +1424,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
             />
           </Field>
         ) : null}
-        <Field
-          label="无输出超时（ms）"
-          hint="只要模型还在持续输出（含思考）就不会超时；0 表示不限制"
-        >
+        <Field label="无输出超时（ms）">
           <input
             value={timeoutMs}
             onChange={(event) => setTimeoutMs(event.target.value)}
@@ -1337,12 +1433,9 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
             className={cn(INPUT_CLASS, "font-mono")}
           />
         </Field>
-        <p className="text-[10px] leading-4 text-muted-foreground/60">
-          这些设置对该提供商下的所有模型生效。
-        </p>
       </FoldSection>
 
-      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/60 bg-muted px-4 py-3">
+      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/60 bg-muted px-4 py-3 after:absolute after:inset-x-0 after:top-full after:h-screen after:bg-inherit after:content-['']">
         {notes !== null ? (
           <div className="min-w-0 flex-1 basis-[200px] space-y-1">{notes}</div>
         ) : (
@@ -1360,7 +1453,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
           <Button
             variant="primary"
             size="sm"
-            disabled={busy}
+            disabled={busy || effortEditorOpen}
             onClick={() => void save()}
           >
             {saving ? "保存中…" : "保存"}
@@ -1678,9 +1771,6 @@ export function ModelSettingsPanel() {
     <div className="flex min-h-full flex-col">
       <header className="space-y-1 pb-7 pt-1">
         <h2 className="text-lg font-medium text-foreground">模型</h2>
-        <p className="text-sm leading-6 text-muted-foreground">
-          填入各提供商的 API 密钥即可使用其模型。
-        </p>
       </header>
 
       <div className="space-y-3">

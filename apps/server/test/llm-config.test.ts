@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS } from "@codefly/protocol";
 import {
   DEFAULT_SYSTEM_PROMPT,
   LlmConfigStore,
@@ -33,18 +34,26 @@ describe("LlmConfigStore", () => {
     expect(empty.reasoningEfforts).toEqual(["default"]);
     expect(empty.reasoningEffort).toBe("default");
     expect(empty.pricing).toBeNull();
+    expect(empty.contextWindow).toBe(DEFAULT_CONTEXT_WINDOW);
+    expect(empty.maxTokens).toBe(DEFAULT_MAX_TOKENS);
 
     const saved = await store.update({
       baseUrl: "https://api.example.com/v1/",
       model: "test-model",
       apiKey: "sk-secret-12345678",
-      temperature: 0.2,
+      contextWindow: 131072,
+      maxTokens: 8192,
     });
 
     expect(saved.configured).toBe(true);
     expect(saved.baseUrl).toBe("https://api.example.com/v1");
     expect(saved.hasApiKey).toBe(true);
     expect(saved.apiKeyHint).toBe("••••5678");
+    expect(saved).toMatchObject({ contextWindow: 131072, maxTokens: 8192 });
+    expect(saved.profiles[0]).toMatchObject({
+      contextWindow: 131072,
+      maxTokens: 8192,
+    });
     expect("apiKey" in saved).toBe(false);
     expect(JSON.stringify(saved)).not.toContain("sk-secret");
     expect(store.getInternal().apiKey).toBe("sk-secret-12345678");
@@ -53,6 +62,36 @@ describe("LlmConfigStore", () => {
     expect(mode).toBe(0o600);
     const raw = await readFile(file, "utf8");
     expect(raw).toContain("sk-secret-12345678");
+  });
+
+  it("preserves and clears token capacity overrides independently", async () => {
+    const store = new LlmConfigStore(file);
+    await store.init();
+    await store.update({
+      baseUrl: "https://api.example.com/v1",
+      model: "capacity",
+      contextWindow: 131072,
+      maxTokens: 8192,
+    });
+
+    const preserved = await store.update({
+      baseUrl: "https://api.example.com/v1",
+      model: "capacity",
+    });
+    expect(preserved).toMatchObject({
+      contextWindow: 131072,
+      maxTokens: 8192,
+    });
+
+    const cleared = await store.update({
+      baseUrl: "https://api.example.com/v1",
+      model: "capacity",
+      contextWindow: null,
+    });
+    expect(cleared).toMatchObject({
+      contextWindow: DEFAULT_CONTEXT_WINDOW,
+      maxTokens: 8192,
+    });
   });
 
   it("keeps the key when updating other fields", async () => {
@@ -365,6 +404,8 @@ describe("LlmConfigStore", () => {
         model: "legacy-model",
         apiKey: "legacy-key",
         temperature: 0.4,
+        contextWindow: 65536,
+        maxTokens: 4096,
         timeoutMs: 30_000,
         updatedAt: "2026-01-02T03:04:05.000Z",
       }),
@@ -382,21 +423,74 @@ describe("LlmConfigStore", () => {
       model: "legacy-model",
       hasApiKey: true,
       active: true,
-      temperature: 0.4,
+      contextWindow: 65536,
+      maxTokens: 4096,
       timeoutMs: 30_000,
     });
+    expect(settings.profiles[0]).not.toHaveProperty("temperature");
 
     const raw = JSON.parse(await readFile(file, "utf8")) as {
       version?: number;
       activeId?: string;
       model?: string;
-      profiles?: Array<{ id?: string; model?: string; apiKey?: string }>;
+      profiles?: Array<{
+        id?: string;
+        model?: string;
+        apiKey?: string;
+        temperature?: number;
+        contextWindow?: number;
+        maxTokens?: number;
+      }>;
     };
     expect(raw.version).toBe(2);
     expect(raw.model).toBeUndefined();
     expect(raw.activeId).toBe(settings.activeProfileId);
     expect(raw.profiles?.[0]?.model).toBe("legacy-model");
     expect(raw.profiles?.[0]?.apiKey).toBe("legacy-key");
+    expect(raw.profiles?.[0]).not.toHaveProperty("temperature");
+    expect(raw.profiles?.[0]).toMatchObject({
+      contextWindow: 65536,
+      maxTokens: 4096,
+    });
+  });
+
+  it("removes retired temperature from version 2 profiles", async () => {
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 2,
+        activeId: "legacy",
+        profiles: [
+          {
+            id: "legacy",
+            providerId: "test",
+            baseUrl: "https://api.example.com/v1",
+            apiKey: "key",
+            model: "legacy-model",
+            temperature: null,
+            contextWindow: null,
+            maxTokens: null,
+            updatedAt: "2026-01-02T03:04:05.000Z",
+          },
+        ],
+      }),
+      "utf8",
+    );
+    const store = new LlmConfigStore(file);
+    await store.init();
+
+    expect(store.getPublic().profiles[0]!).toMatchObject({
+      contextWindow: DEFAULT_CONTEXT_WINDOW,
+      maxTokens: DEFAULT_MAX_TOKENS,
+    });
+    const raw = JSON.parse(await readFile(file, "utf8")) as {
+      profiles?: Array<Record<string, unknown>>;
+    };
+    expect(raw.profiles?.[0]).not.toHaveProperty("temperature");
+    expect(raw.profiles?.[0]).toMatchObject({
+      contextWindow: DEFAULT_CONTEXT_WINDOW,
+      maxTokens: DEFAULT_MAX_TOKENS,
+    });
   });
 
   it("keeps previously configured models selectable", async () => {
@@ -680,6 +774,8 @@ describe("LlmConfigStore", () => {
       apiKey: "persisted-key",
       systemPrompt: "custom prompt",
       timeoutMs: 5000,
+      contextWindow: 262144,
+      maxTokens: 16384,
     });
 
     const reloaded = new LlmConfigStore(file);
@@ -690,6 +786,7 @@ describe("LlmConfigStore", () => {
     expect(config.apiKey).toBe("persisted-key");
     expect(config.systemPrompt).toBe("custom prompt");
     expect(config.timeoutMs).toBe(5000);
+    expect(config).toMatchObject({ contextWindow: 262144, maxTokens: 16384 });
   });
 
   it("accepts 0 as an unlimited inactivity timeout", async () => {

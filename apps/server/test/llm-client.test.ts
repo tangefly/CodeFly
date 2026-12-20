@@ -35,7 +35,8 @@ function makeConfig(baseUrl: string, overrides: Partial<LlmInternalConfig> = {})
     baseUrl,
     apiKey: "sk-test-key",
     model: "test-model",
-    temperature: null,
+    contextWindow: null,
+    maxTokens: null,
     systemPrompt: "system",
     timeoutMs: 5000,
     thinking: true,
@@ -128,6 +129,7 @@ describe("LlmClient", () => {
       messages,
       () => undefined,
       new AbortController().signal,
+      { temperature: 0.2 },
     );
 
     expect(result.usage).toEqual({
@@ -140,8 +142,10 @@ describe("LlmClient", () => {
     expect(typeof result.durationMs).toBe("number");
     const body = JSON.parse(receivedBody) as {
       stream_options?: { include_usage?: boolean };
+      temperature?: number;
     };
     expect(body.stream_options).toEqual({ include_usage: true });
+    expect(body.temperature).toBe(0.2);
   });
 
   it("reads DeepSeek-style cache hit tokens", async () => {
@@ -432,13 +436,19 @@ describe("LlmClient", () => {
       messages,
       AbortSignal.timeout(5000),
       16,
+      { temperature: 0.2 },
     );
 
     expect(result.content).toBe("OK");
     expect(result.model).toBe("returned-model");
-    const body = JSON.parse(receivedBody) as { stream: boolean; max_tokens: number };
+    const body = JSON.parse(receivedBody) as {
+      stream: boolean;
+      max_tokens: number;
+      temperature?: number;
+    };
     expect(body.stream).toBe(false);
     expect(body.max_tokens).toBe(16);
+    expect(body.temperature).toBe(0.2);
   });
 
   it("forwards chat template kwargs on non-streaming requests", async () => {

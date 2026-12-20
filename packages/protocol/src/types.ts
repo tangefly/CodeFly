@@ -1022,6 +1022,12 @@ export const PRESET_MODEL_PRICING: Record<
   },
 };
 
+/** Default context window in tokens when no model override is saved. */
+export const DEFAULT_CONTEXT_WINDOW = 1_048_576;
+
+/** Default maximum output tokens when no model override is saved. */
+export const DEFAULT_MAX_TOKENS = 256_000;
+
 /**
  * A saved model configuration. Profiles are keyed by Base URL + model, so
  * configuring another model keeps the previous one available for switching.
@@ -1034,7 +1040,10 @@ export interface LlmProfilePublic {
   model: string;
   hasApiKey: boolean;
   apiKeyHint: string | null;
-  temperature: number | null;
+  /** Context window in tokens; defaults to 1048576. */
+  contextWindow: number | null;
+  /** Maximum output tokens; defaults to 256000 (256k). */
+  maxTokens: number | null;
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
@@ -1057,7 +1066,10 @@ export interface LlmSettingsPublic {
   model: string;
   hasApiKey: boolean;
   apiKeyHint: string | null;
-  temperature: number | null;
+  /** Context window in tokens; defaults to 1048576. */
+  contextWindow: number | null;
+  /** Maximum output tokens; defaults to 256000 (256k). */
+  maxTokens: number | null;
   systemPrompt: string;
   /** Inactivity timeout in ms; 0 disables it. */
   timeoutMs: number;
@@ -1082,7 +1094,10 @@ export interface LlmSettingsInput {
   apiKey?: string;
   clearApiKey?: boolean;
   model: string;
-  temperature?: number | null;
+  /** Null resets the saved override to the default capacity. */
+  contextWindow?: number | null;
+  /** Null resets the saved override to the default capacity. */
+  maxTokens?: number | null;
   systemPrompt?: string;
   /** Inactivity timeout in ms; 0 disables it. */
   timeoutMs?: number;
@@ -1105,7 +1120,6 @@ export interface LlmTestInput {
   baseUrl?: string;
   apiKey?: string;
   model?: string;
-  temperature?: number | null;
   timeoutMs?: number;
   /** Saved profile the form was loaded from, for API-key inheritance. */
   profileId?: string;

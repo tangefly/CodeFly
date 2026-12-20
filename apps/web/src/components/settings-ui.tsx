@@ -19,14 +19,18 @@ export function SettingsField({
   hint,
   error,
   children,
+  wrapper = "label",
 }: {
   label: string;
   hint?: string;
   error?: string;
   children: ReactNode;
+  /** Composite editors with multiple controls should use a div wrapper. */
+  wrapper?: "label" | "div";
 }) {
+  const Wrapper = wrapper;
   return (
-    <label className="block min-w-0">
+    <Wrapper className="block min-w-0">
       <span className="mb-1.5 flex items-baseline justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">{label}</span>
         {hint ? (
@@ -39,7 +43,7 @@ export function SettingsField({
           {error}
         </span>
       ) : null}
-    </label>
+    </Wrapper>
   );
 }
 

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_TOKENS,
   DEFAULT_REASONING_EFFORT,
   PRESET_MODEL_PRICING,
   type LlmSettingsInput,
@@ -20,7 +22,8 @@ export interface LlmInternalConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
-  temperature: number | null;
+  contextWindow: number | null;
+  maxTokens: number | null;
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
@@ -44,7 +47,8 @@ export interface LlmProfileRecord {
   baseUrl: string;
   apiKey: string;
   model: string;
-  temperature: number | null;
+  contextWindow: number | null;
+  maxTokens: number | null;
   systemPrompt: string;
   timeoutMs: number;
   thinking: boolean;
@@ -67,7 +71,8 @@ const DEFAULTS: LlmInternalConfig = {
   baseUrl: "",
   apiKey: "",
   model: "",
-  temperature: null,
+  contextWindow: DEFAULT_CONTEXT_WINDOW,
+  maxTokens: DEFAULT_MAX_TOKENS,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   timeoutMs: appConfig.llm.defaultTimeoutMs,
   thinking: true,
@@ -254,6 +259,13 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** Token capacities accepted from disk; blank or invalid values use the supplied default. */
+function sanitizeTokenCount(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
+    : fallback;
+}
+
 /** Timeout accepted from disk: any non-negative value up to the ceiling. */
 function sanitizeTimeoutMs(value: unknown): number {
   return typeof value === "number" &&
@@ -290,7 +302,8 @@ function profileToInternal(profile: LlmProfileRecord): LlmInternalConfig {
     baseUrl: profile.baseUrl,
     apiKey: profile.apiKey,
     model: profile.model,
-    temperature: profile.temperature,
+    contextWindow: profile.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    maxTokens: profile.maxTokens ?? DEFAULT_MAX_TOKENS,
     systemPrompt: profile.systemPrompt,
     timeoutMs: profile.timeoutMs,
     thinking: profile.thinking,
@@ -323,7 +336,8 @@ function sanitizeProfile(value: unknown): LlmProfileRecord | null {
     baseUrl,
     apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
     model,
-    temperature: numberOrNull(parsed.temperature),
+    contextWindow: sanitizeTokenCount(parsed.contextWindow, DEFAULT_CONTEXT_WINDOW),
+    maxTokens: sanitizeTokenCount(parsed.maxTokens, DEFAULT_MAX_TOKENS),
     systemPrompt:
       typeof parsed.systemPrompt === "string"
         ? parsed.systemPrompt
@@ -404,24 +418,25 @@ export class LlmConfigStore {
     for (const entry of parsed.profiles as unknown[]) {
       const profile = sanitizeProfile(entry);
       if (profile === null) continue;
-      const rawProviderId =
+      const rawProfile =
         typeof entry === "object" && entry !== null
-          ? (entry as Record<string, unknown>).providerId
-          : undefined;
+          ? (entry as Record<string, unknown>)
+          : {};
       // Backfill Provider IDs for configs written before they existed.
-      if (sanitizeProviderId(rawProviderId) === null) changed = true;
+      if (sanitizeProviderId(rawProfile.providerId) === null) changed = true;
+      // Remove the retired per-model temperature setting, including null values.
+      if ("temperature" in rawProfile) changed = true;
       // Backfill per-model thinking levels for older profiles as well.
-      const rawReasoningEfforts =
-        typeof entry === "object" && entry !== null
-          ? (entry as Record<string, unknown>).reasoningEfforts
-          : undefined;
-      if (!Array.isArray(rawReasoningEfforts)) changed = true;
+      if (!Array.isArray(rawProfile.reasoningEfforts)) changed = true;
       // Backfill catalog pricing for profiles saved before pricing existed.
-      const rawPricing =
-        typeof entry === "object" && entry !== null
-          ? (entry as Record<string, unknown>).pricing
-          : undefined;
-      if (rawPricing === undefined && profile.pricing !== null) changed = true;
+      if (rawProfile.pricing === undefined && profile.pricing !== null) changed = true;
+      // Backfill capacity defaults and remove invalid values.
+      if (
+        rawProfile.contextWindow !== profile.contextWindow ||
+        rawProfile.maxTokens !== profile.maxTokens
+      ) {
+        changed = true;
+      }
       if (seenIds.has(profile.id)) {
         profile.id = randomUUID();
         changed = true;
@@ -487,7 +502,8 @@ export class LlmConfigStore {
       baseUrl,
       apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
       model: migrateModel(baseUrl, rawModel),
-      temperature: numberOrNull(parsed.temperature),
+      contextWindow: sanitizeTokenCount(parsed.contextWindow, DEFAULT_CONTEXT_WINDOW),
+      maxTokens: sanitizeTokenCount(parsed.maxTokens, DEFAULT_MAX_TOKENS),
       systemPrompt:
         typeof parsed.systemPrompt === "string"
           ? parsed.systemPrompt
@@ -523,7 +539,8 @@ export class LlmConfigStore {
       model: config.model,
       hasApiKey: config.apiKey !== "",
       apiKeyHint: maskApiKey(config.apiKey),
-      temperature: config.temperature,
+      contextWindow: config.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+      maxTokens: config.maxTokens ?? DEFAULT_MAX_TOKENS,
       systemPrompt: config.systemPrompt,
       timeoutMs: config.timeoutMs,
       thinking: config.thinking,
@@ -550,7 +567,8 @@ export class LlmConfigStore {
         model: profile.model,
         hasApiKey: profile.apiKey !== "",
         apiKeyHint: maskApiKey(profile.apiKey),
-        temperature: profile.temperature,
+        contextWindow: profile.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+        maxTokens: profile.maxTokens ?? DEFAULT_MAX_TOKENS,
         systemPrompt: profile.systemPrompt,
         timeoutMs: profile.timeoutMs,
         thinking: profile.thinking,
@@ -716,10 +734,14 @@ export class LlmConfigStore {
       baseUrl,
       apiKey,
       model,
-      temperature:
-        input.temperature === undefined
-          ? basis.temperature
-          : input.temperature,
+      contextWindow:
+        input.contextWindow === undefined
+          ? (basis.contextWindow ?? DEFAULT_CONTEXT_WINDOW)
+          : sanitizeTokenCount(input.contextWindow, DEFAULT_CONTEXT_WINDOW),
+      maxTokens:
+        input.maxTokens === undefined
+          ? (basis.maxTokens ?? DEFAULT_MAX_TOKENS)
+          : sanitizeTokenCount(input.maxTokens, DEFAULT_MAX_TOKENS),
       systemPrompt:
         input.systemPrompt === undefined
           ? basis.systemPrompt

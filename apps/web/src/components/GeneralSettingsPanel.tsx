@@ -100,26 +100,18 @@ export function GeneralSettingsPanel() {
     <div className="flex min-h-full flex-col">
       <header className="space-y-1 pb-7 pt-1">
         <h2 className="text-lg font-medium text-foreground">通用设置</h2>
-        <p className="text-sm leading-6 text-muted-foreground">
-          外观、新会话默认权限与沙箱状态；会话创建后权限仍可单独切换。
-        </p>
       </header>
 
       <div className="space-y-7">
         <Group
           title="外观"
-          meta={
-            <span className="font-mono text-[10px] text-muted-foreground/60">
-              仅当前浏览器
-            </span>
-          }
         >
           <div className="grid grid-cols-1 gap-2 p-3 min-[480px]:grid-cols-3">
             {(
               [
-                { value: "light", icon: Sun, label: "浅色", hint: "纯白背景" },
-                { value: "dark", icon: Moon, label: "深色", hint: "纯黑背景" },
-                { value: "system", icon: Monitor, label: "跟随系统", hint: "跟随系统外观" },
+                { value: "light", icon: Sun, label: "浅色" },
+                { value: "dark", icon: Moon, label: "深色" },
+                { value: "system", icon: Monitor, label: "跟随系统" },
               ] as const
             ).map((option) => {
               const Icon = option.icon;
@@ -130,7 +122,7 @@ export function GeneralSettingsPanel() {
                   type="button"
                   onClick={() => setTheme(option.value)}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                    "flex min-h-14 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors",
                     active
                       ? "border-primary/35 bg-primary/10"
                       : "border-border bg-background/60 hover:bg-muted/50",
@@ -145,9 +137,6 @@ export function GeneralSettingsPanel() {
                   <span className="min-w-0 flex-1">
                     <span className="block text-xs font-medium text-foreground">
                       {option.label}
-                    </span>
-                    <span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">
-                      {option.hint}
                     </span>
                   </span>
                   <span

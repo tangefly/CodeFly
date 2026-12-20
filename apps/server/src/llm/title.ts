@@ -100,16 +100,17 @@ export class SessionTitler {
         ? { enable_thinking: false }
         : undefined;
       const result = await this.deps.client.complete(
-        { ...config, temperature: 0.2, thinking: false },
+        { ...config, thinking: false },
         [
           { role: "system", content: TITLE_SYSTEM_PROMPT },
           { role: "user", content: prompt },
         ],
         AbortSignal.timeout(Math.min(config.timeoutMs, 15_000)),
         TITLE_MAX_TOKENS,
-        chatTemplateKwargs === undefined
-          ? undefined
-          : { chatTemplateKwargs },
+        {
+          temperature: 0.2,
+          ...(chatTemplateKwargs === undefined ? {} : { chatTemplateKwargs }),
+        },
       );
       const title = sanitizeTitle(result.content);
       if (title === "") return null;
