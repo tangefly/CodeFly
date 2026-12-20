@@ -9,6 +9,9 @@ import {
   SCHEDULE_PRIORITIES,
   SCHEDULE_TASK_STATUSES,
   SCHEDULE_TIMES_OF_DAY,
+  CHAT_IMAGE_DATA_URL_MAX_LENGTH,
+  CHAT_IMAGE_MAX_COUNT,
+  CHAT_IMAGE_MIME_TYPES,
 } from "./types.js";
 
 export const sandboxModeSchema = z.enum(SANDBOX_MODES);
@@ -179,9 +182,32 @@ export const mockChatSchema = z.object({
   message: z.string().min(1).max(8000),
 });
 
-export const chatSchema = z.object({
-  message: z.string().trim().min(1).max(50_000),
-});
+export const chatImageSchema = z
+  .object({
+    name: z.string().max(255).optional(),
+    mimeType: z.enum(CHAT_IMAGE_MIME_TYPES),
+    dataUrl: z
+      .string()
+      .max(CHAT_IMAGE_DATA_URL_MAX_LENGTH)
+      .regex(
+        /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/,
+        "expected a base64 raster image data URL",
+      ),
+  })
+  .refine(
+    (image) => image.dataUrl.startsWith(`data:${image.mimeType};base64,`),
+    { message: "image data URL must match its MIME type" },
+  );
+
+export const chatSchema = z
+  .object({
+    message: z.string().trim().max(50_000).default(""),
+    images: z.array(chatImageSchema).max(CHAT_IMAGE_MAX_COUNT).optional(),
+  })
+  .refine(
+    (value) => value.message.length > 0 || (value.images?.length ?? 0) > 0,
+    { message: "provide message text or at least one image" },
+  );
 
 /** The floating paper translator: one paragraph or selection at a time. */
 export const translateSchema = z.object({

@@ -60,7 +60,13 @@ export function registerPaperRunRoutes(
 
     try {
       if (!abort.signal.aborted) {
-        await deps.paper.run(session, body.message, abort.signal, emit);
+        await deps.paper.run(
+          session,
+          body.message,
+          abort.signal,
+          emit,
+          body.images,
+        );
         const titled = await waitForTitle(
           deps.titler.maybeTitle(id, body.message),
         );

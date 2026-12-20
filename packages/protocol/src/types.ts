@@ -119,6 +119,27 @@ export type ChatRole = "system" | "user" | "assistant" | "tool";
 
 export type ChatMessageStatus = "complete" | "streaming" | "error" | "cancelled";
 
+/** Raster formats accepted for user-provided multimodal input. */
+export const CHAT_IMAGE_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+] as const;
+export type ChatImageMimeType = (typeof CHAT_IMAGE_MIME_TYPES)[number];
+
+/** Keep clipboard drafts and JSON requests bounded to the existing body limit. */
+export const CHAT_IMAGE_MAX_COUNT = 4;
+export const CHAT_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+export const CHAT_IMAGE_DATA_URL_MAX_LENGTH = 3_000_000;
+
+/** A user image carried with a chat message. */
+export interface ChatImage {
+  name?: string;
+  mimeType: ChatImageMimeType;
+  dataUrl: string;
+}
+
 /** Tool calls emitted by the model for an assistant message. */
 export interface AgentToolCall {
   id: string;
@@ -251,6 +272,8 @@ export interface ChatMessageRecord {
   sessionId: string;
   role: ChatRole;
   content: string;
+  /** User messages can carry raster images alongside their text. */
+  images?: ChatImage[];
   status: ChatMessageStatus;
   error?: string;
   model?: string;

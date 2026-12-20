@@ -144,7 +144,13 @@ export function registerLlmRoutes(app: FastifyInstance, deps: LlmRouteDeps): voi
 
     try {
       if (!abort.signal.aborted) {
-        await deps.chat.chat(session, body.message, abort.signal, emit);
+        await deps.chat.chat(
+          session,
+          body.message,
+          abort.signal,
+          emit,
+          body.images,
+        );
         // Name the session after its first exchange once the turn is done.
         // The wait is bounded; a slow title still persists in the background.
         const titled = await waitForTitle(

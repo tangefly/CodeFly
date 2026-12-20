@@ -1,6 +1,7 @@
 import type {
   AgentEvent,
   AgentToolCall,
+  ChatImage,
   ChatMessageRecord,
   PaperSession,
 } from "@codefly/protocol";
@@ -91,6 +92,7 @@ export class PaperService {
     content: string,
     clientSignal: AbortSignal,
     emit: (event: AgentEvent) => void,
+    images: readonly ChatImage[] = [],
   ): Promise<void> {
     this.assertReady(session.id);
     if (clientSignal.aborted) return;
@@ -130,6 +132,7 @@ export class PaperService {
       content,
       clientSignal,
       emit,
+      images,
     );
   }
 

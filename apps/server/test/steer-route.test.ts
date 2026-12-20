@@ -115,4 +115,27 @@ describe("POST /api/sessions/:id/steer", () => {
       error: { code: "STEER_UNSUPPORTED" },
     });
   });
+
+  it("persists images when steering", async () => {
+    steerInbox.open(agentId);
+    const image = {
+      name: "pixel.png",
+      mimeType: "image/png",
+      dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+    } as const;
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/sessions/${agentId}/steer`,
+      payload: { message: "", images: [image] },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as {
+      accepted: boolean;
+      message: { images?: unknown };
+    };
+    expect(body.accepted).toBe(true);
+    expect(body.message.images).toEqual([image]);
+    expect(steerInbox.take(agentId)[0]?.images).toEqual([image]);
+  });
 });

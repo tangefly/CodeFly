@@ -6,7 +6,12 @@ import {
   useAppStore,
   type ChatMessage,
 } from "../../lib/store.js";
+import {
+  handleComposerPaste,
+  useComposerImages,
+} from "../../lib/composer-images.js";
 import { cn } from "../../lib/utils.js";
+import { ComposerImageRail } from "../ComposerImageRail.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
 import { ModelSelect } from "../ModelSelect.js";
 import { SessionHero } from "../SessionHero.js";
@@ -22,9 +27,19 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
   const openLlmSettings = useAppStore((state) => state.openLlmSettings);
   const llmSettings = useAppStore((state) => state.llmSettings);
   const chatBusy = useAppStore((state) => state.chatBusy);
+  const notify = useAppStore((state) => state.notify);
 
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const {
+    images: composerImages,
+    pending: imagesPending,
+    isPending: imagesPendingRef,
+    addFiles,
+    remove: removeImage,
+    clear: clearImages,
+    imageInputs,
+  } = useComposerImages((message) => notify("error", message));
 
   const ready = Boolean(llmSettings?.configured);
   const streaming = session ? Boolean(chatBusy[session.id]) : false;
@@ -33,7 +48,9 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
   const reserveQuestionNav =
     Boolean(session) &&
     messages.filter(
-      (message) => message.kind === "user" && message.text.trim() !== "",
+      (message) =>
+        message.kind === "user" &&
+        (message.text.trim() !== "" || (message.images?.length ?? 0) > 0),
     ).length >= 2;
 
   useEffect(() => {
@@ -45,15 +62,18 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
 
   const submit = (): void => {
     const value = text.trim();
-    if (!value || !session) return;
+    if ((!value && composerImages.length === 0) || !session) return;
+    if (imagesPendingRef()) return;
     if (!ready) {
       openLlmSettings();
       return;
     }
     if (streaming) return;
 
-    void sendChat(value);
+    const images = imageInputs();
+    void sendChat(value, images);
     setText("");
+    clearImages();
     const element = textareaRef.current;
     if (element) element.style.height = "auto";
   };
@@ -86,6 +106,7 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
           }}
           className="rounded-2xl border border-border bg-card/70 shadow-sm transition-colors focus-within:border-primary/35"
         >
+          <ComposerImageRail images={composerImages} onRemove={removeImage} />
           <div className="flex items-start gap-2 px-3 pt-2.5">
             <span className="mt-1.5 select-none font-mono text-xs text-primary/70">
               ›
@@ -94,8 +115,10 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
               ref={textareaRef}
               value={text}
               rows={1}
+              data-composer-input
               disabled={!session || !ready}
               onChange={(event) => setText(event.target.value)}
+              onPaste={(event) => handleComposerPaste(event, addFiles)}
               onKeyDown={(event) => {
                 if (
                   event.key === "Enter" &&
@@ -116,7 +139,12 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
               <ModelSelect />
               <ComposerSendButton
                 busy={streaming}
-                disabled={!session || !text.trim() || !ready}
+                disabled={
+                  !session ||
+                  (!text.trim() && composerImages.length === 0) ||
+                  imagesPending > 0 ||
+                  !ready
+                }
                 label="发送"
                 onStop={cancelChat}
               />

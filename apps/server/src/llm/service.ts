@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type {
   ChatEvent,
+  ChatImage,
   ChatMessageRecord,
   ChatUsage,
   LlmTestInput,
@@ -11,6 +12,7 @@ import type {
 import type { AuditLog } from "../audit/log.js";
 import { AppError } from "../http/errors.js";
 import { LlmError, redactSecret, type LlmChatMessage, type LlmClientLike } from "./client.js";
+import { messageContent } from "./content.js";
 import {
   DEFAULT_SYSTEM_PROMPT,
   normalizeBaseUrl,
@@ -58,14 +60,18 @@ function buildContext(
   systemPrompt: string,
   prior: ChatMessageRecord[],
   userContent: string,
+  images: readonly ChatImage[] = [],
 ): LlmChatMessage[] {
   const baseSystem = systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT;
   const picked: LlmChatMessage[] = [];
 
   for (const message of prior) {
     if (message.role !== "user" && message.role !== "assistant") continue;
-    if (message.content.trim() === "") continue;
-    picked.push({ role: message.role, content: message.content });
+    if (message.content.trim() === "" && (message.images?.length ?? 0) === 0) continue;
+    picked.push({
+      role: message.role,
+      content: messageContent(message.content, message.images),
+    });
   }
 
   // Some providers require the first non-system message to be a user turn.
@@ -74,7 +80,7 @@ function buildContext(
   return [
     { role: "system", content: baseSystem },
     ...picked,
-    { role: "user", content: userContent },
+    { role: "user", content: messageContent(userContent, images) },
   ];
 }
 
@@ -125,6 +131,7 @@ export class ChatService {
     content: string,
     clientSignal: AbortSignal,
     emit: (event: ChatEvent) => void,
+    images: readonly ChatImage[] = [],
   ): Promise<void> {
     this.assertReady(session.id);
     if (clientSignal.aborted) return;
@@ -143,6 +150,9 @@ export class ChatService {
       sessionId: session.id,
       role: "user",
       content,
+      ...(images.length > 0
+        ? { images: images.map((image) => ({ ...image })) }
+        : {}),
       status: "complete",
       createdAt: now,
       updatedAt: now,
@@ -165,7 +175,12 @@ export class ChatService {
       await this.deps.messages.appendMany(session.id, [userMessage, assistantMessage]);
       emit({ type: "chat.started", userMessage, assistantMessage });
 
-      const context = buildContext(loadChatSystemPrompt(), prior, content);
+      const context = buildContext(
+        loadChatSystemPrompt(),
+        prior,
+        content,
+        images,
+      );
 
       // Inactivity timeout: re-arm whenever the provider produces output, so
       // a long thinking phase that keeps streaming is never cut off.

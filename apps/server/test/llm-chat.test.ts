@@ -3,7 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ChatEvent, ChatMessageRecord, Session } from "@codefly/protocol";
+import type {
+  ChatEvent,
+  ChatImage,
+  ChatMessageRecord,
+  Session,
+} from "@codefly/protocol";
 import type { AuditLog } from "../src/audit/log.js";
 import {
   LlmError,
@@ -463,5 +468,34 @@ describe("ChatService", () => {
     } catch (error) {
       expect(error).toMatchObject({ code: "LLM_NOT_CONFIGURED" });
     }
+  });
+
+  it("sends and persists an image-only user turn", async () => {
+    const image: ChatImage = {
+      name: "pixel.png",
+      mimeType: "image/png",
+      dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+    };
+    const events: ChatEvent[] = [];
+    await service.chat(
+      session,
+      "",
+      new AbortController().signal,
+      (event) => events.push(event),
+      [image],
+    );
+
+    expect(messageStore.list(session.id)[0]).toMatchObject({
+      role: "user",
+      content: "",
+      images: [image],
+    });
+    expect(client.calls[0]?.messages.at(-1)).toEqual({
+      role: "user",
+      content: [
+        { type: "image_url", image_url: { url: image.dataUrl } },
+      ],
+    });
+    expect(events[0]?.type).toBe("chat.started");
   });
 });

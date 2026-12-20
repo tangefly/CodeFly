@@ -88,7 +88,11 @@ export function registerSessionRoutes(
       );
     }
     const body = chatSchema.parse(request.body);
-    const message = await deps.steerInbox.enqueue(id, body.message);
+    const message = await deps.steerInbox.enqueue(
+      id,
+      body.message,
+      body.images,
+    );
     if (message === null) return { accepted: false as const };
     return { accepted: true as const, message };
   });

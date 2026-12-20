@@ -36,7 +36,8 @@ export function ChatConversation() {
     () =>
       messages.filter(
         (message): message is UserMessage =>
-          message.kind === "user" && message.text.trim() !== "",
+          message.kind === "user" &&
+          (message.text.trim() !== "" || (message.images?.length ?? 0) > 0),
       ),
     [messages],
   );
@@ -188,7 +189,10 @@ export function ChatConversation() {
           className="absolute right-3 top-1/2 z-20 hidden max-h-[70%] -translate-y-1/2 flex-col items-end gap-1 overflow-y-auto overflow-x-hidden py-1 md:flex"
         >
           {questions.map((question, index) => {
-            const preview = question.text.replace(/\s+/g, " ").trim();
+            const preview =
+              question.text.replace(/\s+/g, " ").trim() ||
+              question.images?.[0]?.name ||
+              "图片";
             const active = question.id === activeQuestionId;
             return (
               <button

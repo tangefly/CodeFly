@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import type { ChatImage } from "@codefly/protocol";
 import {
   AlertTriangle,
   Brain,
@@ -11,6 +12,7 @@ import {
 import type { ChatMessage } from "../lib/store.js";
 import { formatTokens } from "../lib/token-stats.js";
 import { cn, formatDuration } from "../lib/utils.js";
+import { ImageGallery } from "./ImageGallery.js";
 import { MarkdownRenderer } from "./MarkdownRenderer.js";
 import { ProcessRow } from "./ProcessRow.js";
 import { ToolCard } from "./ToolCard.js";
@@ -45,7 +47,15 @@ const USER_MESSAGE_LINE_HEIGHT = 24;
 const USER_MESSAGE_FADE_MASK =
   "linear-gradient(to bottom, black calc(100% - 40px), transparent 100%)";
 
-function UserMessage({ id, text }: { id: string; text: string }) {
+function UserMessage({
+  id,
+  text,
+  images = [],
+}: {
+  id: string;
+  text: string;
+  images?: readonly ChatImage[];
+}) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
@@ -77,24 +87,27 @@ function UserMessage({ id, text }: { id: string; text: string }) {
       .catch(() => undefined);
   };
 
-  const collapsed = overflowing && !expanded;
+  const collapsed = overflowing && !expanded && images.length === 0;
+  const hasText = text.trim() !== "";
 
   return (
     <div className="group flex justify-end gap-1">
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={copied ? "已复制消息" : "复制消息"}
-        title={copied ? "已复制" : "复制消息"}
-        onClick={copy}
-        className="mt-1 h-6 w-6 shrink-0 text-muted-foreground/70 opacity-100 transition-opacity focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-      >
-        {copied ? (
-          <Check className="h-3 w-3 text-primary" />
-        ) : (
-          <Copy className="h-3 w-3" />
-        )}
-      </Button>
+      {hasText ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={copied ? "已复制消息" : "复制消息"}
+          title={copied ? "已复制" : "复制消息"}
+          onClick={copy}
+          className="mt-1 h-6 w-6 shrink-0 text-muted-foreground/70 opacity-100 transition-opacity focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+        >
+          {copied ? (
+            <Check className="h-3 w-3 text-primary" />
+          ) : (
+            <Copy className="h-3 w-3" />
+          )}
+        </Button>
+      ) : null}
       <div className="relative max-w-[86%]">
         {/* Bubble background lives on its own layer so the rounded edge stays
             crisp while only the text fades at the bottom. */}
@@ -107,6 +120,7 @@ function UserMessage({ id, text }: { id: string; text: string }) {
           data-user-message-id={id}
           className={cn(
             "relative whitespace-pre-wrap break-words px-3.5 py-2 text-[14px] leading-6 text-foreground",
+            images.length > 0 && "space-y-2",
             collapsed && "overflow-hidden"
           )}
           style={
@@ -119,9 +133,10 @@ function UserMessage({ id, text }: { id: string; text: string }) {
               : undefined
           }
         >
+          <ImageGallery images={images} />
           {text}
         </div>
-        {overflowing ? (
+        {overflowing && images.length === 0 ? (
           <button
             type="button"
             onClick={() => setExpanded((value) => !value)}
@@ -204,7 +219,13 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   if (message.kind === "user") {
-    return <UserMessage id={message.id} text={message.text} />;
+    return (
+      <UserMessage
+        id={message.id}
+        text={message.text}
+        images={message.images}
+      />
+    );
   }
 
   const hasReasoning = Boolean(message.reasoning?.trim());

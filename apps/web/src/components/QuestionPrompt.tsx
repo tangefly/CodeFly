@@ -66,7 +66,9 @@ export function QuestionPrompt() {
   // including the question-navigation gutter both reserve at md+.
   const reserveQuestionNav =
     messages.filter(
-      (message) => message.kind === "user" && message.text.trim() !== "",
+      (message) =>
+        message.kind === "user" &&
+        (message.text.trim() !== "" || (message.images?.length ?? 0) > 0),
     ).length >= 2;
 
   const total = pending.questions.length;

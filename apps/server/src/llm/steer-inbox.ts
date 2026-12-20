@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ChatMessageRecord } from "@codefly/protocol";
+import type { ChatImage, ChatMessageRecord } from "@codefly/protocol";
 import type { MessageStore } from "./messages.js";
 
 /** The messages queued for the run currently open on one session. */
@@ -45,6 +45,7 @@ export class SteerInbox implements SteerInboxLike {
   async enqueue(
     sessionId: string,
     content: string,
+    images: readonly ChatImage[] = [],
   ): Promise<ChatMessageRecord | null> {
     const run = this.runs.get(sessionId);
     if (run === undefined) return null;
@@ -55,6 +56,9 @@ export class SteerInbox implements SteerInboxLike {
       sessionId,
       role: "user",
       content,
+      ...(images.length > 0
+        ? { images: images.map((image) => ({ ...image })) }
+        : {}),
       status: "complete",
       createdAt: now,
       updatedAt: now,

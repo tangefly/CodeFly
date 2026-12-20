@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { QueuedMessage } from "../lib/store.js";
 import { cn } from "../lib/utils.js";
+import { ImageGallery } from "./ImageGallery.js";
 
 /**
  * dsh's queue glyph: a circular arrow around two short lines.
@@ -87,6 +88,7 @@ export function ComposerQueue({
   const [busyId, setBusyId] = useState<string | null>(null);
   const listId = useId();
   const count = items.length;
+  const editingItem = items.find((item) => item.id === editingId);
 
   useEffect(() => {
     if (count === 0 && !collapsed) setCollapsed(true);
@@ -118,7 +120,11 @@ export function ComposerQueue({
 
   const saveEdit = (): void => {
     const text = draft.trim();
-    if (editingId === null || text === "") return;
+    if (
+      editingId === null ||
+      (text === "" && (editingItem?.images?.length ?? 0) === 0)
+    )
+      return;
     onEdit(editingId, text);
     setEditingId(null);
   };
@@ -195,12 +201,15 @@ export function ComposerQueue({
                   className="max-h-24 min-w-0 flex-1 resize-none rounded-md bg-muted/40 px-2 py-1 text-[13px] leading-5 text-foreground outline-none ring-1 ring-primary/30"
                 />
               ) : (
-                <span
-                  className="min-w-0 flex-1 truncate text-[13px] leading-5 text-foreground/80"
-                  title={item.text}
-                >
-                  {item.text}
-                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <ImageGallery images={item.images ?? []} />
+                  <span
+                    className="block truncate text-[13px] leading-5 text-foreground/80"
+                    title={item.text || "图片"}
+                  >
+                    {item.text || (item.images?.length ? "图片" : "")}
+                  </span>
+                </div>
               )}
 
               <div className="flex shrink-0 items-center gap-2">
@@ -210,7 +219,10 @@ export function ComposerQueue({
                       type="button"
                       aria-label="保存排队消息"
                       title="保存"
-                      disabled={draft.trim() === ""}
+                      disabled={
+                        draft.trim() === "" &&
+                        (editingItem?.images?.length ?? 0) === 0
+                      }
                       onClick={saveEdit}
                       className={ACTION}
                     >

@@ -12,6 +12,7 @@ import type {
   ApprovalRequest,
   AuditEvent,
   ChatEvent,
+  ChatImage,
   ChatMessageRecord,
   ChatSession,
   ChatUsage,
@@ -60,6 +61,7 @@ interface BaseMessage {
 export interface UserMessage extends BaseMessage {
   kind: "user";
   text: string;
+  images?: ChatImage[];
 }
 
 export interface AssistantMessage extends BaseMessage {
@@ -104,6 +106,7 @@ export interface SystemMessage extends BaseMessage {
 export interface QueuedMessage {
   id: string;
   text: string;
+  images?: ChatImage[];
   createdAt: number;
 }
 
@@ -266,16 +269,16 @@ export interface AppState {
     questionId: string,
     answers: AgentQuestionAnswer[],
   ): Promise<void>;
-  sendChat(text: string): Promise<void>;
+  sendChat(text: string, images?: readonly ChatImage[]): Promise<void>;
   cancelChat(): void;
-  sendAgent(text: string): Promise<void>;
+  sendAgent(text: string, images?: readonly ChatImage[]): Promise<void>;
   cancelAgent(): void;
-  sendPaper(text: string): Promise<void>;
+  sendPaper(text: string, images?: readonly ChatImage[]): Promise<void>;
   cancelPaper(): void;
-  sendSchedule(text: string): Promise<void>;
+  sendSchedule(text: string, images?: readonly ChatImage[]): Promise<void>;
   cancelSchedule(): void;
   /** Queue a draft above the composer instead of sending it now. */
-  queueDraft(text: string): void;
+  queueDraft(text: string, images?: readonly ChatImage[]): void;
   /** Drop one queued message. */
   removeQueuedMessage(id: string): void;
   /** Rewrite one queued message in place. */
@@ -494,7 +497,13 @@ function storedToUi(record: ChatMessageRecord, live = false): ChatMessage | null
   const parsed = Date.parse(record.createdAt);
   const createdAt = Number.isNaN(parsed) ? Date.now() : parsed;
   if (record.role === "user") {
-    return { id: record.id, kind: "user", text: record.content, createdAt };
+    return {
+      id: record.id,
+      kind: "user",
+      text: record.content,
+      images: record.images,
+      createdAt,
+    };
   }
   if (record.role === "assistant") {
     const interrupted = record.status === "streaming" && !live;
@@ -635,9 +644,9 @@ export const useAppStore = create<AppState>()((set, get) => {
         [sessionId]: (current.queuedMessages[sessionId] ?? []).slice(1),
       },
     }));
-    if (session.kind === "agent") void get().sendAgent(next.text);
-    else if (session.kind === "paper") void get().sendPaper(next.text);
-    else void get().sendSchedule(next.text);
+    if (session.kind === "agent") void get().sendAgent(next.text, next.images);
+    else if (session.kind === "paper") void get().sendPaper(next.text, next.images);
+    else void get().sendSchedule(next.text, next.images);
   };
 
   /**
@@ -647,6 +656,7 @@ export const useAppStore = create<AppState>()((set, get) => {
   const streamToolRun = async (
     kind: "agent" | "paper" | "schedule",
     text: string,
+    images: readonly ChatImage[] = [],
   ): Promise<void> => {
     const state = get();
     const sessionId = state.currentSessionId;
@@ -654,7 +664,7 @@ export const useAppStore = create<AppState>()((set, get) => {
     const session = state.sessions.find((candidate) => candidate.id === sessionId);
     if (!session || session.kind !== kind) return;
     const content = text.trim();
-    if (!content) return;
+    if (!content && images.length === 0) return;
 
     if (!state.llmSettings?.configured) {
       get().notify(
@@ -713,7 +723,10 @@ export const useAppStore = create<AppState>()((set, get) => {
       await streamSse<AgentEvent>({
         url: `/api/sessions/${sessionId}/${kind}`,
         method: "POST",
-        body: { message: content },
+        body: {
+          message: content,
+          ...(images.length > 0 ? { images: [...images] } : {}),
+        },
         signal: controller.signal,
         onEvent: (event) => {
           switch (event.type) {
@@ -956,12 +969,15 @@ export const useAppStore = create<AppState>()((set, get) => {
    * transcript shows it right away. Returns false when the turn has already
    * ended.
    */
-  const steerRun = async (text: string): Promise<boolean> => {
+  const steerRun = async (
+    text: string,
+    images: readonly ChatImage[] = [],
+  ): Promise<boolean> => {
     const sessionId = get().currentSessionId;
     const content = text.trim();
-    if (!sessionId || !content) return false;
+    if (!sessionId || (!content && images.length === 0)) return false;
     try {
-      const result = await api.steerRun(sessionId, content);
+      const result = await api.steerRun(sessionId, content, images);
       if (!result.accepted) return false;
       set((current) =>
         upsertStoredMessage(current, sessionId, result.message),
@@ -1448,14 +1464,14 @@ export const useAppStore = create<AppState>()((set, get) => {
     }
   },
 
-  sendChat: async (text: string) => {
+  sendChat: async (text: string, images: readonly ChatImage[] = []) => {
     const state = get();
     const sessionId = state.currentSessionId;
     if (!sessionId) return;
     const session = state.sessions.find((candidate) => candidate.id === sessionId);
     if (!session || session.kind !== "chat") return;
     const content = text.trim();
-    if (!content) return;
+    if (!content && images.length === 0) return;
 
     if (!state.llmSettings?.configured) {
       get().notify("info", "聊天需要先配置模型 API");
@@ -1487,7 +1503,10 @@ export const useAppStore = create<AppState>()((set, get) => {
       await streamSse<ChatEvent>({
         url: `/api/sessions/${sessionId}/chat`,
         method: "POST",
-        body: { message: content },
+        body: {
+          message: content,
+          ...(images.length > 0 ? { images: [...images] } : {}),
+        },
         signal: controller.signal,
         onEvent: (event) => {
           if (event.type === "chat.started") {
@@ -1740,7 +1759,8 @@ export const useAppStore = create<AppState>()((set, get) => {
     return api.testSearch(input);
   },
 
-  sendAgent: (text: string) => streamToolRun("agent", text),
+  sendAgent: (text: string, images: readonly ChatImage[] = []) =>
+    streamToolRun("agent", text, images),
 
   cancelAgent: () => {
     const sessionId = get().currentSessionId;
@@ -1751,7 +1771,8 @@ export const useAppStore = create<AppState>()((set, get) => {
     agentAborters.get(sessionId)?.abort();
   },
 
-  sendPaper: (text: string) => streamToolRun("paper", text),
+  sendPaper: (text: string, images: readonly ChatImage[] = []) =>
+    streamToolRun("paper", text, images),
 
   cancelPaper: () => {
     const sessionId = get().currentSessionId;
@@ -1760,7 +1781,8 @@ export const useAppStore = create<AppState>()((set, get) => {
     paperAborters.get(sessionId)?.abort();
   },
 
-  sendSchedule: (text: string) => streamToolRun("schedule", text),
+  sendSchedule: (text: string, images: readonly ChatImage[] = []) =>
+    streamToolRun("schedule", text, images),
 
   cancelSchedule: () => {
     const sessionId = get().currentSessionId;
@@ -1769,19 +1791,30 @@ export const useAppStore = create<AppState>()((set, get) => {
     scheduleAborters.get(sessionId)?.abort();
   },
 
-  queueDraft: (text: string) => {
+  queueDraft: (text: string, images: readonly ChatImage[] = []) => {
     const sessionId = get().currentSessionId;
     const content = text.trim();
     const session = get().sessions.find(
       (candidate) => candidate.id === sessionId,
     );
-    if (!sessionId || !session || session.kind === "chat" || !content) return;
+    if (
+      !sessionId ||
+      !session ||
+      session.kind === "chat" ||
+      (!content && images.length === 0)
+    )
+      return;
     set((current) => ({
       queuedMessages: {
         ...current.queuedMessages,
         [sessionId]: [
           ...(current.queuedMessages[sessionId] ?? []),
-          { id: uid(), text: content, createdAt: Date.now() },
+          {
+            id: uid(),
+            text: content,
+            ...(images.length > 0 ? { images: [...images] } : {}),
+            createdAt: Date.now(),
+          },
         ],
       },
     }));
@@ -1803,7 +1836,11 @@ export const useAppStore = create<AppState>()((set, get) => {
   editQueuedMessage: (id: string, text: string) => {
     const sessionId = get().currentSessionId;
     const content = text.trim();
-    if (!sessionId || !content) return;
+    if (!sessionId) return;
+    const item = (get().queuedMessages[sessionId] ?? []).find(
+      (message) => message.id === id,
+    );
+    if (!item || (!content && (item.images?.length ?? 0) === 0)) return;
     set((current) => ({
       queuedMessages: {
         ...current.queuedMessages,
@@ -1849,7 +1886,7 @@ export const useAppStore = create<AppState>()((set, get) => {
     }));
 
     if (busy) {
-      if (await steerRun(item.text)) return true;
+      if (await steerRun(item.text, item.images)) return true;
       // The turn ended between the click and the request: put it back so it
       // can be sent as the next turn instead of being dropped.
       set((current) => ({
@@ -1862,9 +1899,9 @@ export const useAppStore = create<AppState>()((set, get) => {
       return false;
     }
 
-    if (session.kind === "agent") await get().sendAgent(item.text);
-    else if (session.kind === "paper") await get().sendPaper(item.text);
-    else await get().sendSchedule(item.text);
+    if (session.kind === "agent") await get().sendAgent(item.text, item.images);
+    else if (session.kind === "paper") await get().sendPaper(item.text, item.images);
+    else await get().sendSchedule(item.text, item.images);
     return true;
   },
 

@@ -3,6 +3,7 @@ import type {
   AgentSession,
   AgentToolCall,
   AgentToolName,
+  ChatImage,
 } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
 import type { ApprovalService } from "../approval/service.js";
@@ -99,6 +100,7 @@ export class AgentService {
     content: string,
     clientSignal: AbortSignal,
     emit: (event: AgentEvent) => void,
+    images: readonly ChatImage[] = [],
   ): Promise<void> {
     this.assertReady(session.id);
     if (clientSignal.aborted) return;
@@ -144,6 +146,7 @@ export class AgentService {
       content,
       clientSignal,
       emit,
+      images,
     );
   }
 

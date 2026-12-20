@@ -4,6 +4,7 @@ import type {
   AgentSettingsPublic,
   ApprovalDecision,
   AuditEvent,
+  ChatImage,
   ChatMessageRecord,
   HealthResponse,
   LlmSettingsInput,
@@ -145,10 +146,14 @@ export const api = {
   steerRun(
     sessionId: string,
     message: string,
+    images: readonly ChatImage[] = [],
   ): Promise<{ accepted: false } | { accepted: true; message: ChatMessageRecord }> {
     return request(`/api/sessions/${sessionId}/steer`, {
       method: "POST",
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({
+        message,
+        ...(images.length > 0 ? { images: [...images] } : {}),
+      }),
     });
   },
 

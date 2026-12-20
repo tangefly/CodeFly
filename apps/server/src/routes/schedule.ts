@@ -90,7 +90,13 @@ export function registerScheduleRunRoutes(
 
     try {
       if (!abort.signal.aborted) {
-        await deps.schedule.run(session, body.message, abort.signal, emit);
+        await deps.schedule.run(
+          session,
+          body.message,
+          abort.signal,
+          emit,
+          body.images,
+        );
         const titled = await waitForTitle(
           deps.titler.maybeTitle(id, body.message),
         );

@@ -116,7 +116,13 @@ export function registerAgentRoutes(
 
     try {
       if (!abort.signal.aborted) {
-        await deps.agent.run(session, body.message, abort.signal, emit);
+        await deps.agent.run(
+          session,
+          body.message,
+          abort.signal,
+          emit,
+          body.images,
+        );
         // Name the session after its first exchange once the run is done.
         const titled = await waitForTitle(
           deps.titler.maybeTitle(id, body.message),

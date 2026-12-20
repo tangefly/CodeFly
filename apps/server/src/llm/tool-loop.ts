@@ -3,6 +3,7 @@ import type {
   AgentEvent,
   AgentToolCall,
   AgentToolMeta,
+  ChatImage,
   ChatMessageRecord,
 } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
@@ -15,6 +16,7 @@ import {
   type LlmStreamResult,
   type LlmToolDefinition,
 } from "./client.js";
+import { messageContent } from "./content.js";
 import type { LlmInternalConfig } from "./config-store.js";
 import type { MessageStore } from "./messages.js";
 import { computeMessageCost } from "./pricing.js";
@@ -91,6 +93,7 @@ export async function runToolLoop(
   content: string,
   clientSignal: AbortSignal,
   emit: (event: AgentEvent) => void,
+  images: readonly ChatImage[] = [],
 ): Promise<void> {
   if (clientSignal.aborted) return;
 
@@ -113,7 +116,10 @@ export async function runToolLoop(
   const deliverSteers = (): boolean => {
     const steered = profile.steerInbox?.take(profile.sessionId) ?? [];
     for (const message of steered) {
-      conversation.push({ role: "user", content: message.content });
+      conversation.push({
+        role: "user",
+        content: messageContent(message.content, message.images),
+      });
       emit({ type: "agent.steered", message });
     }
     return steered.length > 0;
@@ -125,6 +131,9 @@ export async function runToolLoop(
     sessionId: profile.sessionId,
     role: "user",
     content,
+    ...(images.length > 0
+      ? { images: images.map((image) => ({ ...image })) }
+      : {}),
     status: "complete",
     createdAt: now,
     updatedAt: now,
@@ -138,7 +147,10 @@ export async function runToolLoop(
   try {
     await profile.messages.appendMany(profile.sessionId, [userMessage]);
     emit({ type: "agent.started", userMessage });
-    conversation.push({ role: "user", content });
+    conversation.push({
+      role: "user",
+      content: messageContent(content, images),
+    });
 
     for (
       let step = 0;
@@ -622,8 +634,11 @@ export function recordsToLlmMessages(
   const messages: LlmChatMessage[] = [];
   for (const record of records) {
     if (record.role === "user") {
-      if (record.content.trim() !== "") {
-        messages.push({ role: "user", content: record.content });
+      if (record.content.trim() !== "" || (record.images?.length ?? 0) > 0) {
+        messages.push({
+          role: "user",
+          content: messageContent(record.content, record.images),
+        });
       }
       continue;
     }

@@ -7,11 +7,16 @@ import {
   type ChatMessage,
   type QueuedMessage,
 } from "../../lib/store.js";
+import { ComposerImageRail } from "../ComposerImageRail.js";
 import { ComposerQueue } from "../ComposerQueue.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
 import { ModelSelect } from "../ModelSelect.js";
 import { SessionHero } from "../SessionHero.js";
 import { UsageBar } from "../UsageBar.js";
+import {
+  handleComposerPaste,
+  useComposerImages,
+} from "../../lib/composer-images.js";
 import { cn } from "../../lib/utils.js";
 
 const EMPTY: ChatMessage[] = [];
@@ -34,8 +39,18 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
       (session ? state.queuedMessages[session.id] : undefined) ?? EMPTY_QUEUE,
   );
 
+  const notify = useAppStore((state) => state.notify);
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const {
+    images: composerImages,
+    pending: imagesPending,
+    isPending: imagesPendingRef,
+    addFiles,
+    remove: removeImage,
+    clear: clearImages,
+    imageInputs,
+  } = useComposerImages((message) => notify("error", message));
 
   const ready = Boolean(llmSettings?.configured);
   const streaming = session ? Boolean(paperBusy[session.id]) : false;
@@ -44,7 +59,9 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
   const reserveQuestionNav =
     Boolean(session) &&
     messages.filter(
-      (message) => message.kind === "user" && message.text.trim() !== "",
+      (message) =>
+        message.kind === "user" &&
+        (message.text.trim() !== "" || (message.images?.length ?? 0) > 0),
     ).length >= 2;
 
   useEffect(() => {
@@ -56,21 +73,25 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
 
   const submit = (): void => {
     const value = text.trim();
-    if (!value || !session) return;
+    if ((!value && composerImages.length === 0) || !session) return;
+    if (imagesPendingRef()) return;
     if (!ready) {
       openLlmSettings();
       return;
     }
+    const images = imageInputs();
     if (streaming) {
-      queueDraft(value);
+      queueDraft(value, images);
       setText("");
+      clearImages();
       const element = textareaRef.current;
       if (element) element.style.height = "auto";
       return;
     }
 
-    void sendPaper(value);
+    void sendPaper(value, images);
     setText("");
+    clearImages();
     const element = textareaRef.current;
     if (element) element.style.height = "auto";
   };
@@ -114,6 +135,7 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
             queued.length > 0 ? "relative bg-card" : "bg-card/70",
           )}
         >
+          <ComposerImageRail images={composerImages} onRemove={removeImage} />
           <div className="flex items-start gap-2 px-3 pt-2.5">
             <span className="mt-1.5 select-none font-mono text-xs text-primary/70">
               ›
@@ -122,8 +144,10 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
               ref={textareaRef}
               value={text}
               rows={1}
+              data-composer-input
               disabled={!session || !ready}
               onChange={(event) => setText(event.target.value)}
+              onPaste={(event) => handleComposerPaste(event, addFiles)}
               onKeyDown={(event) => {
                 if (
                   event.key === "Enter" &&
@@ -144,8 +168,16 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
               <ModelSelect />
               <ComposerSendButton
                 busy={streaming}
-                queueable={streaming && text.trim() !== ""}
-                disabled={!session || !text.trim() || !ready}
+                queueable={
+                  streaming &&
+                  (text.trim() !== "" || composerImages.length > 0)
+                }
+                disabled={
+                  !session ||
+                  (!text.trim() && composerImages.length === 0) ||
+                  imagesPending > 0 ||
+                  !ready
+                }
                 label="发送"
                 onStop={cancelPaper}
               />
