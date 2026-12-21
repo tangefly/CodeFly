@@ -66,6 +66,26 @@ describe("TurnActivity completed disclosure", () => {
     expect(html).not.toContain("已完成，用时");
   });
 
+  it("shows completed duration for reasoning-only turns", () => {
+    const reasoningStep: AssistantMessage = {
+      ...finalMessage,
+      id: "assistant-1__process",
+      text: "",
+      reasoning: "thinking",
+      durationMs: 3200,
+    };
+    const html = renderToStaticMarkup(
+      createElement(TurnActivity, {
+        messages: [reasoningStep],
+        final: { ...finalMessage, durationMs: 3200 },
+        busy: false,
+      }),
+    );
+
+    expect(html).toContain("已完成，用时 3秒");
+    expect(html).not.toContain("工作过程");
+  });
+
   it("does not treat a recoverable tool error as a failed turn", () => {
     const html = renderActivity(
       [{ ...toolMessage, status: "error", content: "failed" }],

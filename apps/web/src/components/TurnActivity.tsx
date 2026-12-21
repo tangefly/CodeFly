@@ -81,7 +81,20 @@ export function TurnActivity({
     startedAt !== undefined && endedAt !== undefined
       ? Math.max(0, endedAt - startedAt)
       : 0;
-  const durationMs = wallClockMs > 0 ? wallClockMs : toolDurationMs;
+  // Reasoning-only turns have a single assistant step, so their timestamps
+  // span no time; fall back to the provider-reported request duration.
+  const reportedDurationMs = Math.max(
+    final?.durationMs ?? 0,
+    ...messages.map((message) =>
+      message.kind === "assistant" ? (message.durationMs ?? 0) : 0,
+    ),
+  );
+  const durationMs =
+    wallClockMs > 0
+      ? wallClockMs
+      : toolDurationMs > 0
+        ? toolDurationMs
+        : reportedDurationMs;
 
   // A turn is settled once its final answer finished streaming. While the run
   // is still active but between steps (no final message yet), it stays open so

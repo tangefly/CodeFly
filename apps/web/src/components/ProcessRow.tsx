@@ -79,7 +79,7 @@ export function ProcessRow({
       <span
         className={cn(
           "shrink-0 text-[13px] leading-5",
-          running && "cf-shimmer-text text-link",
+          running && "cf-shimmer-text",
           cancelled && "text-muted-foreground/60",
           titleClassName,
         )}
@@ -96,7 +96,7 @@ export function ProcessRow({
             title={summary}
             className={cn(
               "min-w-0 flex-1 truncate text-[13px] leading-5 text-muted-foreground/75",
-              running && "cf-shimmer-text text-link",
+              running && "cf-shimmer-text",
               status === "error" && "text-danger/90",
               cancelled && "text-muted-foreground/50",
             )}

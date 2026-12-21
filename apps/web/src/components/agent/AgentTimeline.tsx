@@ -73,20 +73,23 @@ function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
         : undefined;
     const activity = run.filter((_, cursor) => cursor !== answerIndex);
     const hasTools = activity.some((entry) => entry.kind === "tool");
+    const hasReasoning =
+      Boolean(answer?.reasoning?.trim()) ||
+      activity.some(
+        (entry) => entry.kind === "assistant" && Boolean(entry.reasoning?.trim()),
+      );
 
-    if (!hasTools) {
+    if (!hasTools && !hasReasoning) {
       for (const entry of run) items.push({ kind: "message", message: entry });
       continue;
     }
 
     // The final reasoning happens just before the visible answer, so it
-    // belongs to the work process too: keep only the answer text below the
+    // belongs to the process too: keep only the answer text below the
     // disclosure, and append the reasoning as the process's last step.
-    if (
-      answer !== undefined &&
-      answer.text.trim() !== "" &&
-      answer.reasoning?.trim()
-    ) {
+    // Reasoning-only turns use the same disclosure, so they show a completed
+    // line and duration instead of a bare thinking row.
+    if (answer !== undefined && answer.reasoning?.trim()) {
       const reasoningStep: AssistantMessage = {
         ...answer,
         id: `${answer.id}__process`,
