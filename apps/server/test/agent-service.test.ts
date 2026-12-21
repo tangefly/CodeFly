@@ -344,11 +344,16 @@ describe("AgentService", () => {
     ]);
     expect(records[0]).toMatchObject({ content: "please check" });
     expect(records[1]).toMatchObject({ content: "working", status: "complete" });
-    expect(records[1]!.usage).toEqual({
+    expect(records[1]!.usage).toMatchObject({
       promptTokens: 100,
       completionTokens: 5,
       totalTokens: 105,
       cachedTokens: 60,
+    });
+    expect(records[1]!.usage?.contextBreakdown).toEqual({
+      systemTokens: expect.any(Number),
+      toolsTokens: expect.any(Number),
+      messageTokens: expect.any(Number),
     });
     expect(records[1]!.durationMs).toBe(42);
     expect(records[1]!.firstTokenMs).toBe(10);
@@ -367,11 +372,16 @@ describe("AgentService", () => {
       status: "complete",
     });
     expect(records[3]).toMatchObject({ content: "done", status: "complete" });
-    expect(records[3]!.usage).toEqual({
+    expect(records[3]!.usage).toMatchObject({
       promptTokens: 120,
       completionTokens: 8,
       totalTokens: 128,
       cachedTokens: 90,
+    });
+    expect(records[3]!.usage?.contextBreakdown).toEqual({
+      systemTokens: expect.any(Number),
+      toolsTokens: expect.any(Number),
+      messageTokens: expect.any(Number),
     });
 
     expect(tools.executed).toEqual([

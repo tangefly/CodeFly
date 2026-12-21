@@ -178,14 +178,14 @@ export function ModelSelect() {
           }
         }}
         className={cn(
-          "inline-flex h-7 max-w-[360px] min-w-0 items-center gap-1 rounded-md px-2 text-[13px] font-normal transition-colors",
+          "inline-flex h-7 max-w-[360px] min-w-0 items-center gap-1 rounded-lg px-2 text-[13px] font-normal transition-colors",
           "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
           open && "bg-muted/50 text-foreground",
         )}
       >
         <Database
           className={cn(
-            "h-4 w-4 shrink-0",
+            "h-3.5 w-3.5 shrink-0",
             configured ? "text-muted-foreground/70" : "text-warning",
           )}
         />
@@ -257,7 +257,7 @@ export function ModelSelect() {
                     </button>
                   ) : null}
                   {configured && !activeProfile ? (
-                    <p className="px-2 py-1 font-mono text-[9px] text-muted-foreground/60">
+                    <p className="px-2 py-1 font-mono text-[10px] text-muted-foreground">
                       当前使用 {settings?.baseUrl}
                     </p>
                   ) : null}
@@ -266,7 +266,7 @@ export function ModelSelect() {
                 <div className="max-h-[min(360px,calc(100dvh-96px))] overflow-y-auto">
                   {groups.map((group) => (
                     <div key={group.key} className="pb-0.5">
-                      <p className="px-2 pb-0.5 pt-1.5 text-[11px] text-muted-foreground/60">
+                      <p className="px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-muted-foreground">
                         {group.name}
                       </p>
                       {group.profiles.map((profile) => (
@@ -331,7 +331,7 @@ export function ModelSelect() {
                     );
                   })}
                   {activeProfile !== null && effortOptions.length <= 1 ? (
-                    <p className="px-2 pb-1 pt-1.5 text-[10px] leading-4 text-muted-foreground/60">
+                    <p className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-muted-foreground">
                       可在「设置 → 模型」中为这个模型添加思考等级。
                     </p>
                   ) : null}

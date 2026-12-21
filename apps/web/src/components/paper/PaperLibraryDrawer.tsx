@@ -351,7 +351,7 @@ export function PaperLibraryDrawer() {
                         <div className="flex items-start gap-2">
                           <span
                             className={cn(
-                              "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[9px]",
+                              "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px]",
                               active
                                 ? "border-primary/30 bg-primary/15 text-primary"
                                 : "border-border bg-muted/30 text-muted-foreground/60",
@@ -363,7 +363,7 @@ export function PaperLibraryDrawer() {
                             <span className="line-clamp-2 text-xs font-medium leading-5 text-foreground">
                               {paper.title}
                             </span>
-                            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9px] text-muted-foreground/60">
+                            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground/60">
                               <span className="truncate">
                                 {paper.authors.slice(0, 2).join(", ") ||
                                   "unknown"}
@@ -395,7 +395,7 @@ export function PaperLibraryDrawer() {
                                 {paper.tags.slice(0, 4).map((tag) => (
                                   <span
                                     key={tag}
-                                    className="rounded bg-muted/50 px-1 py-px text-[8px] text-muted-foreground/70"
+                                    className="rounded bg-muted/50 px-1 py-px text-[10px] text-muted-foreground/70"
                                   >
                                     {tag}
                                   </span>
@@ -507,7 +507,7 @@ export function PaperLibraryDrawer() {
                       href={selected.absUrl ?? `https://arxiv.org/abs/${selected.arxivId}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="ml-auto inline-flex items-center gap-1 text-[10px] text-primary/80 hover:text-primary"
+                      className="ml-auto inline-flex items-center gap-1 text-[10px] text-link hover:underline"
                     >
                       arXiv
                       <ArrowUpRight className="h-3 w-3" />
@@ -576,7 +576,7 @@ export function PaperLibraryDrawer() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-2 text-[9px] text-muted-foreground/60">
+                <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground/60">
                   <span>
                     {selected.pageCount !== null
                       ? `${selected.pageCount} 页`

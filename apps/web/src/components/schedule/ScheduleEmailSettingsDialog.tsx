@@ -29,7 +29,7 @@ function Field({
       <span className="mb-1 flex items-baseline justify-between gap-2">
         <span className="text-[11px] font-medium text-foreground">{label}</span>
         {hint ? (
-          <span className="text-[9px] text-muted-foreground/60">{hint}</span>
+          <span className="text-[11px] text-muted-foreground/60">{hint}</span>
         ) : null}
       </span>
       {children}

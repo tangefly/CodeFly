@@ -26,16 +26,16 @@ export function PaperTopBar() {
         {session ? (
           <>
             <div className="flex items-center gap-2">
-              <h1 className="truncate text-sm font-semibold">{session.title}</h1>
-              <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-px text-[9px] text-primary">
+              <h1 className="truncate text-[15px] font-semibold">{session.title}</h1>
+              <span className="shrink-0 rounded-full border border-mode/30 bg-mode/10 px-2 py-0.5 text-[11px] font-medium text-mode">
                 论文助手
               </span>
             </div>
           </>
         ) : (
           <div>
-            <h1 className="text-sm font-semibold">论文助手</h1>
-            <p className="text-[10px] text-muted-foreground/70">
+            <h1 className="text-[15px] font-semibold">论文助手</h1>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
               选择或新建一个论文会话
             </p>
           </div>

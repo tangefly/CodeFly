@@ -17,6 +17,7 @@ import {
   type LlmToolDefinition,
 } from "./client.js";
 import { messageContent } from "./content.js";
+import { withContextBreakdown } from "./context-usage.js";
 import type { LlmInternalConfig } from "./config-store.js";
 import type { MessageStore } from "./messages.js";
 import { computeMessageCost } from "./pricing.js";
@@ -295,9 +296,14 @@ export async function runToolLoop(
           arguments: call.arguments,
         }));
 
+      const usage = withContextBreakdown(
+        result.usage,
+        conversation,
+        profile.toolDefinitions,
+      );
       const cost = computeMessageCost(
         profile.config.pricing,
-        result.usage,
+        usage,
         new Date(stepNow),
       );
 
@@ -310,7 +316,7 @@ export async function runToolLoop(
           model: profile.config.model,
           ...(reasoningSoFar !== "" ? { reasoning: reasoningSoFar } : {}),
           ...(toolCalls.length > 0 ? { toolCalls } : {}),
-          ...(result.usage !== undefined ? { usage: result.usage } : {}),
+          ...(usage !== undefined ? { usage } : {}),
           ...(cost !== null ? { cost } : {}),
           ...(result.durationMs !== undefined
             ? { durationMs: result.durationMs }
@@ -327,7 +333,7 @@ export async function runToolLoop(
           status: "complete",
           ...(reasoningSoFar !== "" ? { reasoning: reasoningSoFar } : {}),
           toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-          usage: result.usage,
+          usage,
           ...(cost !== null ? { cost } : {}),
           durationMs: result.durationMs,
           firstTokenMs: result.firstTokenMs,
@@ -336,7 +342,7 @@ export async function runToolLoop(
       emit({
         type: "agent.message",
         message: assistantRecord,
-        usage: result.usage,
+        usage,
       });
 
       conversation.push({

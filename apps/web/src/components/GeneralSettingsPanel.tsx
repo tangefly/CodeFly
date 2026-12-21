@@ -158,7 +158,7 @@ export function GeneralSettingsPanel() {
           meta={
             <span
               className={cn(
-                "rounded-full border px-1.5 py-px text-[9px]",
+                "rounded-full border px-1.5 py-px text-[11px]",
                 searchSettings?.configured
                   ? "border-primary/30 bg-primary/10 text-primary"
                   : "border-warning/30 bg-warning/10 text-warning",
@@ -221,7 +221,7 @@ export function GeneralSettingsPanel() {
                   tool-calling 循环：模型可调用命令与文件工具，不限制步数，直到模型自己停止；已启用{" "}
                   {agentSettings?.enabledTools.length ?? 0} 个工具。
                 </p>
-                <p className="mt-0.5 text-[9px] text-muted-foreground/60">
+                <p className="mt-0.5 text-[11px] text-muted-foreground/60">
                   工具在会话权限下执行；提权需一次性审批。
                 </p>
               </div>

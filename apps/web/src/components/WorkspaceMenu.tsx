@@ -156,12 +156,13 @@ export function WorkspaceMenu({
         title={value ?? "选择工作区"}
         onClick={() => setOpen((current) => !current)}
         className={cn(
-          "inline-flex h-7 max-w-[360px] min-w-0 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-foreground transition-colors hover:bg-muted/50 disabled:pointer-events-none disabled:opacity-45",
-          open && "bg-muted/50",
+          "inline-flex h-7 max-w-[360px] min-w-0 items-center gap-1 rounded-lg px-2 text-[13px] font-normal transition-colors",
+          "text-muted-foreground hover:bg-muted/50 hover:text-foreground disabled:pointer-events-none disabled:opacity-45",
+          open && "bg-muted/50 text-foreground",
           className,
         )}
       >
-        <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <ChevronDown
           className={cn(
@@ -244,7 +245,7 @@ export function WorkspaceMenu({
                               <span className="block truncate text-xs font-medium text-foreground">
                                 {workspace.name}
                               </span>
-                              <span className="mt-0.5 block truncate font-mono text-[9px] text-muted-foreground/60">
+                              <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">
                                 {workspace.path}
                               </span>
                             </span>

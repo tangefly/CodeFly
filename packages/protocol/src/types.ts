@@ -946,6 +946,15 @@ export interface AgentSettingsInput {
   personaSuffix?: string;
 }
 
+export interface ContextUsageBreakdown {
+  /** Heuristic tokens of the system prompt in the last request. */
+  systemTokens: number;
+  /** Heuristic tokens of the tool definitions in the last request. */
+  toolsTokens: number;
+  /** Heuristic tokens of the conversation messages in the last request. */
+  messageTokens: number;
+}
+
 export interface ChatUsage {
   promptTokens?: number;
   completionTokens?: number;
@@ -954,6 +963,11 @@ export interface ChatUsage {
   cachedTokens?: number;
   /** Reasoning tokens, included in completionTokens when reported. */
   reasoningTokens?: number;
+  /**
+   * Heuristic composition of the request context (system / tools / messages),
+   * estimated from character counts when the provider reported prompt usage.
+   */
+  contextBreakdown?: ContextUsageBreakdown;
 }
 
 /**

@@ -7,9 +7,9 @@ import { Button } from "../ui.js";
 
 export function ScheduleTopBar() {
   const session = useAppStore(selectCurrentScheduleSession);
+  const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const overview = useAppStore((state) => state.scheduleOverview);
   const emailSettings = useAppStore((state) => state.scheduleEmailSettings);
-  const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const openAudit = useAppStore((state) => state.openAudit);
   const openEmailSettings = useAppStore(
     (state) => state.openScheduleEmailSettings,
@@ -41,13 +41,13 @@ export function ScheduleTopBar() {
         {session ? (
           <>
             <div className="flex items-center gap-2">
-              <h1 className="truncate text-sm font-semibold">{session.title}</h1>
-              <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-px text-[9px] text-primary">
+              <h1 className="truncate text-[15px] font-semibold">{session.title}</h1>
+              <span className="shrink-0 rounded-full border border-mode/30 bg-mode/10 px-2 py-0.5 text-[11px] font-medium text-mode">
                 日程助手
               </span>
             </div>
             {overview ? (
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-muted-foreground/70">
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
                 <span className="font-mono">
                   {overview.rangeStart} ~ {overview.rangeEnd}
                 </span>
@@ -63,7 +63,7 @@ export function ScheduleTopBar() {
                 <span
                   className={
                     overview.preferencesConfigured
-                      ? "text-primary/80"
+                      ? "text-mode"
                       : "text-warning/90"
                   }
                 >
@@ -71,15 +71,15 @@ export function ScheduleTopBar() {
                 </span>
               </div>
             ) : (
-              <p className="mt-0.5 text-[10px] text-muted-foreground/70">
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
                 排期偏好 · 7 天日程 · 动态重排 · PNG / 邮件
               </p>
             )}
           </>
         ) : (
           <div>
-            <h1 className="text-sm font-semibold">日程助手</h1>
-            <p className="text-[10px] text-muted-foreground/70">
+            <h1 className="text-[15px] font-semibold">日程助手</h1>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
               选择或新建一个日程会话
             </p>
           </div>
@@ -101,7 +101,7 @@ export function ScheduleTopBar() {
           <Mail
             className={
               emailSettings?.configured
-                ? "h-4 w-4 text-primary"
+                ? "h-4 w-4 text-mode"
                 : "h-4 w-4"
             }
           />

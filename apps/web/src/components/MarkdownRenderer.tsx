@@ -18,6 +18,9 @@ const streamdownControls = {
   code: { copy: true, download: false },
 };
 
+/** Open links directly instead of Streamdown's confirmation dialog. */
+const linkSafety = { enabled: false };
+
 /** While streaming, re-parse Markdown at most this often. */
 const STREAM_RENDER_INTERVAL_MS = 60;
 
@@ -90,6 +93,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         shikiTheme={["github-light", "github-dark"]}
         isAnimating={streaming}
         controls={streamdownControls}
+        linkSafety={linkSafety}
+        lineNumbers={false}
       >
         {renderedText}
       </Streamdown>

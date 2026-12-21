@@ -113,7 +113,7 @@ function UserMessage({
             crisp while only the text fades at the bottom. */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 rounded-2xl rounded-br-md bg-primary/10"
+          className="absolute inset-0 rounded-2xl rounded-br-md bg-link/10"
         />
         <div
           ref={contentRef}
@@ -160,18 +160,14 @@ function ReasoningBlock({
   text,
   streaming,
   tokens,
-  hasToolCalls,
 }: {
   text: string;
   streaming: boolean;
   tokens?: number;
-  hasToolCalls: boolean;
 }) {
-  const [open, setOpen] = useState(streaming && !hasToolCalls);
-
-  useEffect(() => {
-    setOpen(streaming && !hasToolCalls);
-  }, [streaming, hasToolCalls]);
+  // Thinking stays folded by default, including while it streams; the user
+  // expands it explicitly when they want to read the reasoning.
+  const [open, setOpen] = useState(false);
 
   const summary = reasoningSummary(text, streaming);
 
@@ -250,7 +246,6 @@ export const MessageBubble = memo(function MessageBubble({
           text={message.reasoning ?? ""}
           streaming={message.streaming}
           tokens={message.usage?.reasoningTokens}
-          hasToolCalls={Boolean(message.toolCalls?.length)}
         />
       ) : null}
       {message.text ? (

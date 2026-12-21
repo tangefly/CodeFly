@@ -325,7 +325,7 @@ export function TranslatorDock() {
                 openLlmSettings();
                 collapse();
               }}
-              className="shrink-0 underline underline-offset-2 hover:text-warning/80"
+              className="shrink-0 hover:text-warning/80"
             >
               去配置
             </button>

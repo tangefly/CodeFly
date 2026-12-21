@@ -381,7 +381,7 @@ export function AgentTimeline({
               >
                 <span
                   className={cn(
-                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[9px] font-medium",
+                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-medium",
                     active ? "bg-primary/20 text-primary" : "bg-muted/70",
                   )}
                 >

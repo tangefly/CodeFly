@@ -612,7 +612,7 @@ function TodoChecklist({
         >
           <span
             className={cn(
-              "mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[8px]",
+              "mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[10px]",
               todo.status === "completed"
                 ? "border-primary/40 bg-primary/15 text-primary"
                 : todo.status === "in_progress"

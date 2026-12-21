@@ -6,24 +6,17 @@ import {
   Loader2,
   MessageSquarePlus,
   Plus,
-  Settings,
-  ShieldCheck,
-  ShieldX,
   Trash2,
 } from "lucide-react";
-import type { AgentSession, SandboxMode } from "@codefly/protocol";
+import type { AgentSession } from "@codefly/protocol";
 import { useAppStore } from "../../lib/store.js";
 import { MODE_SHORT_LABEL, basename, cn, relativeTime } from "../../lib/utils.js";
 import { SidebarHeader } from "../SidebarHeader.js";
+import { SidebarShell } from "../SidebarShell.js";
+import { SidebarSettingsFooter } from "../SidebarSettingsFooter.js";
 import { NewSessionButton } from "../NewSessionButton.js";
 import { WorkspaceDialog } from "../WorkspaceDialog.js";
-import { Button, Modal, StatusDot } from "../ui.js";
-
-const MODE_DOT: Record<SandboxMode, string> = {
-  "read-only": "bg-info",
-  "workspace-write": "bg-primary",
-  "danger-full-access": "bg-danger",
-};
+import { Button, Modal } from "../ui.js";
 
 interface SessionGroup {
   root: string;
@@ -57,10 +50,6 @@ export function AgentSidebar() {
   const currentId = useAppStore((state) => state.currentSessionId);
   const selectSession = useAppStore((state) => state.selectSession);
   const newAgentSession = useAppStore((state) => state.newAgentSession);
-  const openSettings = useAppStore((state) => state.openSettings);
-  const open = useAppStore((state) => state.ui.sidebarOpen);
-  const close = useAppStore((state) => state.closeSidebar);
-  const sandbox = useAppStore((state) => state.sandbox);
   const deleteSession = useAppStore((state) => state.deleteSession);
   const deleteWorkspace = useAppStore((state) => state.deleteWorkspace);
   const createSession = useAppStore((state) => state.createSession);
@@ -134,21 +123,7 @@ export function AgentSidebar() {
 
   return (
     <>
-      {open ? (
-        <div
-          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[1px] lg:hidden"
-          onClick={close}
-          aria-hidden="true"
-        />
-      ) : null}
-
-      <aside
-        data-ui-font=""
-        className={cn(
-          "fixed inset-y-0 left-0 z-40 flex w-72 shrink-0 flex-col border-r border-border bg-canvas transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0",
-          open ? "translate-x-0" : "-translate-x-full",
-        )}
-      >
+      <SidebarShell>
         <SidebarHeader />
 
         <div className="px-3 pb-2">
@@ -156,7 +131,7 @@ export function AgentSidebar() {
         </div>
 
         <div className="flex items-center justify-between px-3 pb-1.5">
-          <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground/60">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             工作区
           </span>
           <button
@@ -172,7 +147,7 @@ export function AgentSidebar() {
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {sessions.length === 0 ? (
-            <p className="px-2 py-6 text-center text-[11px] leading-5 text-muted-foreground/60">
+            <p className="px-2 py-6 text-center text-xs leading-5 text-muted-foreground">
               还没有 Code 会话。
               <br />
               创建一个并绑定工作区目录。
@@ -216,7 +191,7 @@ export function AgentSidebar() {
                             )}
                           />
                         </span>
-                        <span className="truncate text-sm font-medium">
+                        <span className="truncate text-[13px] font-medium">
                           {label}
                         </span>
                       </button>
@@ -226,7 +201,7 @@ export function AgentSidebar() {
                         aria-label={`在 ${label} 中新建会话`}
                         title="在此工作区新建会话"
                         onClick={() => void createInWorkspace(group.root)}
-                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 opacity-100 transition-[opacity,background-color,color] duration-150 focus-visible:opacity-100 lg:pointer-events-none lg:opacity-0 lg:group-hover/workspace:pointer-events-auto lg:group-hover/workspace:opacity-100 lg:group-focus-within/workspace:pointer-events-auto lg:group-focus-within/workspace:opacity-100"
                       >
                         {creatingIn === group.root ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -244,7 +219,7 @@ export function AgentSidebar() {
                             : "删除工作区（连同其中的会话）"
                         }
                         onClick={() => setPendingWorkspaceDelete(group)}
-                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40 opacity-100 transition-[opacity,background-color,color] duration-150 focus-visible:opacity-100 lg:pointer-events-none lg:opacity-0 lg:group-hover/workspace:pointer-events-auto lg:group-hover/workspace:opacity-100 lg:group-focus-within/workspace:pointer-events-auto lg:group-focus-within/workspace:opacity-100"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -264,35 +239,35 @@ export function AgentSidebar() {
                                 className={cn(
                                   "w-full rounded-xl border px-2.5 py-2 pr-9 text-left transition-colors",
                                   active
-                                    ? "border-primary/30 bg-primary/10"
-                                    : "border-transparent hover:border-border hover:bg-muted/40",
+                                    ? "border-transparent bg-link/10"
+                                    : "border-transparent hover:bg-link/[0.05]",
                                 )}
                                 title={`${session.title} · ${session.workspaceRoot}`}
                               >
                                 <div className="flex items-center gap-2">
+                                  {busy ? (
+                                    <Loader2
+                                      className="h-3.5 w-3.5 shrink-0 animate-spin text-link"
+                                      aria-hidden="true"
+                                    />
+                                  ) : null}
                                   <span
                                     className={cn(
-                                      "h-1.5 w-1.5 shrink-0 rounded-full",
-                                      MODE_DOT[session.mode],
-                                    )}
-                                  />
-                                  <span
-                                    className={cn(
-                                      "truncate text-xs font-medium",
+                                      "truncate text-[13px] font-medium",
                                       active
-                                        ? "text-foreground"
-                                        : "text-foreground/85",
+                                        ? "font-semibold text-foreground"
+                                        : "text-foreground/75",
                                     )}
                                   >
                                     {session.title}
                                   </span>
                                   <span className="ml-auto flex shrink-0 items-center gap-1.5">
                                     {session.mode !== "workspace-write" ? (
-                                      <span className="rounded bg-muted/50 px-1 py-px text-[8px] text-muted-foreground/70">
+                                      <span className="rounded bg-muted/60 px-1.5 py-px text-[10px] text-muted-foreground">
                                         {MODE_SHORT_LABEL[session.mode]}
                                       </span>
                                     ) : null}
-                                    <span className="text-[9px] text-muted-foreground/50">
+                                    <span className="text-[11px] text-muted-foreground">
                                       {relativeTime(session.updatedAt)}
                                     </span>
                                   </span>
@@ -308,7 +283,7 @@ export function AgentSidebar() {
                                     ? "会话执行中，停止后才能删除"
                                     : "删除会话"
                                 }
-                                className="absolute right-1.5 top-1.5 rounded-md p-1.5 text-muted-foreground/40 opacity-100 transition-colors hover:bg-danger/10 hover:text-danger focus-visible:opacity-100 disabled:cursor-not-allowed disabled:opacity-30 lg:opacity-0 lg:group-hover:opacity-100"
+                                className="absolute right-1.5 top-1.5 rounded-md p-1.5 text-muted-foreground/60 opacity-100 transition-colors hover:bg-danger/10 hover:text-danger focus-visible:opacity-100 disabled:cursor-not-allowed disabled:opacity-30 lg:opacity-0 lg:group-hover:opacity-100"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -324,37 +299,8 @@ export function AgentSidebar() {
           )}
         </nav>
 
-        <div className="border-t border-border/70 p-2.5">
-          <button
-            type="button"
-            onClick={() => openSettings()}
-            className="flex w-full items-center gap-2.5 rounded-xl border border-border/70 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/30"
-          >
-            {sandbox?.available ? (
-              <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />
-            ) : (
-              <ShieldX className="h-4 w-4 shrink-0 text-danger" />
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium">
-                <StatusDot
-                  className={sandbox?.available ? "bg-primary" : "bg-danger"}
-                  pulse={Boolean(sandbox?.available)}
-                />
-                {sandbox?.available
-                  ? `${sandbox.runner} · ${sandbox.probe}`
-                  : "沙箱不可用"}
-              </span>
-              <span className="mt-0.5 block truncate text-[9px] text-muted-foreground/60">
-                {sandbox?.available
-                  ? "非完全权限命令在沙箱内执行"
-                  : "非完全权限执行会被拒绝"}
-              </span>
-            </span>
-            <Settings className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
-          </button>
-        </div>
-      </aside>
+        <SidebarSettingsFooter />
+      </SidebarShell>
 
       <WorkspaceDialog
         open={workspaceDialogOpen}

@@ -115,7 +115,7 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
       >
         {centered ? <SessionHero /> : null}
         {!ready ? (
-          <div className="mb-2 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-[11px] text-warning">
+          <div className="mb-2 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
             <span>
               日程助手尚未配置模型。打开右上角「设置 → 模型」添加一个
@@ -123,8 +123,8 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
             </span>
           </div>
         ) : needsPreferences ? (
-          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-[11px] text-primary">
-            <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-mode/25 bg-mode/5 px-3 py-2 text-xs text-foreground/85">
+            <CalendarDays className="h-3.5 w-3.5 shrink-0 text-mode" />
             <span>
               首次使用：直接告诉助手你的工作日、上下班时间和休息时间，它会保存为结构化偏好。
             </span>
@@ -145,13 +145,13 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
             submit();
           }}
           className={cn(
-            "rounded-2xl border border-border shadow-sm transition-colors focus-within:border-primary/35",
-            queued.length > 0 ? "relative bg-card" : "bg-card/70",
+            "cf-composer-card rounded-2xl border border-border/70 bg-card",
+            queued.length > 0 && "relative",
           )}
         >
           <ComposerImageRail images={composerImages} onRemove={removeImage} />
           <div className="flex items-start gap-2 px-3 pt-2.5">
-            <span className="mt-1.5 select-none font-mono text-xs text-primary/70">
+            <span className="mt-1.5 select-none font-mono text-xs text-mode/80">
               ›
             </span>
             <textarea
@@ -173,11 +173,15 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
                 }
               }}
               spellCheck={false}
-              className="max-h-[240px] min-h-[64px] w-full resize-none bg-transparent py-1 font-mono text-[13px] leading-6 text-foreground placeholder:font-sans placeholder:text-muted-foreground/45 focus:outline-none disabled:cursor-not-allowed"
+              placeholder="描述你的安排…"
+              className={cn(
+                "max-h-[240px] w-full resize-none bg-transparent py-1 font-mono text-[13px] leading-6 text-foreground placeholder:font-sans placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed",
+                centered ? "min-h-[68px]" : "min-h-[56px]",
+              )}
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 pb-2 pt-1">
             <div className="ml-auto flex items-center gap-2">
               <ModelSelect />
               <ComposerSendButton

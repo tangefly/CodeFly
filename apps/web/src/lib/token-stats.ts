@@ -1,3 +1,4 @@
+import type { ContextUsageBreakdown } from "@codefly/protocol";
 import type { ChatMessage } from "./store.js";
 
 export interface SessionUsage {
@@ -17,6 +18,8 @@ export interface SessionUsage {
   speed: number | null;
   /** Share of prompt tokens served from the provider cache. */
   cacheHitRate: number | null;
+  /** Heuristic context composition reported with the latest request. */
+  contextBreakdown: ContextUsageBreakdown | null;
 }
 
 export interface ConversationSize {
@@ -103,6 +106,7 @@ export function computeSessionUsage(
   let contextTokens: number | null = null;
   let cachePromptTokens = 0;
   let speed: number | null = null;
+  let contextBreakdown: ContextUsageBreakdown | null = null;
   let hasInput = false;
   let hasOutput = false;
   let hasTotal = false;
@@ -138,6 +142,10 @@ export function computeSessionUsage(
     if (usage.reasoningTokens !== undefined) {
       reasoningTokens += usage.reasoningTokens;
     }
+    if (usage.contextBreakdown !== undefined) {
+      // Messages are chronological, so the last reported request wins.
+      contextBreakdown = usage.contextBreakdown;
+    }
     if (
       usage.cachedTokens !== undefined &&
       usage.promptTokens !== undefined
@@ -163,5 +171,6 @@ export function computeSessionUsage(
       hasCache && cachePromptTokens > 0
         ? cachedTokens / cachePromptTokens
         : null,
+    contextBreakdown,
   };
 }

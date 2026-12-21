@@ -232,11 +232,11 @@ export function AgentSettingsForm({
                 <span className="min-w-0 flex-1">
                   <span className="block text-[11px] font-medium text-foreground">
                     {tool.label}
-                    <span className="ml-1.5 font-mono text-[9px] font-normal text-muted-foreground/60">
+                    <span className="ml-1.5 font-mono text-[11px] font-normal text-muted-foreground/60">
                       {tool.name}
                     </span>
                   </span>
-                  <span className="mt-0.5 block text-[9px] leading-4 text-muted-foreground">
+                  <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
                     {tool.description}
                   </span>
                 </span>
@@ -287,7 +287,7 @@ export function AgentSettingsForm({
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
         <span>
           文件工具不能请求一次性提权；被围栏拒绝时模型会收到错误。命令被沙箱拒绝后，模型可用
-          <code className="mx-1 rounded bg-muted/60 px-1 font-mono text-[9px]">
+          <code className="mx-1 rounded bg-muted/60 px-1 font-mono text-[11px]">
             sandbox_permissions + justification
           </code>
           重试同一条命令，由你在审批弹窗中决定。

@@ -32,14 +32,14 @@ describe("MessageBubble reasoning disclosure", () => {
     expect(html).not.toContain("详细思考内容");
   });
 
-  it("keeps reasoning open while it streams without tool calls", () => {
+  it("keeps reasoning collapsed by default while it streams", () => {
     const html = renderToStaticMarkup(
       createElement(MessageBubble, {
         message: assistantMessage(undefined),
       }),
     );
 
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain("详细思考内容");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain("详细思考内容");
   });
 });

@@ -25,6 +25,7 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
   --color-input: var(--input);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -37,41 +38,49 @@
   --color-success: var(--success);
   --color-teal: var(--teal);
   --color-violet: var(--violet);
+  --color-mode: var(--mode-accent);
+  --color-link: var(--link);
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 }
 
-/* Light: pure white surfaces. */
+/* Light: white reading canvas, softly tinted sidebar, layered cards. */
 :root {
   --background: #ffffff;
   --foreground: #18181b;
   --card: #ffffff;
   --card-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --border: #e4e4e7;
-  --input: #e4e4e7;
-  --primary: #3b82f6;
+  --muted: #f1f3f6;
+  --muted-foreground: #6b7280;
+  --border: #e4e7ec;
+  --border-subtle: #eef0f4;
+  --input: #d9dde5;
+  --primary: #18181b;
   --primary-foreground: #ffffff;
   --danger: #dc2626;
   --warning: #b45309;
-  --canvas: #ffffff;
+  --canvas: #f6f7f9;
   --elevated: #ffffff;
-  --panel: #fafafa;
-  --code-bg: #f7f7f8;
-  --code-inline-bg: rgb(0 0 0 / 0.055);
-  --code-header-bg: rgb(0 0 0 / 0.025);
+  --panel: #f7f8fa;
+  --code-bg: #f7f8fa;
+  --code-inline-bg: rgb(0 0 0 / 0.06);
+  --code-header-bg: rgb(0 0 0 / 0.03);
   --prose-strong: #09090b;
-  --prose-th-bg: rgb(0 0 0 / 0.03);
-  --prose-row-bg: rgb(0 0 0 / 0.015);
-  --scrollbar-thumb: #d4d4d8;
-  --scrollbar-thumb-hover: #a1a1aa;
-  --selection: rgb(59 130 246 / 0.18);
-  --info: #0369a1;
+  --prose-th-bg: rgb(0 0 0 / 0.035);
+  --prose-row-bg: rgb(0 0 0 / 0.018);
+  --scrollbar-thumb: #cfd0d3;
+  --scrollbar-thumb-hover: #9a9ba0;
+  --selection: rgb(24 24 27 / 0.14);
+  --info: #52525b;
+  --link: #2563eb;
   --success: #047857;
-  --teal: #0f766e;
-  --violet: #6d28d9;
+  --teal: #3f3f46;
+  --violet: #52525b;
+  --mode-accent: #18181b;
+  --shadow-composer:
+    0 18px 40px -24px rgb(0 0 0 / 0.28),
+    0 2px 6px -2px rgb(0 0 0 / 0.06);
   --radius: 0.75rem;
   --cf-code-font-size: 11px;
   --cf-conversation-font-size: 14px;
@@ -79,36 +88,42 @@
   color-scheme: light;
 }
 
-/* Dark: pure black surfaces. */
+/* Dark: layered neutral black-gray surfaces instead of flat pure black. */
 .dark {
-  --background: #000000;
-  --foreground: #f2f2f2;
-  --card: #0a0a0a;
-  --card-foreground: #f2f2f2;
-  --muted: #181818;
-  --muted-foreground: #a1a1aa;
-  --border: #262626;
-  --input: #262626;
-  --primary: #7aaaff;
-  --primary-foreground: #0a1a36;
+  --background: #0e0e0f;
+  --foreground: #f0f0f1;
+  --card: #18181a;
+  --card-foreground: #f0f0f1;
+  --muted: #202022;
+  --muted-foreground: #a1a1a6;
+  --border: #2c2c30;
+  --border-subtle: #1f1f22;
+  --input: #34343a;
+  --primary: #f0f0f1;
+  --primary-foreground: #18181b;
   --danger: #f87171;
   --warning: #fbbf24;
-  --canvas: #000000;
-  --elevated: #121212;
-  --panel: #050505;
-  --code-bg: #050505;
+  --canvas: #0a0a0b;
+  --elevated: #212124;
+  --panel: #131315;
+  --code-bg: #111113;
   --code-inline-bg: rgb(255 255 255 / 0.08);
   --code-header-bg: rgb(255 255 255 / 0.03);
   --prose-strong: #fafafa;
   --prose-th-bg: rgb(255 255 255 / 0.035);
   --prose-row-bg: rgb(255 255 255 / 0.015);
-  --scrollbar-thumb: #2e2e2e;
-  --scrollbar-thumb-hover: #454545;
-  --selection: rgb(122 170 255 / 0.25);
-  --info: #7dd3fc;
+  --scrollbar-thumb: #38383d;
+  --scrollbar-thumb-hover: #4c4c52;
+  --selection: rgb(255 255 255 / 0.2);
+  --info: #a1a1aa;
+  --link: #7aaaff;
   --success: #34d399;
-  --teal: #2dd4bf;
-  --violet: #c4b5fd;
+  --teal: #d4d4d8;
+  --violet: #d4d4d8;
+  --mode-accent: #f0f0f1;
+  --shadow-composer:
+    0 20px 48px -24px rgb(0 0 0 / 0.75),
+    0 0 0 1px rgb(255 255 255 / 0.02);
   --radius: 0.75rem;
   color-scheme: dark;
 }
@@ -154,6 +169,10 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
+}
+
+.cf-composer-card {
+  box-shadow: var(--shadow-composer);
 }
 
 @keyframes cf-fade-up {
@@ -244,21 +263,21 @@ body {
 
 /* ------------------------------------------- conversation width handles */
 
-/* The question navigation reserves a right gutter (md:pr-14) inside the
-   scroll container; the centered content column shifts left by half of it,
-   and the width handles must follow the same center. */
+/* The question navigation adds md:pr-14 on the right while the left keeps
+   sm:px-6, so the centered content column shifts left by half of the extra
+   2rem gutter (1rem), and both width handles must follow the same center. */
 .conversation-width-column {
   --conversation-nav-inset: 0px;
 }
 
 @media (min-width: 48rem) {
   .conversation-width-column:has([data-question-nav]) {
-    --conversation-nav-inset: 3.5rem;
+    --conversation-nav-inset: 2rem;
   }
 }
 
 /* Vertical col-resize strips flanking the centered conversation column, in
-   the style of deepseek-harness's width handles. Each strip sits 1.5rem
+   the style of deepseek-harness's width handles. Each strip sits 2.25rem
    outside the content edge, shrinks with the remaining gutter, and vanishes
    when the gutter is too narrow to grab. Dragging publishes
    --conversation-content-width, which both the message column and the composer read.
@@ -267,6 +286,17 @@ body {
   position: absolute;
   top: 3.5rem;
   bottom: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* The question-nav reserve moves the content left, shrinking the left gutter
+   and widening the right one, so each side computes its own width. */
+.conversation-width-handle[data-side="left"] {
+  right: calc(
+    50% + var(--conversation-nav-inset, 0px) / 2 +
+      var(--conversation-content-width, 60rem) / 2 + 2.25rem
+  );
   width: min(
     10px,
     max(
@@ -274,26 +304,78 @@ body {
       calc(
         (100% - var(--conversation-nav-inset, 0px) - var(--conversation-content-width, 60rem)) /
             2 -
-          1.75rem
+          2.5rem
       )
     )
-  );
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.conversation-width-handle[data-side="left"] {
-  right: calc(
-    50% + var(--conversation-nav-inset, 0px) / 2 +
-      var(--conversation-content-width, 60rem) / 2 + 1.5rem
   );
 }
 
 .conversation-width-handle[data-side="right"] {
   left: calc(
     50% - var(--conversation-nav-inset, 0px) / 2 +
-      var(--conversation-content-width, 60rem) / 2 + 1.5rem
+      var(--conversation-content-width, 60rem) / 2 + 2.25rem
   );
+  width: min(
+    10px,
+    max(
+      0px,
+      calc(
+        (100% + var(--conversation-nav-inset, 0px) - var(--conversation-content-width, 60rem)) /
+            2 -
+          2.5rem
+      )
+    )
+  );
+}
+
+/* Sidebar width is user-resizable; drop the decorative version badge when
+   the column gets narrow so the brand name and mode seat keep their room. */
+.cf-sidebar {
+  container-type: inline-size;
+}
+
+@container (max-width: 285px) {
+  .cf-sidebar-version {
+    display: none;
+  }
+}
+
+.sidebar-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: 8px;
+  transform: translateX(50%);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: linear-gradient(
+    to bottom,
+    transparent calc(var(--sidebar-handle-pointer-y, 50%) - 2.25rem),
+    var(--muted-foreground) calc(var(--sidebar-handle-pointer-y, 50%) - 0.5rem),
+    var(--muted-foreground) calc(var(--sidebar-handle-pointer-y, 50%) + 0.5rem),
+    transparent calc(var(--sidebar-handle-pointer-y, 50%) + 2.25rem)
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.sidebar-resize-handle:hover::after,
+.sidebar-resize-handle[data-dragging]::after {
+  opacity: 1;
 }
 
 /* Hover and drag glow: a 2px bar that follows the pointer along the strip. */
@@ -437,14 +519,23 @@ body {
 }
 
 .sd-prose a {
-  color: var(--primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  text-decoration-color: color-mix(in oklab, var(--primary) 45%, transparent);
+  color: var(--link);
+  text-decoration: none;
 }
 
-.sd-prose a:hover {
-  text-decoration-color: var(--primary);
+.sd-prose a:hover,
+.sd-prose [data-streamdown="link"]:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in oklab, var(--link) 55%, transparent);
+}
+
+/* Streamdown renders markdown links as buttons (not anchors) that open in a
+   new tab; give them the same blue link treatment. */
+.sd-prose [data-streamdown="link"] {
+  color: var(--link);
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .sd-prose strong {
@@ -587,45 +678,63 @@ body {
 /* Fenced code blocks: the shell draws the only frame. Its body, <pre> and
    action pill are stripped of borders/backgrounds so nothing nests. */
 .sd-prose [data-streamdown="code-block"] {
-  --cf-code-header: 2.25rem;
-  margin: 0.9em 0;
+  --cf-code-header: 1.75rem;
+  margin: 1rem 0;
   gap: 0;
   padding: 0;
+  border: 1px solid var(--border);
   border-radius: 0.75rem;
   background: var(--code-bg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
   overflow: hidden;
 }
 
-.sd-prose [data-streamdown="code-block-header"] {
-  height: var(--cf-code-header);
-  padding: 0 0.85rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--code-header-bg);
-  font-size: 0.68rem;
+.dark .sd-prose [data-streamdown="code-block"] {
+  box-shadow: none;
 }
 
-/* Copy/download hover over the header; center them in that bar instead of
-   letting the fixed offset push them across the divider. */
+.sd-prose [data-streamdown="code-block-header"] {
+  position: relative;
+  height: var(--cf-code-header);
+  padding: 0 2.75rem 0 0.9rem;
+  border-bottom: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.sd-prose [data-streamdown="code-block-header"] > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-left: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: none;
+  color: var(--foreground);
+  opacity: 1;
+}
+
+.sd-prose [data-streamdown="code-block-header"] > span::before {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+/* Copy action floats in the header; center it in the bar and give it a
+   quiet chip-like hit area instead of letting the fixed offset push it
+   across the divider. */
 .sd-prose
   [data-streamdown="code-block"]
   > div:has(> [data-streamdown="code-block-actions"]) {
   top: 0;
+  right: 0.45rem;
   height: var(--cf-code-header);
-}
-
-.sd-prose [data-streamdown="code-block-body"] {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-}
-
-.sd-prose [data-streamdown="code-block"] pre {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0.85rem 1rem;
 }
 
 .sd-prose [data-streamdown="code-block-actions"] {
@@ -634,4 +743,57 @@ body {
   padding: 0;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  opacity: 0.72;
+  transition: opacity 120ms ease;
+}
+
+.sd-prose
+  [data-streamdown="code-block"]:hover
+  [data-streamdown="code-block-actions"] {
+  opacity: 1;
+}
+
+.sd-prose [data-streamdown="code-block-actions"] button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border-radius: 0.45rem;
+  color: var(--muted-foreground);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.sd-prose [data-streamdown="code-block-actions"] button:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.sd-prose [data-streamdown="code-block-actions"] svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sd-prose [data-streamdown="code-block-body"] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--foreground);
+}
+
+.sd-prose [data-streamdown="code-block"] pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.45rem 1.1rem 0.9rem;
+  font-size: var(--cf-code-font-size);
+  line-height: 1.65;
+  tab-size: 2;
+}
+
+.sd-prose [data-streamdown="code-block"] pre code {
+  font-family: var(--font-mono);
 }

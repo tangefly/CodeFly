@@ -7,9 +7,11 @@ export function SidebarHeader() {
       <div className="flex items-center gap-2.5 px-1">
         <BrandLogo alt="" className="h-8 w-auto" />
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm font-semibold tracking-tight">CodeFly</span>
-            <span className="rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground/70">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight">
+              CodeFly
+            </span>
+            <span className="cf-sidebar-version shrink-0 rounded-md border border-border bg-card/70 px-1.5 py-px font-mono text-[10px] text-muted-foreground">
               v0.1
             </span>
           </div>

@@ -108,15 +108,16 @@ export function PermissionPicker({
           disabled={disabled || !session}
           onClick={() => setOpen((value) => !value)}
           className={cn(
-            "inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-elevated px-2.5 text-xs font-medium text-foreground transition-colors",
-            "hover:border-primary/30 hover:bg-muted/50 disabled:pointer-events-none disabled:opacity-45",
-            session?.mode === "danger-full-access" && "border-danger/35 text-danger",
+            "inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium transition-colors",
+            "text-muted-foreground hover:bg-muted/50 hover:text-foreground disabled:pointer-events-none disabled:opacity-45",
+            open && "bg-muted/50 text-foreground",
+            session?.mode === "danger-full-access" && "text-danger hover:bg-danger/10 hover:text-danger",
           )}
           aria-haspopup="listbox"
           aria-expanded={open}
           title="切换会话权限（仅影响当前会话）"
         >
-          <CurrentIcon className="h-3.5 w-3.5" />
+          <CurrentIcon className="h-3.5 w-3.5 shrink-0" />
           <span className="hidden sm:inline">{MODE_LABEL[currentMode]}</span>
           <ChevronDown className="h-3 w-3 opacity-60" />
         </button>

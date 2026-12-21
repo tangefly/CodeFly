@@ -204,11 +204,11 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                       href={result.absUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="min-w-0 flex-1 text-xs font-medium leading-5 text-foreground hover:text-primary"
+                      className="min-w-0 flex-1 text-xs font-medium leading-5 text-link hover:underline"
                     >
                       {result.title}
                     </a>
-                    <span className="shrink-0 font-mono text-[9px] text-muted-foreground/50">
+                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground/50">
                       {result.publishedAt.slice(0, 10)}
                     </span>
                   </div>
@@ -254,7 +254,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                       href={result.pdfUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="ml-auto inline-flex items-center gap-1 text-[10px] text-primary/80 hover:text-primary"
+                      className="ml-auto inline-flex items-center gap-1 text-[10px] text-link hover:underline"
                     >
                       PDF
                       <ArrowUpRight className="h-3 w-3" />
@@ -272,11 +272,11 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                   href={paper.absUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="min-w-0 flex-1 text-xs font-medium leading-5 text-foreground hover:text-primary"
+                  className="min-w-0 flex-1 text-xs font-medium leading-5 text-link hover:underline"
                 >
                   {paper.title}
                 </a>
-                <span className="shrink-0 font-mono text-[9px] text-muted-foreground/50">
+                <span className="shrink-0 font-mono text-[11px] text-muted-foreground/50">
                   {paper.arxivId}
                 </span>
               </div>
@@ -312,7 +312,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                   href={paper.pdfUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="ml-auto inline-flex items-center gap-1 text-[10px] text-primary/80 hover:text-primary"
+                  className="ml-auto inline-flex items-center gap-1 text-[10px] text-link hover:underline"
                 >
                   PDF
                   <ArrowUpRight className="h-3 w-3" />
@@ -359,11 +359,11 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                       key={`${section.title}-${index}`}
                       className="flex items-center gap-2 rounded border border-border/40 bg-card/30 px-2 py-1 text-[10px] text-muted-foreground/80"
                     >
-                      <span className="font-mono text-[9px] text-primary/60">
+                      <span className="font-mono text-[11px] text-primary/60">
                         {index + 1}
                       </span>
                       <span className="min-w-0 flex-1 truncate">{section.title}</span>
-                      <span className="shrink-0 font-mono text-[9px] text-muted-foreground/50">
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground/50">
                         p{section.startPage}-{section.endPage}
                       </span>
                     </div>
@@ -378,7 +378,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                       key={`${hit.page}-${index}`}
                       className="rounded border border-border/40 bg-card/30 px-2 py-1.5 text-[10px] leading-5 text-muted-foreground/80"
                     >
-                      <span className="mr-1.5 rounded bg-muted/60 px-1 py-px font-mono text-[8px] text-muted-foreground/70">
+                      <span className="mr-1.5 rounded bg-muted/60 px-1 py-px font-mono text-[10px] text-muted-foreground/70">
                         p{hit.page}
                       </span>
                       {hit.excerpt}
@@ -431,7 +431,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                     {paper.starred ? (
                       <Star className="h-3 w-3 shrink-0 fill-warning text-warning" />
                     ) : null}
-                    <span className="shrink-0 rounded-full border border-border px-1.5 py-px text-[9px] text-muted-foreground/70">
+                    <span className="shrink-0 rounded-full border border-border px-1.5 py-px text-[11px] text-muted-foreground/70">
                       {STATUS_LABEL[paper.status] ?? paper.status}
                     </span>
                   </div>
@@ -445,7 +445,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                       {paper.tags.map((tag) => (
                         <span
                           key={tag}
-                          className="rounded bg-muted/50 px-1 py-px text-[8px] text-muted-foreground/70"
+                          className="rounded bg-muted/50 px-1 py-px text-[10px] text-muted-foreground/70"
                         >
                           {tag}
                         </span>
@@ -495,7 +495,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                       >
                         {entry.title}
                       </button>
-                      <span className="shrink-0 text-[9px] text-muted-foreground/50">
+                      <span className="shrink-0 text-[11px] text-muted-foreground/50">
                         {STATUS_LABEL[entry.status] ?? entry.status}
                       </span>
                       <Button

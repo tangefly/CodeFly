@@ -182,11 +182,11 @@ export function Modal({
       >
         <div className="flex items-start justify-between gap-4 border-b border-border/70 px-5 py-4">
           <div>
-            <h2 id={titleId} className="text-[15px] font-semibold text-foreground">
+            <h2 id={titleId} className="text-base font-semibold text-foreground">
               {title}
             </h2>
             {description ? (
-              <p id={descriptionId} className="mt-1 text-xs leading-5 text-muted-foreground">
+              <p id={descriptionId} className="mt-1 text-[13px] leading-5 text-muted-foreground">
                 {description}
               </p>
             ) : null}

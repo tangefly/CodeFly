@@ -24,11 +24,11 @@ export function ChatTopBar() {
 
       <div className="min-w-0 flex-1">
         {session ? (
-          <h1 className="truncate text-sm font-semibold">{session.title}</h1>
+          <h1 className="truncate text-[15px] font-semibold">{session.title}</h1>
         ) : (
           <div>
-            <h1 className="text-sm font-semibold">对话</h1>
-            <p className="text-[10px] text-muted-foreground/70">
+            <h1 className="text-[15px] font-semibold">对话</h1>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
               选择或新建一个对话
             </p>
           </div>

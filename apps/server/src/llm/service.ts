@@ -13,6 +13,7 @@ import type { AuditLog } from "../audit/log.js";
 import { AppError } from "../http/errors.js";
 import { LlmError, redactSecret, type LlmChatMessage, type LlmClientLike } from "./client.js";
 import { messageContent } from "./content.js";
+import { withContextBreakdown } from "./context-usage.js";
 import {
   DEFAULT_SYSTEM_PROMPT,
   normalizeBaseUrl,
@@ -230,10 +231,10 @@ export class ChatService {
         if (result.content !== "" && result.content.length >= assistantContent.length) {
           assistantContent = result.content;
         }
-        usage = result.usage;
+        usage = withContextBreakdown(result.usage, context);
         const cost = computeMessageCost(
           config.pricing,
-          result.usage,
+          usage,
           new Date(startedAt),
         );
 
@@ -243,7 +244,7 @@ export class ChatService {
           error: undefined,
           model: config.model,
           ...(assistantReasoning !== "" ? { reasoning: assistantReasoning } : {}),
-          ...(result.usage !== undefined ? { usage: result.usage } : {}),
+          ...(usage !== undefined ? { usage } : {}),
           ...(cost !== null ? { cost } : {}),
           ...(result.durationMs !== undefined
             ? { durationMs: result.durationMs }
@@ -261,7 +262,7 @@ export class ChatService {
               content: assistantContent,
               status: "complete",
               ...(assistantReasoning !== "" ? { reasoning: assistantReasoning } : {}),
-              usage: result.usage,
+              usage,
               ...(cost !== null ? { cost } : {}),
               durationMs: result.durationMs,
               firstTokenMs: result.firstTokenMs,

@@ -225,14 +225,14 @@ export function AuditDrawer() {
                   </span>
                   <span
                     className={cn(
-                      "rounded-full border px-1.5 py-px font-mono text-[9px]",
+                      "rounded-full border px-1.5 py-px font-mono text-[11px]",
                       toneFor(event),
                     )}
                   >
                     {event.type}
                   </span>
                   {event.mode ? (
-                    <span className="ml-auto font-mono text-[9px] text-muted-foreground/60">
+                    <span className="ml-auto font-mono text-[11px] text-muted-foreground/60">
                       {MODE_LABEL[event.mode as keyof typeof MODE_LABEL] ?? String(event.mode)}
                     </span>
                   ) : null}
@@ -241,10 +241,10 @@ export function AuditDrawer() {
                   {summarize(event)}
                 </p>
                 <details className="mt-1 group">
-                  <summary className="cursor-pointer select-none text-[9px] text-muted-foreground/50 hover:text-muted-foreground">
+                  <summary className="cursor-pointer select-none text-[11px] text-muted-foreground/50 hover:text-muted-foreground">
                     详情
                   </summary>
-                  <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted/40 p-2 font-mono text-[9px] leading-4 text-muted-foreground/80">
+                  <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-4 text-muted-foreground/80">
                     {JSON.stringify(event, null, 2)}
                   </pre>
                 </details>

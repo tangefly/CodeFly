@@ -1281,7 +1281,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
             {props.providerId}
           </span>
           {props.activeModel ? (
-            <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[9px] font-medium text-primary">
+            <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[11px] font-medium text-primary">
               使用中 · {props.activeModel}
             </span>
           ) : null}
@@ -1658,13 +1658,13 @@ function ProviderRow({
           {group.displayName !== group.providerId ? (
             <span
               title="Provider ID"
-              className="max-w-[10rem] shrink-0 truncate rounded border border-border/70 bg-background/60 px-1 py-px font-mono text-[9px] text-muted-foreground/70"
+              className="max-w-[10rem] shrink-0 truncate rounded border border-border/70 bg-background/60 px-1 py-px font-mono text-[11px] text-muted-foreground/70"
             >
               {group.providerId}
             </span>
           ) : null}
           {group.activeModel !== null ? (
-            <span className="max-w-[14rem] shrink-0 truncate rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[9px] font-medium text-primary">
+            <span className="max-w-[14rem] shrink-0 truncate rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[11px] font-medium text-primary">
               使用中 · {group.activeModel}
             </span>
           ) : null}
@@ -1791,7 +1791,7 @@ export function ModelSettingsPanel() {
                   </span>
                 ) : null}
                 {group.activeModel !== null ? (
-                  <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[9px] font-medium text-primary">
+                  <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[11px] font-medium text-primary">
                     使用中 · {group.activeModel}
                   </span>
                 ) : null}

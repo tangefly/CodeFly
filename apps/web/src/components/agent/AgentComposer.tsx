@@ -131,23 +131,8 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
       >
         {centered ? <SessionHero /> : null}
 
-        {showWorkspacePicker ? (
-          <div
-            className={cn(
-              "flex items-center",
-              centered ? "mb-2 pl-5 pr-4" : "mb-1 pl-2",
-            )}
-          >
-            <WorkspaceMenu
-              value={session?.workspaceRoot ?? null}
-              onSelect={(path) => void createSessionIn(path)}
-              onCreateSession={(path) => void createSessionIn(path)}
-            />
-          </div>
-        ) : null}
-
         {!ready ? (
-          <div className="mb-2 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-[11px] text-warning">
+          <div className="mb-2 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
             <span>
               Code 模式尚未配置模型。打开左下角「设置 → 模型」添加一个
@@ -164,21 +149,32 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
           onEdit={editQueuedMessage}
         />
 
+        {showWorkspacePicker ? (
+          <div className="mb-2 flex min-w-0 items-center px-1">
+            <WorkspaceMenu
+              value={session?.workspaceRoot ?? null}
+              onSelect={(path) => void createSessionIn(path)}
+              onCreateSession={(path) => void createSessionIn(path)}
+              className="max-w-[240px]"
+            />
+          </div>
+        ) : null}
+
         <form
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
           className={cn(
-            "rounded-2xl border border-border shadow-sm transition-colors focus-within:border-primary/35",
+            "cf-composer-card rounded-2xl border border-border/70 bg-card",
             // The queue panel tucks 3px under the opaque input card, whose
             // own rounded top border closes the shared surface (dsh's dock).
-            queued.length > 0 ? "relative bg-card" : "bg-card/70",
+            queued.length > 0 && "relative",
           )}
         >
           <ComposerImageRail images={composerImages} onRemove={removeImage} />
           <div className="flex items-start gap-2 px-3 pt-2.5">
-            <span className="mt-1.5 select-none font-mono text-xs text-primary/70">
+            <span className="mt-1.5 select-none font-mono text-xs text-mode/80">
               ›
             </span>
             <textarea
@@ -200,12 +196,18 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
                 }
               }}
               spellCheck={false}
-              className="max-h-[240px] min-h-[64px] w-full resize-none bg-transparent py-1 font-mono text-[13px] leading-6 text-foreground placeholder:font-sans placeholder:text-muted-foreground/45 focus:outline-none disabled:cursor-not-allowed"
+              placeholder="描述任务…"
+              className={cn(
+                "max-h-[240px] w-full resize-none bg-transparent py-1 font-mono text-[13px] leading-6 text-foreground placeholder:font-sans placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed",
+                centered ? "min-h-[68px]" : "min-h-[56px]",
+              )}
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5 pt-1">
-            <PermissionPicker disabled={!session} placement="up" align="start" />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 pb-2 pt-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <PermissionPicker disabled={!session} placement="up" align="start" />
+            </div>
             <div className="ml-auto flex items-center gap-2">
               <ModelSelect />
               <ComposerSendButton

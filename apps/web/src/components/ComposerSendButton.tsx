@@ -2,7 +2,7 @@ import { ArrowUp, Square } from "lucide-react";
 import { cn } from "../lib/utils.js";
 
 const PRIMARY =
-  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90";
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-link/10 text-link transition-colors hover:bg-link/[0.16]";
 
 /**
  * Circular primary send control, per the deepseek-harness composer: an arrow

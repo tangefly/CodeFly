@@ -291,7 +291,7 @@ export function WorkspaceDialog({
         <div className="max-h-[42vh] space-y-0.5 overflow-y-auto">
           {recent.length > 0 ? (
             <div className="mb-1 border-b border-border/60 pb-1.5">
-              <p className="px-2 pb-1 pt-0.5 text-[9px] font-medium uppercase tracking-[0.14em] text-muted-foreground/60">
+              <p className="px-2 pb-1 pt-0.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/60">
                 最近使用
               </p>
               {recent.map((workspace) => (
@@ -310,7 +310,7 @@ export function WorkspaceDialog({
                     <span className="block truncate text-xs text-foreground">
                       {workspace.name}
                     </span>
-                    <span className="block truncate font-mono text-[9px] leading-4 text-muted-foreground/60">
+                    <span className="block truncate font-mono text-[11px] leading-4 text-muted-foreground/60">
                       {workspace.path}
                     </span>
                   </span>

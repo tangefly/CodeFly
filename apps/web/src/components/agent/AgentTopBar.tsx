@@ -27,16 +27,16 @@ export function AgentTopBar() {
         {session ? (
           <>
             <div className="flex items-center gap-2">
-              <h1 className="truncate text-sm font-semibold">{session.title}</h1>
+              <h1 className="truncate text-[15px] font-semibold">{session.title}</h1>
               {pendingApprovals > 0 ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-1.5 py-px text-[9px] text-warning">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">
                   <span className="h-1 w-1 animate-pulse rounded-full bg-warning" />
                   {pendingApprovals} 待审批
                 </span>
               ) : null}
             </div>
-            <div className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground/70">
-              <FolderOpen className="h-2.5 w-2.5 shrink-0" />
+            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+              <FolderOpen className="h-3 w-3 shrink-0" />
               <span className="truncate font-mono" title={session.workspaceRoot}>
                 {session.workspaceRoot}
               </span>
@@ -44,8 +44,8 @@ export function AgentTopBar() {
           </>
         ) : (
           <div>
-            <h1 className="text-sm font-semibold">CodeFly</h1>
-            <p className="text-[10px] text-muted-foreground/70">未选择会话</p>
+            <h1 className="text-[15px] font-semibold">CodeFly</h1>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">未选择会话</p>
           </div>
         )}
       </div>

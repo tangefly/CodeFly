@@ -18,12 +18,12 @@ export function NewSessionButton({
       type="button"
       disabled={creating}
       onClick={onClick}
-      className="flex h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-elevated px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-60"
+      className="flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-[13px] font-medium text-foreground shadow-sm transition-colors hover:border-link/30 hover:bg-link/[0.04] disabled:cursor-not-allowed disabled:opacity-60"
     >
       {creating ? (
-        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-link" />
       ) : (
-        <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
+        <MessageSquarePlus className="h-4 w-4 shrink-0 text-link" />
       )}
       {creating ? "创建中…" : label}
     </button>

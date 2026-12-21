@@ -232,7 +232,7 @@ export function SearchSettingsForm({
           <Globe className="h-3 w-3" />
           填入 DeepSeek 默认地址
         </button>
-        <span className="max-w-[70%] truncate font-mono text-[9px] text-muted-foreground/60">
+        <span className="max-w-[70%] truncate font-mono text-[11px] text-muted-foreground/60">
           {endpointPreview === "" ? "预览：—" : `预览：${endpointPreview}`}
         </span>
       </div>
@@ -278,12 +278,12 @@ export function SearchSettingsForm({
 
       <p className="text-[10px] leading-5 text-muted-foreground/70">
         搜索服务需兼容 DeepSeek Search 的{" "}
-        <code className="rounded bg-muted/60 px-1 font-mono text-[9px]">
+        <code className="rounded bg-muted/60 px-1 font-mono text-[11px]">
           POST /v1/tools/search
         </code>{" "}
         请求与响应格式。Base URL 留空并保存会清除配置，web_search
         将不会再出现在 Code 工具列表中。Key 单独保存在本机{" "}
-        <code className="rounded bg-muted/60 px-1 font-mono text-[9px]">
+        <code className="rounded bg-muted/60 px-1 font-mono text-[11px]">
           data/search.json
         </code>
         ，不会传给执行 shell 的进程。
