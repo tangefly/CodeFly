@@ -19,6 +19,16 @@ import type { ArxivClient } from "../paper/arxiv-client.js";
 import { normalizeArxivId } from "../paper/arxiv-id.js";
 import type { PaperLibraryStore } from "../paper/library-store.js";
 import { paperBibtex, paperMarkdown } from "../paper/library-store.js";
+import type {
+  ScholarClient,
+  ScholarReferenceInput,
+} from "../paper/scholar-client.js";
+import {
+  extractDoiFromUrl,
+  normalizeDoi,
+  normalizeOpenAlexId,
+  normalizeSemanticScholarId,
+} from "../paper/scholar-id.js";
 import type { PaperTextStore } from "../paper/text-store.js";
 
 export interface PaperRouteDeps {
@@ -26,6 +36,7 @@ export interface PaperRouteDeps {
   library: PaperLibraryStore;
   text: PaperTextStore;
   arxiv: ArxivClient;
+  scholar?: ScholarClient;
   audit: AuditLog;
   maxPdfBytes: number;
 }
@@ -127,18 +138,21 @@ export function registerPaperRoutes(
 
   app.post("/api/papers", async (request, reply) => {
     const body = paperCreateSchema.parse(request.body);
-    const ref = body.arxivId ?? body.url;
-    if (ref === undefined) {
-      throw new AppError("INVALID_ARXIV_ID", "请提供 arXiv ID 或 URL。", 400);
-    }
-    const normalized = normalizeArxivId(ref);
-    if (normalized === null) {
-      throw new AppError("INVALID_ARXIV_ID", `无法识别 arXiv 标识：${ref}`, 400);
-    }
+    const extra = {
+      tags: body.tags,
+      collections: body.collections,
+      status: body.status,
+    };
 
-    const existing = deps.library.getByArxivId(normalized);
-    if (existing !== undefined) {
-      const paper = await deps.library.update(existing.id, {
+    const applyExisting = async (existing: PaperRecord): Promise<PaperRecord> => {
+      if (
+        body.tags === undefined &&
+        body.collections === undefined &&
+        body.status === undefined
+      ) {
+        return existing;
+      }
+      return deps.library.update(existing.id, {
         ...(body.tags !== undefined
           ? { tags: [...new Set([...existing.tags, ...body.tags])] }
           : {}),
@@ -151,22 +165,142 @@ export function registerPaperRoutes(
           : {}),
         ...(body.status !== undefined ? { status: body.status } : {}),
       });
-      return { paper, created: false };
+    };
+
+    const addArxiv = async (
+      ref: string,
+    ): Promise<{ paper: PaperRecord; created: boolean }> => {
+      const normalized = normalizeArxivId(ref);
+      if (normalized === null) {
+        throw new AppError(
+          "INVALID_ARXIV_ID",
+          `无法识别 arXiv 标识：${ref}`,
+          400,
+        );
+      }
+      const existing = deps.library.getByArxivId(normalized);
+      if (existing !== undefined) {
+        return { paper: await applyExisting(existing), created: false };
+      }
+      const arxivPaper = await deps.arxiv.getById(ref);
+      return deps.library.upsertArxiv(arxivPaper, extra);
+    };
+
+    const addScholar = async (
+      ref: ScholarReferenceInput,
+    ): Promise<{ paper: PaperRecord; created: boolean }> => {
+      if (deps.scholar === undefined) {
+        throw new AppError(
+          "SCHOLAR_UNAVAILABLE",
+          "未配置多源学术检索服务。",
+          400,
+        );
+      }
+      try {
+        const resolved = await deps.scholar.resolveReference(ref);
+        const existing =
+          (resolved.arxivId !== null
+            ? deps.library.getByArxivId(resolved.arxivId)
+            : undefined) ??
+          (resolved.doi !== null
+            ? deps.library.getByDoi(resolved.doi)
+            : undefined) ??
+          deps.library.getByScholarId({
+            semanticScholarId: resolved.semanticScholarId,
+            openAlexId: resolved.openAlexId,
+          });
+        if (existing !== undefined) {
+          return { paper: await applyExisting(existing), created: false };
+        }
+        return deps.library.upsertScholar(resolved, extra);
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw new AppError(
+          "PAPER_LOOKUP_FAILED",
+          error instanceof Error ? error.message : String(error),
+          400,
+        );
+      }
+    };
+
+    let result: { paper: PaperRecord; created: boolean };
+    if (body.arxivId !== undefined) {
+      result = await addArxiv(body.arxivId);
+    } else if (body.doi !== undefined) {
+      const doi = normalizeDoi(body.doi);
+      if (doi === null) {
+        throw new AppError("INVALID_DOI", `无法识别 DOI：${body.doi}`, 400);
+      }
+      const existing = deps.library.getByDoi(doi);
+      result =
+        existing !== undefined
+          ? { paper: await applyExisting(existing), created: false }
+          : await addScholar({ doi });
+    } else if (body.semanticScholarId !== undefined) {
+      const existing = deps.library.getByScholarId({
+        semanticScholarId: body.semanticScholarId,
+      });
+      result =
+        existing !== undefined
+          ? { paper: await applyExisting(existing), created: false }
+          : await addScholar({
+              semanticScholarId: body.semanticScholarId,
+            });
+    } else if (body.openAlexId !== undefined) {
+      const normalized = normalizeOpenAlexId(body.openAlexId);
+      if (normalized === null) {
+        throw new AppError(
+          "INVALID_OPENALEX_ID",
+          `无法识别 OpenAlex ID：${body.openAlexId}`,
+          400,
+        );
+      }
+      const existing = deps.library.getByScholarId({ openAlexId: normalized });
+      result =
+        existing !== undefined
+          ? { paper: await applyExisting(existing), created: false }
+          : await addScholar({ openAlexId: normalized });
+    } else if (body.url !== undefined) {
+      const arxivId = normalizeArxivId(body.url);
+      if (arxivId !== null) {
+        result = await addArxiv(body.url);
+      } else {
+        const doi =
+          normalizeDoi(body.url) ?? extractDoiFromUrl(body.url);
+        if (doi !== null) {
+          const existing = deps.library.getByDoi(doi);
+          result =
+            existing !== undefined
+              ? { paper: await applyExisting(existing), created: false }
+              : await addScholar({ doi });
+        } else {
+          const semanticId = /semanticscholar\.org/i.test(body.url)
+            ? normalizeSemanticScholarId(body.url)
+            : null;
+          if (semanticId !== null) {
+            result = await addScholar({ semanticScholarId: semanticId });
+          } else {
+            result = await addScholar({ url: body.url });
+          }
+        }
+      }
+    } else {
+      throw new AppError(
+        "INVALID_PAPER_REFERENCE",
+        "请提供 arXiv ID、DOI、OpenAlex/Semantic Scholar ID 或论文链接。",
+        400,
+      );
     }
 
-    const arxivPaper = await deps.arxiv.getById(ref);
-    const { paper, created } = await deps.library.upsertArxiv(arxivPaper, {
-      tags: body.tags,
-      collections: body.collections,
-      status: body.status,
-    });
+    const { paper, created } = result;
     await deps.audit.append({
       type: "paper.added",
       paperId: paper.id,
       arxivId: paper.arxivId,
+      doi: paper.doi,
       title: paper.title,
     });
-    reply.code(201);
+    if (created) reply.code(201);
     return { paper, created };
   });
 

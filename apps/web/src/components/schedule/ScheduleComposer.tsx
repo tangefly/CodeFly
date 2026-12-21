@@ -174,10 +174,7 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
               }}
               spellCheck={false}
               placeholder="描述你的安排…"
-              className={cn(
-                "max-h-[240px] w-full resize-none bg-transparent py-1 font-mono text-[13px] leading-6 text-foreground placeholder:font-sans placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed",
-                centered ? "min-h-[68px]" : "min-h-[56px]",
-              )}
+              className="max-h-[240px] min-h-[56px] w-full resize-none bg-transparent py-1 font-mono text-[13px] leading-6 text-foreground placeholder:font-sans placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed"
             />
           </div>
 

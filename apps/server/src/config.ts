@@ -33,6 +33,10 @@ const repoDataDir = fileURLToPath(new URL("../../../data", import.meta.url));
  * `--token` (or `--token=<value>`) to require one; setting CODEFLY_TOKEN
  * also enables it and supplies the fixed value.
  */
+const arxivContact = process.env.CODEFLY_ARXIV_CONTACT?.trim() ?? "";
+const scholarContact =
+  process.env.CODEFLY_SCHOLAR_CONTACT?.trim() || arxivContact;
+
 const envToken = process.env.CODEFLY_TOKEN?.trim() || null;
 const tokenFlag = cliValue("--token");
 const authToken =
@@ -94,7 +98,13 @@ export const config = {
   },
   papers: {
     arxivMinIntervalMs: num(process.env.CODEFLY_ARXIV_MIN_INTERVAL_MS, 3000),
-    arxivContact: process.env.CODEFLY_ARXIV_CONTACT?.trim() ?? "",
+    arxivContact,
+    /** Contact email for OpenAlex/Crossref polite pools. */
+    scholarContact,
+    semanticScholarApiKey:
+      process.env.CODEFLY_SEMANTIC_SCHOLAR_API_KEY?.trim() ?? "",
+    openAlexApiKey: process.env.CODEFLY_OPENALEX_API_KEY?.trim() ?? "",
+    scholarTimeoutMs: num(process.env.CODEFLY_SCHOLAR_TIMEOUT_MS, 20_000),
     maxPdfBytes: num(process.env.CODEFLY_PAPER_MAX_PDF_BYTES, 25 * 1024 * 1024),
     maxPdfPages: num(process.env.CODEFLY_PAPER_MAX_PAGES, 200),
     extractionTimeoutMs: num(

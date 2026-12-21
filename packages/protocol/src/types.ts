@@ -198,6 +198,7 @@ export interface AgentToolMeta {
     | "todo"
     | "question"
     | "arxiv"
+    | "scholar"
     | "paper"
     | "library"
     | "schedule"
@@ -235,6 +236,8 @@ export interface AgentToolMeta {
   /** Paper tools: paper/arXiv identifiers and reading metadata. */
   paperId?: string;
   arxivId?: string;
+  doi?: string;
+  venue?: string;
   paperTitle?: string;
   authors?: string[];
   publishedAt?: string | null;
@@ -326,6 +329,9 @@ export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 export const PAPER_TOOL_NAMES = [
   "arxiv_search",
   "arxiv_get",
+  "scholar_search",
+  "scholar_get",
+  "web_search",
   "paper_outline",
   "paper_read",
   "paper_search",
@@ -337,8 +343,24 @@ export const PAPER_TOOL_NAMES = [
 
 export type PaperToolName = (typeof PAPER_TOOL_NAMES)[number];
 
-export const PAPER_SOURCES = ["arxiv", "upload"] as const;
+export const SCHOLAR_SOURCES = [
+  "semantic_scholar",
+  "openalex",
+  "crossref",
+  "arxiv",
+] as const;
+export type ScholarSource = (typeof SCHOLAR_SOURCES)[number];
+
+export const PAPER_SOURCES = ["arxiv", "upload", "scholar"] as const;
 export type PaperSource = (typeof PAPER_SOURCES)[number];
+
+export const PAPER_VENUE_TYPES = [
+  "journal",
+  "conference",
+  "preprint",
+  "other",
+] as const;
+export type PaperVenueType = (typeof PAPER_VENUE_TYPES)[number];
 
 export const PAPER_READ_STATUSES = ["unread", "reading", "read"] as const;
 export type PaperReadStatus = (typeof PAPER_READ_STATUSES)[number];
@@ -350,6 +372,28 @@ export const PAPER_TEXT_STATUSES = [
   "error",
 ] as const;
 export type PaperTextStatus = (typeof PAPER_TEXT_STATUSES)[number];
+
+/** Normalized paper metadata from a non-arXiv academic index or aggregator. */
+export interface AcademicPaper {
+  title: string;
+  authors: string[];
+  abstract: string;
+  publishedAt: string | null;
+  venue: string | null;
+  venueType: PaperVenueType | null;
+  doi: string | null;
+  arxivId: string | null;
+  pdfUrl: string | null;
+  absUrl: string;
+  citationCount: number | null;
+  categories: string[];
+  primaryCategory: string | null;
+  comment: string | null;
+  journalRef: string | null;
+  semanticScholarId: string | null;
+  openAlexId: string | null;
+  sources: ScholarSource[];
+}
 
 /** Normalized arXiv metadata shared by the arxiv tools and the library. */
 export interface ArxivPaper {
@@ -393,6 +437,12 @@ export interface PaperRecord {
   journalRef: string | null;
   doi: string | null;
   comment: string | null;
+  /** Journal or conference name reported by academic indexes. */
+  venue: string | null;
+  venueType: PaperVenueType | null;
+  citationCount: number | null;
+  semanticScholarId: string | null;
+  openAlexId: string | null;
   pdfUrl: string | null;
   absUrl: string | null;
   addedAt: string;
@@ -436,7 +486,10 @@ export interface PaperQuery {
 
 export interface PaperCreateInput {
   arxivId?: string;
-  /** arXiv abs/pdf/html URL; the service extracts the identifier. */
+  doi?: string;
+  semanticScholarId?: string;
+  openAlexId?: string;
+  /** arXiv, DOI or index landing URL; the service extracts the identifier. */
   url?: string;
   tags?: string[];
   collections?: string[];

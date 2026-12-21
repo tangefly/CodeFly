@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -110,5 +110,44 @@ describe("PaperTextStore", () => {
       "pending",
       "ready",
     ]);
+  });
+
+  it("uses the generic downloader for non-arXiv open-access PDFs", async () => {
+    const paper = {
+      id: "p_scholar",
+      source: "scholar",
+      arxivId: null,
+      version: null,
+      pdfUrl: "https://example.org/paper.pdf",
+      textStatus: "none",
+    } as unknown as PaperRecord;
+    let calledUrl = "";
+    const library = {
+      get: (id: string) => (id === paper.id ? paper : undefined),
+      setTextState: async () => paper,
+    } as unknown as PaperLibraryStore;
+    const arxiv = {
+      downloadPdf: async () => {
+        throw new Error("should not use arXiv downloader");
+      },
+    } as unknown as ArxivClient;
+    const store = new PaperTextStore({
+      pdfDir: path.join(dir, "pdf"),
+      textDir: path.join(dir, "text"),
+      library,
+      arxiv,
+      downloadPdf: async (url, target) => {
+        calledUrl = url;
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, "%PDF-1.4\ntext\n%%EOF\n");
+        return target;
+      },
+      extractor: {} as unknown as PdfExtractor,
+      maxPdfBytes: 25 * 1024 * 1024,
+      maxReadChars: 20_000,
+    });
+    const pathResult = await store.ensurePdf("p_scholar");
+    expect(calledUrl).toBe("https://example.org/paper.pdf");
+    expect(pathResult).toBe(path.join(dir, "pdf", "p_scholar.pdf"));
   });
 });

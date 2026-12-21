@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ArxivPaper } from "@codefly/protocol";
+import type { AcademicPaper, ArxivPaper } from "@codefly/protocol";
 import {
   PaperLibraryStore,
   paperBibtex,
@@ -147,6 +147,70 @@ describe("PaperLibraryStore", () => {
     expect(bibtex).toContain("eprint = {2501.01234}");
     expect(bibtex).toContain("archivePrefix = {arXiv}");
     expect(bibtex).toContain("A Test Paper about Retrieval");
+  });
+
+  it("upserts scholarly papers, dedupes by DOI and exports venue fields", async () => {
+    const academic: AcademicPaper = {
+      title: "Conference Paper on Retrieval",
+      authors: ["Ada Lovelace", "Alan Turing"],
+      abstract: "A conference paper.",
+      publishedAt: "2024-12-10",
+      venue: "NeurIPS",
+      venueType: "conference",
+      doi: "https://doi.org/10.5555/CONF.RAG",
+      arxivId: null,
+      pdfUrl: "https://example.org/paper.pdf",
+      absUrl: "https://doi.org/10.5555/conf.rag",
+      citationCount: 12,
+      categories: ["Computer Science"],
+      primaryCategory: null,
+      comment: null,
+      journalRef: null,
+      semanticScholarId: "s2-1",
+      openAlexId: "W123",
+      sources: ["semantic_scholar", "crossref"],
+    };
+    const first = await store.upsertScholar(academic, { tags: ["conf"] });
+    expect(first.created).toBe(true);
+    expect(first.paper.source).toBe("scholar");
+    expect(first.paper.doi).toBe("10.5555/conf.rag");
+    expect(first.paper.venue).toBe("NeurIPS");
+    expect(first.paper.venueType).toBe("conference");
+    expect(first.paper.citationCount).toBe(12);
+    expect(first.paper.semanticScholarId).toBe("s2-1");
+
+    await store.update(first.paper.id, {
+      status: "reading",
+      notes: "my notes",
+      starred: true,
+    });
+    const second = await store.upsertScholar({
+      ...academic,
+      title: "Conference Paper on Retrieval (extended)",
+      doi: "10.5555/conf.rag",
+      arxivId: "2401.00001",
+      citationCount: 42,
+      abstract: "A longer conference paper abstract.",
+      openAlexId: "W999",
+    });
+    expect(second.created).toBe(false);
+    expect(second.paper.id).toBe(first.paper.id);
+    expect(second.paper.title).toContain("extended");
+    expect(second.paper.citationCount).toBe(42);
+    expect(second.paper.venue).toBe("NeurIPS");
+    expect(second.paper.status).toBe("reading");
+    expect(second.paper.starred).toBe(true);
+    expect(second.paper.notes).toBe("my notes");
+    expect(second.paper.arxivId).toBe("2401.00001");
+    expect(second.paper.openAlexId).toBe("W999");
+    expect(store.getByDoi("10.5555/conf.rag")?.id).toBe(first.paper.id);
+    expect(store.list().total).toBe(1);
+
+    const bibtex = paperBibtex(second.paper);
+    expect(bibtex).toContain("@inproceedings{");
+    expect(bibtex).toContain("booktitle = {NeurIPS}");
+    expect(bibtex).toContain("doi = {10.5555/conf.rag}");
+    expect(bibtex).toContain("eprint = {2401.00001}");
   });
 
   it("deletes papers", async () => {

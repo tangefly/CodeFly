@@ -50,6 +50,9 @@ export interface PaperServiceDeps {
 const READ_ONLY_PAPER_TOOLS = new Set<string>([
   "arxiv_search",
   "arxiv_get",
+  "scholar_search",
+  "scholar_get",
+  "web_search",
   "paper_outline",
   "paper_read",
   "paper_search",
@@ -202,7 +205,14 @@ function runtimeContextMessage(
     const paper = library.get(paperId);
     if (paper === undefined) continue;
     const details = [
-      paper.arxivId ? `arXiv ${paper.arxivId}` : "local PDF",
+      paper.arxivId
+        ? `arXiv ${paper.arxivId}`
+        : paper.doi
+          ? `DOI ${paper.doi}`
+          : paper.source === "upload"
+            ? "local PDF"
+            : "scholar paper",
+      paper.venue ? `venue: ${paper.venue}` : null,
       paper.status,
       paper.pageCount !== null ? `${paper.pageCount} pages` : null,
       paper.tags.length > 0 ? `tags: ${paper.tags.join(",")}` : null,
@@ -221,7 +231,7 @@ Current environment (refreshed every turn):
 - Date: ${new Date().toISOString().slice(0, 10)}
 - Library: ${stats} papers
 - Papers in this session's context:
-${contextLines.length > 0 ? contextLines.join("\n") : "- (empty — add papers with library_add or by reading an arXiv ID)"}
+${contextLines.length > 0 ? contextLines.join("\n") : "- (empty — add papers with library_add using arXiv ID, DOI or URL, or by reading a paper)"}
 - Enabled tools: ${availableTools.length > 0 ? availableTools.join(", ") : "(none)"}
 </runtime_context>`,
   };
@@ -259,6 +269,9 @@ export function paperHistoryForModel(
       (record.toolName === "paper_read" ||
         record.toolName === "paper_search" ||
         record.toolName === "arxiv_search" ||
+        record.toolName === "scholar_search" ||
+        record.toolName === "scholar_get" ||
+        record.toolName === "web_search" ||
         record.toolName === "library_search")
     ) {
       compactable.push(record);

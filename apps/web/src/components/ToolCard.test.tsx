@@ -35,4 +35,53 @@ describe("ToolCard disclosure", () => {
 
     expect(html).toContain('aria-expanded="true"');
   });
+
+  it("renders scholarly search results with venue and DOI", () => {
+    const message: ToolMessage = {
+      id: "tool-2",
+      kind: "tool",
+      toolCallId: "call-2",
+      toolName: "scholar_search",
+      arguments: "{}",
+      content: "",
+      status: "running",
+      createdAt: 0,
+      progress: "正在检索多个学术来源…",
+      meta: {
+        kind: "scholar",
+        query: "retrieval",
+        resultCount: 1,
+        data: {
+          results: [
+            {
+              title: "Conference Paper on Retrieval",
+              authors: ["Ada Lovelace"],
+              abstract: "A conference paper.",
+              publishedAt: "2024-12-10",
+              venue: "NeurIPS",
+              venueType: "conference",
+              doi: "10.5555/conf.rag",
+              arxivId: null,
+              pdfUrl: "https://example.org/paper.pdf",
+              absUrl: "https://doi.org/10.5555/conf.rag",
+              citationCount: 12,
+              categories: ["Computer Science"],
+              primaryCategory: null,
+              comment: null,
+              journalRef: null,
+              semanticScholarId: null,
+              openAlexId: null,
+              sources: ["crossref"],
+            },
+          ],
+          errors: [],
+        },
+      },
+    };
+    const html = renderToStaticMarkup(createElement(ToolCard, { message }));
+    expect(html).toContain("Conference Paper on Retrieval");
+    expect(html).toContain("NeurIPS");
+    expect(html).toContain("10.5555/conf.rag");
+    expect(html).toContain("引用 12");
+  });
 });

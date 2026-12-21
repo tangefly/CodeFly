@@ -45,15 +45,26 @@ const paperCollectionsSchema = z
 export const paperCreateSchema = z
   .object({
     arxivId: z.string().trim().min(1).max(200).optional(),
+    doi: z.string().trim().min(1).max(500).optional(),
+    semanticScholarId: z.string().trim().min(1).max(200).optional(),
+    openAlexId: z.string().trim().min(1).max(200).optional(),
     url: z.string().trim().min(1).max(4096).optional(),
     tags: paperTagsSchema,
     collections: paperCollectionsSchema,
     status: z.enum(PAPER_READ_STATUSES).optional(),
   })
-  .refine((value) => value.arxivId !== undefined || value.url !== undefined, {
-    path: ["arxivId"],
-    message: "provide an arXiv id or URL",
-  });
+  .refine(
+    (value) =>
+      value.arxivId !== undefined ||
+      value.doi !== undefined ||
+      value.semanticScholarId !== undefined ||
+      value.openAlexId !== undefined ||
+      value.url !== undefined,
+    {
+      path: ["arxivId"],
+      message: "provide an arXiv id, DOI, index id or URL",
+    },
+  );
 
 export const paperUpdateSchema = z
   .object({

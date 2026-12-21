@@ -67,8 +67,11 @@ export function PaperLibraryDrawer() {
   const uploadPaper = useAppStore((state) => state.uploadPaper);
   const extractPaper = useAppStore((state) => state.extractPaper);
   const addPaperToContext = useAppStore((state) => state.addPaperToContext);
+  const addPaperByRef = useAppStore((state) => state.addPaperByRef);
 
   const [query, setQuery] = useState(paperQuery.query);
+  const [refInput, setRefInput] = useState("");
+  const [addingRef, setAddingRef] = useState(false);
   const [fallback, setFallback] = useState<PaperRecord | null>(null);
   const [draft, setDraft] = useState({
     title: "",
@@ -130,6 +133,18 @@ export function PaperLibraryDrawer() {
 
   const submitSearch = (): void => {
     setPaperQuery({ query: query.trim() });
+  };
+
+  const addByReference = async (): Promise<void> => {
+    const value = refInput.trim();
+    if (value === "" || addingRef) return;
+    setAddingRef(true);
+    const paper = await addPaperByRef({ url: value });
+    setAddingRef(false);
+    if (paper !== null) {
+      setRefInput("");
+      openPaperDetail(paper.id);
+    }
   };
 
   const saveDraft = async (): Promise<void> => {
@@ -219,7 +234,7 @@ export function PaperLibraryDrawer() {
                   submitSearch();
                 }
               }}
-              placeholder="搜索标题、作者、摘要、笔记、标签或 arXiv ID"
+              placeholder="搜索标题、作者、摘要、笔记、标签、DOI 或 arXiv ID"
               className="h-8 w-full rounded-lg border border-border bg-background pl-8 pr-2 text-xs text-foreground placeholder:text-muted-foreground/45 focus:border-primary/40 focus:outline-none"
             />
           </div>
@@ -318,6 +333,37 @@ export function PaperLibraryDrawer() {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[14rem] flex-1">
+            <Plus className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/50" />
+            <input
+              value={refInput}
+              onChange={(event) => setRefInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void addByReference();
+                }
+              }}
+              placeholder="输入 arXiv ID、DOI 或论文链接（OpenAlex / Semantic Scholar / 出版社），直接加入论文库"
+              className="h-8 w-full rounded-lg border border-border bg-background pl-8 pr-2 text-xs text-foreground placeholder:text-muted-foreground/45 focus:border-primary/40 focus:outline-none"
+            />
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={addingRef || refInput.trim() === ""}
+            onClick={() => void addByReference()}
+          >
+            {addingRef ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Plus className="h-3.5 w-3.5" />
+            )}
+            添加论文
+          </Button>
+        </div>
+
         <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
           <div className="min-h-0 overflow-y-auto rounded-xl border border-border/70 bg-background/40">
             {paperLoading ? (
@@ -330,7 +376,7 @@ export function PaperLibraryDrawer() {
                 <BookOpen className="mx-auto mb-2 h-6 w-6 text-muted-foreground/40" />
                 没有匹配的论文。
                 <br />
-                可以让论文助手检索 arXiv，或上传本地 PDF。
+                可以让论文助手检索会议/期刊/arXiv，或输入 DOI、上传本地 PDF。
               </div>
             ) : (
               <ul className="divide-y divide-border/50">
@@ -373,11 +419,25 @@ export function PaperLibraryDrawer() {
                                 {(paper.publishedAt ?? "").slice(0, 4) ||
                                   "n.d."}
                               </span>
-                              {paper.arxivId ? (
+                              {paper.venue ? (
+                                <>
+                                  <span>·</span>
+                                  <span className="max-w-[12rem] truncate">
+                                    {paper.venue}
+                                  </span>
+                                </>
+                              ) : paper.arxivId ? (
                                 <>
                                   <span>·</span>
                                   <span className="font-mono">
                                     {paper.arxivId}
+                                  </span>
+                                </>
+                              ) : paper.doi ? (
+                                <>
+                                  <span>·</span>
+                                  <span className="max-w-[12rem] truncate font-mono">
+                                    {paper.doi}
                                   </span>
                                 </>
                               ) : null}
@@ -502,14 +562,23 @@ export function PaperLibraryDrawer() {
                       {STATUS_LABEL[status]}
                     </button>
                   ))}
-                  {selected.arxivId ? (
+                  {selected.arxivId || selected.doi || selected.absUrl ? (
                     <a
-                      href={selected.absUrl ?? `https://arxiv.org/abs/${selected.arxivId}`}
+                      href={
+                        selected.absUrl ??
+                        (selected.arxivId
+                          ? `https://arxiv.org/abs/${selected.arxivId}`
+                          : `https://doi.org/${selected.doi}`)
+                      }
                       target="_blank"
                       rel="noreferrer"
                       className="ml-auto inline-flex items-center gap-1 text-[10px] text-link hover:underline"
                     >
-                      arXiv
+                      {selected.arxivId
+                        ? "arXiv"
+                        : selected.doi
+                          ? "DOI"
+                          : "原文"}
                       <ArrowUpRight className="h-3 w-3" />
                     </a>
                   ) : null}
@@ -577,6 +646,28 @@ export function PaperLibraryDrawer() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground/60">
+                  {selected.venue ? (
+                    <span>
+                      {selected.venue}
+                      {selected.venueType
+                        ? `（${
+                            selected.venueType === "journal"
+                              ? "期刊"
+                              : selected.venueType === "conference"
+                                ? "会议"
+                                : selected.venueType === "preprint"
+                                  ? "预印本"
+                                  : "其他"
+                          }）`
+                        : ""}
+                    </span>
+                  ) : null}
+                  {selected.citationCount !== null ? (
+                    <span>· 引用 {selected.citationCount}</span>
+                  ) : null}
+                  {selected.doi ? (
+                    <span className="font-mono">· {selected.doi}</span>
+                  ) : null}
                   <span>
                     {selected.pageCount !== null
                       ? `${selected.pageCount} 页`

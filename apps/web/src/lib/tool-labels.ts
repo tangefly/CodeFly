@@ -1,6 +1,8 @@
 export const PAPER_TOOL_LABEL: Record<string, string> = {
   arxiv_search: "arXiv 检索",
   arxiv_get: "arXiv 论文",
+  scholar_search: "学术检索",
+  scholar_get: "论文详情",
   paper_outline: "论文目录",
   paper_read: "阅读论文",
   paper_search: "论文内检索",

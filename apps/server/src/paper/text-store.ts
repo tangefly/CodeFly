@@ -25,14 +25,35 @@ interface StoredText {
   extractedAt: string;
 }
 
+export type PaperPdfDownloader = (
+  url: string,
+  targetPath: string,
+  options: { signal?: AbortSignal },
+) => Promise<string>;
+
 export interface PaperTextStoreOptions {
   pdfDir: string;
   textDir: string;
   library: PaperLibraryStore;
   arxiv: ArxivClient;
+  /** Generic public-host downloader for non-arXiv open-access PDFs. */
+  downloadPdf?: PaperPdfDownloader;
   extractor: PdfExtractor;
   maxPdfBytes: number;
   maxReadChars: number;
+}
+
+function isArxivHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (
+      host === "arxiv.org" ||
+      host === "www.arxiv.org" ||
+      host === "export.arxiv.org"
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface TextProgress {
@@ -109,17 +130,59 @@ export class PaperTextStore {
     }
     const paper = this.options.library.get(paperId);
     if (paper === undefined) throw new Error(`论文不存在：${paperId}`);
-    if (paper.source !== "arxiv" || paper.arxivId === null) {
+    if (paper.source === "upload") {
       throw new Error("本地 PDF 文件缺失，请重新上传。");
     }
-    return this.options.arxiv.downloadPdf(
-      {
-        arxivId: paper.arxivId,
-        version: paper.version,
-        pdfUrl: paper.pdfUrl,
-      },
-      this.options.pdfDir,
-      { force: options.force, signal: options.signal, file: `${paperId}.pdf` },
+
+    const useArxivDownloader =
+      paper.arxivId !== null &&
+      (paper.pdfUrl === null || isArxivHost(paper.pdfUrl));
+    if (useArxivDownloader && paper.arxivId !== null) {
+      return this.options.arxiv.downloadPdf(
+        {
+          arxivId: paper.arxivId,
+          version: paper.version,
+          pdfUrl: paper.pdfUrl,
+        },
+        this.options.pdfDir,
+        {
+          force: options.force,
+          signal: options.signal,
+          file: `${paperId}.pdf`,
+        },
+      );
+    }
+
+    if (paper.pdfUrl !== null) {
+      const download = this.options.downloadPdf;
+      if (download === undefined) {
+        throw new Error("未配置开放获取 PDF 下载器。");
+      }
+      if (options.force === true) {
+        await unlink(this.pdfPath(paperId)).catch(() => undefined);
+      }
+      return download(paper.pdfUrl, this.pdfPath(paperId), {
+        signal: options.signal,
+      });
+    }
+
+    if (paper.arxivId !== null) {
+      return this.options.arxiv.downloadPdf(
+        {
+          arxivId: paper.arxivId,
+          version: paper.version,
+          pdfUrl: paper.pdfUrl,
+        },
+        this.options.pdfDir,
+        {
+          force: options.force,
+          signal: options.signal,
+          file: `${paperId}.pdf`,
+        },
+      );
+    }
+    throw new Error(
+      "该论文没有可用的开放获取 PDF，请通过原文链接查看或上传 PDF。",
     );
   }
 
@@ -209,7 +272,11 @@ export class PaperTextStore {
 
       let pdfPath: string;
       if (existingPdf === null) {
-        progress("正在从 arXiv 下载 PDF…");
+        progress(
+          paper.arxivId !== null
+            ? "正在从 arXiv 下载 PDF…"
+            : "正在下载开放获取 PDF…",
+        );
         pdfPath = await this.ensurePdf(paperId, { signal });
       } else if (needsVersionRefresh) {
         // A newer arXiv version invalidates the cached PDF and text.

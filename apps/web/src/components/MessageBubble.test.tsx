@@ -42,4 +42,20 @@ describe("MessageBubble reasoning disclosure", () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("详细思考内容");
   });
+
+  it("hides the streaming dots inside the folded tool process", () => {
+    const message: AssistantMessage = {
+      ...assistantMessage(undefined),
+      reasoning: undefined,
+    };
+    const inProcess = renderToStaticMarkup(
+      createElement(MessageBubble, { message, actions: false }),
+    );
+    expect(inProcess).not.toContain("animate-pulse");
+
+    const inChat = renderToStaticMarkup(
+      createElement(MessageBubble, { message }),
+    );
+    expect(inChat).toContain("animate-pulse");
+  });
 });

@@ -251,11 +251,13 @@ export const MessageBubble = memo(function MessageBubble({
       {message.text ? (
         <MarkdownRenderer text={message.text} streaming={message.streaming} />
       ) : message.streaming ? (
-        <div className="flex items-center gap-1.5 py-1">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/80" />
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/60 [animation-delay:120ms]" />
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/40 [animation-delay:240ms]" />
-        </div>
+        actions ? (
+          <div className="flex items-center gap-1.5 py-1">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/80" />
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/60 [animation-delay:120ms]" />
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/40 [animation-delay:240ms]" />
+          </div>
+        ) : null
       ) : hasReasoning ? null : message.error ? null : (
         <p className="py-0.5 text-xs text-muted-foreground/60">
           {message.cancelled ? "生成已停止" : "（空响应）"}

@@ -1,16 +1,42 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ArxivPaper, PaperOutline } from "@codefly/protocol";
+import type {
+  AcademicPaper,
+  ArxivPaper,
+  PaperOutline,
+} from "@codefly/protocol";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AuditLog } from "../src/audit/log.js";
 import { AppError } from "../src/http/errors.js";
 import type { ArxivClient } from "../src/paper/arxiv-client.js";
+import type { ScholarClient } from "../src/paper/scholar-client.js";
 import { PaperLibraryStore } from "../src/paper/library-store.js";
 import type { PaperTextStore } from "../src/paper/text-store.js";
 import { registerPaperRoutes } from "../src/routes/papers.js";
 import { SessionStore } from "../src/session/store.js";
+
+const academicPaper: AcademicPaper = {
+  title: "A Conference Paper",
+  authors: ["Ada Lovelace"],
+  abstract: "Conference abstract.",
+  publishedAt: "2024-12-10",
+  venue: "NeurIPS",
+  venueType: "conference",
+  doi: "10.5555/conf.rag",
+  arxivId: null,
+  pdfUrl: "https://example.org/paper.pdf",
+  absUrl: "https://doi.org/10.5555/conf.rag",
+  citationCount: 7,
+  categories: ["Computer Science"],
+  primaryCategory: null,
+  comment: null,
+  journalRef: null,
+  semanticScholarId: "s2-1",
+  openAlexId: "W123",
+  sources: ["crossref"],
+};
 
 const arxivPaper: ArxivPaper = {
   arxivId: "2501.01234",
@@ -66,6 +92,9 @@ describe("paper routes", () => {
     const arxiv = {
       getById: async () => arxivPaper,
     } as unknown as ArxivClient;
+    const scholar = {
+      resolveReference: async () => academicPaper,
+    } as unknown as ScholarClient;
 
     app = Fastify();
     app.setErrorHandler((error, _request, reply) => {
@@ -83,6 +112,7 @@ describe("paper routes", () => {
       library,
       text,
       arxiv,
+      scholar,
       audit,
       maxPdfBytes: 25 * 1024 * 1024,
     });
@@ -155,6 +185,30 @@ describe("paper routes", () => {
     expect(library.list().total).toBe(0);
     expect(deletedPdfs).toEqual([paper.id]);
     expect(sessions.getPaperOrThrow(sessionId).paperIds).toEqual([]);
+  });
+
+  it("adds a DOI paper through academic lookup and deduplicates", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/papers",
+      payload: { doi: "10.5555/conf.rag", tags: ["conf"] },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().created).toBe(true);
+    expect(created.json().paper).toMatchObject({
+      doi: "10.5555/conf.rag",
+      venue: "NeurIPS",
+      tags: ["conf"],
+    });
+
+    const again = await app.inject({
+      method: "POST",
+      url: "/api/papers",
+      payload: { doi: "10.5555/conf.rag" },
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().created).toBe(false);
+    expect(library.list().total).toBe(1);
   });
 
   it("rejects an unknown arXiv id and an unknown paper", async () => {

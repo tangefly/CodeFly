@@ -33,7 +33,7 @@ const MODES: Array<{
   {
     id: "paper",
     label: "论文",
-    description: "检索 arXiv、阅读 PDF 并整理论文库。",
+    description: "检索会议/期刊/arXiv，阅读 PDF 并整理论文库。",
     icon: BookOpen,
   },
   {

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@codefly/protocol": "workspace:*",
+    "@streamdown/cjk": "1.0.4",
     "@streamdown/code": "^2.0.0",
     "@streamdown/math": "^1.0.3",
     "clsx": "^2.1.1",

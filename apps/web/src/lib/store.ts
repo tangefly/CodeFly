@@ -315,6 +315,13 @@ export interface AppState {
   closeScheduleEmailSettings(): void;
   loadPapers(): Promise<void>;
   addPaperByArxiv(ref: string): Promise<PaperRecord | null>;
+  addPaperByRef(ref: {
+    arxivId?: string;
+    doi?: string;
+    semanticScholarId?: string;
+    openAlexId?: string;
+    url?: string;
+  }): Promise<PaperRecord | null>;
   updatePaper(paperId: string, patch: PaperUpdateInput): Promise<boolean>;
   deletePaper(paperId: string): Promise<boolean>;
   uploadPaper(file: File): Promise<boolean>;
@@ -2069,9 +2076,18 @@ export const useAppStore = create<AppState>()((set, get) => {
     void get().loadPapers();
   },
 
-  addPaperByArxiv: async (ref: string) => {
+  addPaperByArxiv: async (ref: string) =>
+    get().addPaperByRef({ arxivId: ref }),
+
+  addPaperByRef: async (ref: {
+    arxivId?: string;
+    doi?: string;
+    semanticScholarId?: string;
+    openAlexId?: string;
+    url?: string;
+  }) => {
     try {
-      const { paper, created } = await api.addPaper({ arxivId: ref });
+      const { paper, created } = await api.addPaper(ref);
       set((state) => ({
         papers: upsertPaper(state.papers, paper),
         paperIndex: { ...state.paperIndex, [paper.id]: paper },

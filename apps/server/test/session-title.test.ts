@@ -25,6 +25,9 @@ const audit = {
 class FakeTitleClient implements LlmClientLike {
   title = "修复日志解析";
   fail = false;
+  /** When set, the first response is reasoning-only and hits the token cap. */
+  reasonFirst = false;
+  private calls = 0;
   readonly prompts: string[] = [];
   readonly options: Array<LlmCompleteOptions | undefined> = [];
   readonly maxTokens: Array<number | undefined> = [];
@@ -44,7 +47,22 @@ class FakeTitleClient implements LlmClientLike {
     this.maxTokens.push(maxTokens);
     this.options.push(options);
     if (this.fail) throw new LlmError("LLM_NETWORK_ERROR", "offline", 502);
-    return { content: this.title, latencyMs: 5, model: "test-model" };
+    this.calls += 1;
+    if (this.reasonFirst && this.calls === 1) {
+      return {
+        content: "",
+        reasoningContent: "我需要先想一想这个会话的标题应该怎么概括。",
+        finishReason: "length",
+        latencyMs: 5,
+        model: "test-model",
+      };
+    }
+    return {
+      content: this.title,
+      finishReason: "stop",
+      latencyMs: 5,
+      model: "test-model",
+    };
   }
 }
 
@@ -119,7 +137,7 @@ describe("SessionTitler", () => {
     expect(client.prompts[0]).toContain("帮我修一下日志解析的报错");
     expect(client.prompts[0]).toContain("问题出在分隔符上");
     expect(client.options[0]?.temperature).toBe(0.2);
-    expect(client.maxTokens[0]).toBe(48);
+    expect(client.maxTokens[0]).toBe(512);
 
     // Persisted, and a second turn does not rename again.
     const reloaded = new SessionStore(path.join(dir, "sessions.json"));
@@ -179,6 +197,15 @@ describe("SessionTitler", () => {
     });
     await titler.maybeTitle(other.id, "另一个话题");
     expect(client.options[0]).toEqual({ temperature: 0.2 });
+  });
+
+  it("retries with a larger budget when a reasoning model returns no content", async () => {
+    client.reasonFirst = true;
+    const session = await sessions.create(workspace, undefined, "workspace-write");
+    const titled = await titler.maybeTitle(session.id, "帮我总结这篇论文");
+    expect(titled?.title).toBe("修复日志解析");
+    expect(client.maxTokens).toEqual([512, 2048]);
+    expect(sessions.get(session.id)?.titleSource).toBe("auto");
   });
 
   it("sanitizes quotes, prefixes, and trailing punctuation", () => {

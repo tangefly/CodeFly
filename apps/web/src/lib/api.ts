@@ -312,6 +312,9 @@ export const api = {
 
   addPaper(input: {
     arxivId?: string;
+    doi?: string;
+    semanticScholarId?: string;
+    openAlexId?: string;
     url?: string;
     tags?: string[];
     collections?: string[];

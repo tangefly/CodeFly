@@ -76,6 +76,9 @@ export interface LlmStreamResult {
 
 export interface LlmCompleteResult {
   content: string;
+  /** Providers that emit separate chain-of-thought text (vLLM/Qwen, DeepSeek). */
+  reasoningContent?: string;
+  finishReason?: string | null;
   latencyMs: number;
   model: string;
   usage?: ChatUsage;
@@ -666,6 +669,8 @@ export class LlmClient implements LlmClientLike {
     const choice = json.choices?.[0];
     return {
       content: extractDeltaContent(choice),
+      reasoningContent: extractReasoningContent(choice),
+      finishReason: extractFinishReason(choice),
       latencyMs: Date.now() - startedAt,
       model:
         typeof json.model === "string" && json.model !== ""

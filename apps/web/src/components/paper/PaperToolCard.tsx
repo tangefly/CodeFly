@@ -11,6 +11,7 @@ import {
   Star,
 } from "lucide-react";
 import type {
+  AcademicPaper,
   ArxivPaper,
   PaperOutline,
   PaperRecord,
@@ -23,8 +24,8 @@ import { ProcessRow } from "../ProcessRow.js";
 import { Button } from "../ui.js";
 
 interface PaperToolData {
-  results?: ArxivPaper[];
-  paper?: ArxivPaper | PaperRecord;
+  results?: Array<ArxivPaper | AcademicPaper>;
+  paper?: ArxivPaper | AcademicPaper | PaperRecord;
   papers?: PaperRecord[];
   paperId?: string | null;
   action?: string;
@@ -36,7 +37,31 @@ interface PaperToolData {
   chars?: number;
   format?: string;
   total?: number;
+  errors?: Array<{ source: string; message: string }>;
+  sourceCounts?: Record<string, number>;
 }
+
+interface PaperRef {
+  arxivId?: string;
+  doi?: string;
+  semanticScholarId?: string;
+  openAlexId?: string;
+  url?: string;
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  semantic_scholar: "Semantic Scholar",
+  openalex: "OpenAlex",
+  crossref: "Crossref",
+  arxiv: "arXiv",
+};
+
+const VENUE_TYPE_LABEL: Record<string, string> = {
+  journal: "期刊",
+  conference: "会议",
+  preprint: "预印本",
+  other: "其他",
+};
 
 const STATUS_LABEL: Record<string, string> = {
   unread: "未读",
@@ -44,13 +69,48 @@ const STATUS_LABEL: Record<string, string> = {
   read: "已读",
 };
 
+function isAcademicPaper(value: unknown): value is AcademicPaper {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "sources" in value &&
+    Array.isArray((value as AcademicPaper).sources) &&
+    "venue" in value &&
+    "semanticScholarId" in value &&
+    !("id" in value)
+  );
+}
+
 function isArxivPaper(value: unknown): value is ArxivPaper {
   return (
     typeof value === "object" &&
     value !== null &&
     "arxivId" in value &&
-    typeof (value as ArxivPaper).arxivId === "string"
+    typeof (value as ArxivPaper).arxivId === "string" &&
+    "updatedAt" in value &&
+    !("sources" in value) &&
+    !("id" in value)
   );
+}
+
+function academicKey(paper: AcademicPaper, index: number): string {
+  return (
+    paper.doi ??
+    paper.arxivId ??
+    paper.openAlexId ??
+    paper.semanticScholarId ??
+    `result-${index}`
+  );
+}
+
+function refForAcademic(paper: AcademicPaper): PaperRef {
+  if (paper.doi !== null) return { doi: paper.doi };
+  if (paper.arxivId !== null) return { arxivId: paper.arxivId };
+  if (paper.openAlexId !== null) return { openAlexId: paper.openAlexId };
+  if (paper.semanticScholarId !== null) {
+    return { semanticScholarId: paper.semanticScholarId };
+  }
+  return { url: paper.absUrl };
 }
 
 function isPaperRecord(value: unknown): value is PaperRecord {
@@ -66,7 +126,7 @@ function isPaperRecord(value: unknown): value is PaperRecord {
 export function PaperToolCard({ message }: { message: ToolMessage }) {
   const meta = message.meta ?? {};
   const data = (meta.data ?? {}) as PaperToolData;
-  const addPaperByArxiv = useAppStore((state) => state.addPaperByArxiv);
+  const addPaperByRef = useAppStore((state) => state.addPaperByRef);
   const addPaperToContext = useAppStore((state) => state.addPaperToContext);
   const openPaperLibrary = useAppStore((state) => state.openPaperLibrary);
   const openPaperDetail = useAppStore((state) => state.openPaperDetail);
@@ -74,9 +134,9 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
   const [outputOpen, setOutputOpen] = useState(false);
   const label = PAPER_TOOL_LABEL[message.toolName] ?? message.toolName;
 
-  const addToLibrary = async (arxivId: string): Promise<void> => {
-    setBusy(`add:${arxivId}`);
-    await addPaperByArxiv(arxivId);
+  const addToLibrary = async (ref: PaperRef, key: string): Promise<void> => {
+    setBusy(`add:${key}`);
+    await addPaperByRef(ref);
     setBusy(null);
   };
 
@@ -86,10 +146,10 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
     setBusy(null);
   };
 
-  const addArxivToContext = async (arxivId: string): Promise<void> => {
-    setBusy(`context-arxiv:${arxivId}`);
-    const paper = await addPaperByArxiv(arxivId);
-    if (paper !== null) await addPaperToContext(paper.id);
+  const addRefToContext = async (ref: PaperRef, key: string): Promise<void> => {
+    setBusy(`context:${key}`);
+    const added = await addPaperByRef(ref);
+    if (added !== null) await addPaperToContext(added.id);
     setBusy(null);
   };
 
@@ -99,6 +159,8 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
   };
 
   const results = data.results ?? [];
+  const arxivResults = results.filter(isArxivPaper);
+  const academicResults = results.filter(isAcademicPaper);
   const paper = data.paper;
   const outline = data.outline;
   const hits = data.hits ?? [];
@@ -109,8 +171,11 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
   const hasDetails =
     message.status === "running" ||
     (message.status === "error" && Boolean(message.content)) ||
-    (message.toolName === "arxiv_search" && results.length > 0) ||
+    (message.toolName === "arxiv_search" && arxivResults.length > 0) ||
+    (message.toolName === "scholar_search" &&
+      (results.length > 0 || (data.errors?.length ?? 0) > 0)) ||
     (message.toolName === "arxiv_get" && isArxivPaper(paper)) ||
+    (message.toolName === "scholar_get" && isAcademicPaper(paper)) ||
     ["paper_outline", "paper_read", "paper_search"].includes(
       message.toolName,
     ) ||
@@ -134,12 +199,15 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
 
   const summaryParts = [
     typeof meta.query === "string" ? `“${meta.query}”` : null,
+    typeof meta.venue === "string" ? meta.venue : null,
     meta.paperTitle ??
       (isArxivPaper(paper)
         ? paper.title
-        : isPaperRecord(paper)
+        : isAcademicPaper(paper)
           ? paper.title
-          : null),
+          : isPaperRecord(paper)
+            ? paper.title
+            : null),
     typeof meta.resultCount === "number" ? `${meta.resultCount} 条` : null,
     typeof meta.pageRange === "string" ? `第 ${meta.pageRange} 页` : null,
     typeof meta.charCount === "number"
@@ -152,7 +220,8 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
     <ProcessRow
       className="cf-fade-up"
       icon={
-        message.toolName.startsWith("arxiv") ? (
+        message.toolName.startsWith("arxiv") ||
+        message.toolName.startsWith("scholar") ? (
           <Search className="h-3.5 w-3.5" />
         ) : message.toolName.startsWith("library") ? (
           <Library className="h-3.5 w-3.5" />
@@ -189,9 +258,140 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
             </div>
           ) : null}
 
-          {message.toolName === "arxiv_search" && results.length > 0 ? (
+          {message.toolName === "scholar_search" && academicResults.length > 0 ? (
             <div className="space-y-2 border-t border-border/60 bg-panel p-2.5">
-              {results.map((result, index) => (
+              {academicResults.map((result, index) => {
+                const key = academicKey(result, index);
+                const ref = refForAcademic(result);
+                return (
+                  <div
+                    key={`${key}-${index}`}
+                    className="rounded-lg border border-border/60 bg-card/45 p-2.5"
+                  >
+                    <div className="flex items-start gap-2">
+                      <span className="mt-0.5 shrink-0 font-mono text-[10px] text-primary/70">
+                        {index + 1}.
+                      </span>
+                      {result.absUrl !== "" ? (
+                        <a
+                          href={result.absUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="min-w-0 flex-1 text-xs font-medium leading-5 text-link hover:underline"
+                        >
+                          {result.title}
+                        </a>
+                      ) : (
+                        <span className="min-w-0 flex-1 text-xs font-medium leading-5 text-foreground">
+                          {result.title}
+                        </span>
+                      )}
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground/50">
+                        {result.publishedAt?.slice(0, 10) ?? ""}
+                      </span>
+                    </div>
+                    <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-muted-foreground/70">
+                      <span className="truncate">
+                        {result.authors.slice(0, 5).join(", ")}
+                        {result.authors.length > 5 ? " et al." : ""}
+                      </span>
+                      {result.venue ? (
+                        <>
+                          <span>·</span>
+                          <span>{result.venue}</span>
+                        </>
+                      ) : null}
+                      {result.venueType ? (
+                        <span className="rounded border border-border/60 px-1 py-px text-[10px]">
+                          {VENUE_TYPE_LABEL[result.venueType] ?? result.venueType}
+                        </span>
+                      ) : null}
+                      {result.citationCount !== null ? (
+                        <>
+                          <span>·</span>
+                          <span>引用 {result.citationCount}</span>
+                        </>
+                      ) : null}
+                    </p>
+                    <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-muted-foreground/60">
+                      {result.doi ? (
+                        <span className="font-mono">DOI {result.doi}</span>
+                      ) : null}
+                      {result.arxivId ? (
+                        <span className="font-mono">arXiv {result.arxivId}</span>
+                      ) : null}
+                      <span className="ml-auto flex flex-wrap gap-1">
+                        {result.sources.map((source) => (
+                          <span
+                            key={source}
+                            className="rounded bg-muted/50 px-1 py-px text-[10px]"
+                          >
+                            {SOURCE_LABEL[source] ?? source}
+                          </span>
+                        ))}
+                      </span>
+                    </p>
+                    <p className="mt-1 line-clamp-3 text-[10px] leading-5 text-muted-foreground/80">
+                      {result.abstract}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7"
+                        disabled={busy !== null}
+                        onClick={() => void addToLibrary(ref, key)}
+                      >
+                        {busy === `add:${key}` ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Plus className="h-3 w-3" />
+                        )}
+                        加入论文库
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7"
+                        disabled={busy !== null}
+                        onClick={() => void addRefToContext(ref, key)}
+                      >
+                        {busy === `context:${key}` ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <BookOpen className="h-3 w-3" />
+                        )}
+                        加入上下文
+                      </Button>
+                      {result.pdfUrl ? (
+                        <a
+                          href={result.pdfUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ml-auto inline-flex items-center gap-1 text-[10px] text-link hover:underline"
+                        >
+                          PDF
+                          <ArrowUpRight className="h-3 w-3" />
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {message.toolName === "scholar_search" &&
+          data.errors !== undefined &&
+          data.errors.length > 0 ? (
+            <div className="border-t border-warning/30 bg-warning/5 px-3 py-2 text-[10px] leading-4 text-warning/90">
+              部分来源失败：{data.errors.map((entry) => entry.message).join("；")}
+            </div>
+          ) : null}
+
+          {message.toolName === "arxiv_search" && arxivResults.length > 0 ? (
+            <div className="space-y-2 border-t border-border/60 bg-panel p-2.5">
+              {arxivResults.map((result, index) => (
                 <div
                   key={`${result.arxivId}-${index}`}
                   className="rounded-lg border border-border/60 bg-card/45 p-2.5"
@@ -227,7 +427,12 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                       variant="outline"
                       className="h-7"
                       disabled={busy !== null}
-                      onClick={() => void addToLibrary(result.arxivId)}
+                      onClick={() =>
+                        void addToLibrary(
+                          { arxivId: result.arxivId },
+                          result.arxivId,
+                        )
+                      }
                     >
                       {busy === `add:${result.arxivId}` ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -241,7 +446,12 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                       variant="ghost"
                       className="h-7"
                       disabled={busy !== null}
-                      onClick={() => void addArxivToContext(result.arxivId)}
+                      onClick={() =>
+                        void addRefToContext(
+                          { arxivId: result.arxivId },
+                          result.arxivId,
+                        )
+                      }
                     >
                       {busy === `context-arxiv:${result.arxivId}` ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -292,7 +502,9 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                   variant="outline"
                   className="h-7"
                   disabled={busy !== null}
-                  onClick={() => void addToLibrary(paper.arxivId)}
+                  onClick={() =>
+                    void addToLibrary({ arxivId: paper.arxivId }, paper.arxivId)
+                  }
                 >
                   <Plus className="h-3 w-3" />
                   加入论文库
@@ -317,6 +529,97 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                   PDF
                   <ArrowUpRight className="h-3 w-3" />
                 </a>
+              </div>
+            </div>
+          ) : null}
+
+          {message.toolName === "scholar_get" && isAcademicPaper(paper) ? (
+            <div className="border-t border-border/60 bg-panel p-3">
+              <div className="flex items-start gap-2">
+                {paper.absUrl !== "" ? (
+                  <a
+                    href={paper.absUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="min-w-0 flex-1 text-xs font-medium leading-5 text-link hover:underline"
+                  >
+                    {paper.title}
+                  </a>
+                ) : (
+                  <span className="min-w-0 flex-1 text-xs font-medium leading-5 text-foreground">
+                    {paper.title}
+                  </span>
+                )}
+                <span className="shrink-0 font-mono text-[11px] text-muted-foreground/50">
+                  {paper.publishedAt?.slice(0, 10) ?? ""}
+                </span>
+              </div>
+              <p className="mt-1 text-[10px] text-muted-foreground/70">
+                {paper.authors.slice(0, 6).join(", ")}
+                {paper.authors.length > 6 ? " et al." : ""}
+                {paper.venue ? ` · ${paper.venue}` : ""}
+                {paper.venueType
+                  ? ` (${VENUE_TYPE_LABEL[paper.venueType] ?? paper.venueType})`
+                  : ""}
+                {paper.citationCount !== null
+                  ? ` · 引用 ${paper.citationCount}`
+                  : ""}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground/60">
+                {paper.doi ? (
+                  <span className="font-mono">DOI {paper.doi}</span>
+                ) : null}
+                {paper.arxivId ? (
+                  <span className="font-mono">arXiv {paper.arxivId}</span>
+                ) : null}
+                {paper.sources.map((source) => (
+                  <span
+                    key={source}
+                    className="rounded bg-muted/50 px-1 py-px text-[10px]"
+                  >
+                    {SOURCE_LABEL[source] ?? source}
+                  </span>
+                ))}
+              </p>
+              <p className="mt-2 whitespace-pre-wrap text-[10px] leading-5 text-muted-foreground/80">
+                {paper.abstract || "（无摘要）"}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    const key = academicKey(paper, 0);
+                    void addToLibrary(refForAcademic(paper), key);
+                  }}
+                >
+                  <Plus className="h-3 w-3" />
+                  加入论文库
+                </Button>
+                {typeof data.paperId === "string" ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7"
+                    onClick={() => openLibraryPaper(data.paperId as string)}
+                  >
+                    <Library className="h-3 w-3" />
+                    在论文库中查看
+                  </Button>
+                ) : null}
+                {paper.pdfUrl ? (
+                  <a
+                    href={paper.pdfUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ml-auto inline-flex items-center gap-1 text-[10px] text-link hover:underline"
+                  >
+                    PDF
+                    <ArrowUpRight className="h-3 w-3" />
+                  </a>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -438,7 +741,15 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                   <p className="mt-1 text-[10px] text-muted-foreground/70">
                     {paper.authors.slice(0, 4).join(", ")}
                     {paper.authors.length > 4 ? " et al." : ""}
-                    {paper.arxivId ? ` · arXiv ${paper.arxivId}` : ""}
+                    {paper.venue ? ` · ${paper.venue}` : ""}
+                    {paper.arxivId
+                      ? ` · arXiv ${paper.arxivId}`
+                      : paper.doi
+                        ? ` · DOI ${paper.doi}`
+                        : ""}
+                    {paper.citationCount !== null
+                      ? ` · 引用 ${paper.citationCount}`
+                      : ""}
                   </p>
                   {paper.tags.length > 0 ? (
                     <div className="mt-1.5 flex flex-wrap gap-1">

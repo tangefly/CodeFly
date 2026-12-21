@@ -3,16 +3,19 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   PAPER_READ_STATUSES,
+  type AcademicPaper,
   type ArxivPaper,
   type PaperQuery,
   type PaperReadStatus,
   type PaperRecord,
   type PaperTextStatus,
   type PaperUpdateInput,
+  type PaperVenueType,
 } from "@codefly/protocol";
 import { atomicWriteFile } from "../fs/atomic-write.js";
 import { isNotFound } from "../http/errors.js";
 import { normalizeArxivId } from "./arxiv-id.js";
+import { normalizeDoi } from "./scholar-id.js";
 
 interface LibraryFile {
   version?: unknown;
@@ -75,12 +78,26 @@ function asBoolean(value: unknown): boolean {
   return value === true;
 }
 
+function asVenueType(value: unknown): PaperVenueType | null {
+  return value === "journal" ||
+    value === "conference" ||
+    value === "preprint" ||
+    value === "other"
+    ? value
+    : null;
+}
+
+function asSource(value: unknown): PaperRecord["source"] {
+  return value === "upload" || value === "scholar" ? value : "arxiv";
+}
+
 /** Rough BibTeX key: first author's surname, year, first title word. */
 function makeCitationKey(input: {
   authors: string[];
   publishedAt: string | null;
   title: string;
   arxivId: string | null;
+  doi?: string | null;
 }): string {
   const firstAuthor = input.authors[0] ?? "";
   const surname =
@@ -93,7 +110,10 @@ function makeCitationKey(input: {
       .trim()
       .split(/\s+/)
       .find((word) => word.length > 2) ?? "work";
-  const suffix = input.arxivId?.replace(/[^a-zA-Z0-9]/g, "").slice(-4) ?? "";
+  const suffix =
+    input.arxivId?.replace(/[^a-zA-Z0-9]/g, "").slice(-4) ??
+    input.doi?.replace(/[^a-zA-Z0-9]/g, "").slice(-4) ??
+    "";
   return `${surname}${year}${titleWord.toLowerCase()}${suffix}`.slice(0, 120);
 }
 
@@ -108,7 +128,7 @@ function normalizeRecord(raw: unknown): PaperRecord | null {
   const publishedAt = asNullableString(raw.publishedAt);
   return {
     id: raw.id,
-    source: raw.source === "upload" ? "upload" : "arxiv",
+    source: asSource(raw.source),
     arxivId,
     version: asNumber(raw.version),
     title,
@@ -121,6 +141,11 @@ function normalizeRecord(raw: unknown): PaperRecord | null {
     journalRef: asNullableString(raw.journalRef),
     doi: asNullableString(raw.doi),
     comment: asNullableString(raw.comment),
+    venue: asNullableString(raw.venue),
+    venueType: asVenueType(raw.venueType),
+    citationCount: asNumber(raw.citationCount),
+    semanticScholarId: asNullableString(raw.semanticScholarId),
+    openAlexId: asNullableString(raw.openAlexId),
     pdfUrl: asNullableString(raw.pdfUrl),
     absUrl: asNullableString(raw.absUrl),
     addedAt: asNullableString(raw.addedAt) ?? now,
@@ -184,6 +209,9 @@ function matchesQuery(record: PaperRecord, query: PaperQuery): boolean {
       record.summary,
       record.arxivId ?? "",
       record.doi ?? "",
+      record.venue ?? "",
+      record.semanticScholarId ?? "",
+      record.openAlexId ?? "",
     ]
       .join("\n")
       .toLowerCase();
@@ -292,6 +320,38 @@ export class PaperLibraryStore {
     return undefined;
   }
 
+  getByDoi(doi: string): PaperRecord | undefined {
+    const normalized = normalizeDoi(doi);
+    if (normalized === null) return undefined;
+    for (const record of this.papers.values()) {
+      if (record.doi !== null && normalizeDoi(record.doi) === normalized) {
+        return copy(record);
+      }
+    }
+    return undefined;
+  }
+
+  getByScholarId(ids: {
+    semanticScholarId?: string | null;
+    openAlexId?: string | null;
+  }): PaperRecord | undefined {
+    const semanticScholarId = ids.semanticScholarId?.trim() ?? "";
+    const openAlexId = ids.openAlexId?.trim() ?? "";
+    if (semanticScholarId === "" && openAlexId === "") return undefined;
+    for (const record of this.papers.values()) {
+      if (
+        semanticScholarId !== "" &&
+        record.semanticScholarId === semanticScholarId
+      ) {
+        return copy(record);
+      }
+      if (openAlexId !== "" && record.openAlexId === openAlexId) {
+        return copy(record);
+      }
+    }
+    return undefined;
+  }
+
   getByHash(hash: string): PaperRecord | undefined {
     for (const record of this.papers.values()) {
       if (record.fileHash === hash) return copy(record);
@@ -322,8 +382,9 @@ export class PaperLibraryStore {
       record.publishedAt = paper.publishedAt;
       record.arxivUpdatedAt = paper.updatedAt;
       record.journalRef = paper.journalRef;
-      record.doi = paper.doi;
+      record.doi = normalizeDoi(paper.doi ?? "") ?? paper.doi;
       record.comment = paper.comment;
+      record.venue = record.venue ?? paper.journalRef;
       record.pdfUrl = paper.pdfUrl;
       record.absUrl = paper.absUrl;
       record.modifiedAt = now;
@@ -353,8 +414,13 @@ export class PaperLibraryStore {
       publishedAt: paper.publishedAt,
       arxivUpdatedAt: paper.updatedAt,
       journalRef: paper.journalRef,
-      doi: paper.doi,
+      doi: normalizeDoi(paper.doi ?? "") ?? paper.doi,
       comment: paper.comment,
+      venue: paper.journalRef,
+      venueType: paper.journalRef !== null ? "journal" : "preprint",
+      citationCount: null,
+      semanticScholarId: null,
+      openAlexId: null,
       pdfUrl: paper.pdfUrl,
       absUrl: paper.absUrl,
       addedAt: now,
@@ -366,7 +432,139 @@ export class PaperLibraryStore {
       collections: normalizeTags(extra.collections),
       notes: "",
       summary: "",
-      citationKey: makeCitationKey(paper),
+      citationKey: makeCitationKey({
+        ...paper,
+        doi: normalizeDoi(paper.doi ?? "") ?? paper.doi,
+      }),
+      textStatus: "none",
+      pageCount: null,
+      charCount: null,
+      extractionError: null,
+      fileHash: null,
+      fileName: null,
+    };
+    this.papers.set(record.id, record);
+    await this.persist();
+    return { paper: copy(record), created: true };
+  }
+
+  /** Adds or refreshes a paper discovered through academic indexes. */
+  async upsertScholar(
+    paper: AcademicPaper,
+    extra: {
+      tags?: string[];
+      collections?: string[];
+      status?: PaperReadStatus;
+    } = {},
+  ): Promise<{ paper: PaperRecord; created: boolean }> {
+    const normalizedDoi =
+      paper.doi !== null ? normalizeDoi(paper.doi) ?? paper.doi : null;
+    const normalizedArxiv =
+      paper.arxivId !== null
+        ? normalizeArxivId(paper.arxivId) ?? paper.arxivId
+        : null;
+    const existing =
+      (normalizedArxiv !== null ? this.getByArxivId(normalizedArxiv) : undefined) ??
+      (normalizedDoi !== null ? this.getByDoi(normalizedDoi) : undefined) ??
+      this.getByScholarId(paper);
+    const now = new Date().toISOString();
+
+    if (existing !== undefined) {
+      const record = this.papers.get(existing.id)!;
+      if (paper.title.trim() !== "") record.title = paper.title.trim();
+      if (paper.authors.length > 0) record.authors = paper.authors;
+      if (paper.abstract.trim() !== "") record.abstract = paper.abstract;
+      if (paper.categories.length > 0) {
+        record.categories = normalizeTags([
+          ...record.categories,
+          ...paper.categories,
+        ]).slice(0, 32);
+      }
+      if (paper.primaryCategory !== null) {
+        record.primaryCategory = paper.primaryCategory;
+      }
+      if (paper.publishedAt !== null) record.publishedAt = paper.publishedAt;
+      if (paper.journalRef !== null) record.journalRef = paper.journalRef;
+      if (normalizedDoi !== null) record.doi = normalizedDoi;
+      if (paper.comment !== null) record.comment = paper.comment;
+      if (paper.venue !== null) {
+        record.venue = paper.venue;
+        record.venueType = paper.venueType ?? record.venueType;
+      } else if (record.venueType === null && paper.venueType !== null) {
+        record.venueType = paper.venueType;
+      }
+      if (paper.citationCount !== null) {
+        record.citationCount =
+          record.citationCount === null
+            ? paper.citationCount
+            : Math.max(record.citationCount, paper.citationCount);
+      }
+      if (paper.semanticScholarId !== null) {
+        record.semanticScholarId = paper.semanticScholarId;
+      }
+      if (paper.openAlexId !== null) record.openAlexId = paper.openAlexId;
+      if (normalizedArxiv !== null) record.arxivId = normalizedArxiv;
+      if (paper.pdfUrl !== null) record.pdfUrl = paper.pdfUrl;
+      if (paper.absUrl !== "" && record.absUrl === null) {
+        record.absUrl = paper.absUrl;
+      } else if (paper.absUrl !== "" && record.source === "scholar") {
+        record.absUrl = paper.absUrl;
+      }
+      if (record.source === "upload" && record.arxivId === null) {
+        // Keep the upload source; its local PDF is the reading copy.
+      } else if (record.source !== "arxiv" && record.arxivId !== null) {
+        record.source = "arxiv";
+      }
+      record.modifiedAt = now;
+      if (record.citationKey === null) record.citationKey = makeCitationKey(record);
+      record.tags = normalizeTags([...record.tags, ...(extra.tags ?? [])]);
+      record.collections = normalizeTags([
+        ...record.collections,
+        ...(extra.collections ?? []),
+      ]);
+      if (extra.status !== undefined) record.status = extra.status;
+      await this.persist();
+      return { paper: copy(record), created: false };
+    }
+
+    const record: PaperRecord = {
+      id: `p_${randomUUID()}`,
+      source: normalizedArxiv !== null ? "arxiv" : "scholar",
+      arxivId: normalizedArxiv,
+      version: null,
+      title: paper.title.trim(),
+      authors: normalizeTags(paper.authors).slice(0, 100),
+      abstract: paper.abstract,
+      categories: normalizeTags(paper.categories).slice(0, 32),
+      primaryCategory: paper.primaryCategory,
+      publishedAt: paper.publishedAt,
+      arxivUpdatedAt: null,
+      journalRef: paper.journalRef,
+      doi: normalizedDoi,
+      comment: paper.comment,
+      venue: paper.venue,
+      venueType: paper.venueType,
+      citationCount: paper.citationCount,
+      semanticScholarId: paper.semanticScholarId,
+      openAlexId: paper.openAlexId,
+      pdfUrl: paper.pdfUrl,
+      absUrl: paper.absUrl === "" ? null : paper.absUrl,
+      addedAt: now,
+      modifiedAt: now,
+      lastReadAt: null,
+      status: extra.status ?? "unread",
+      starred: false,
+      tags: normalizeTags(extra.tags),
+      collections: normalizeTags(extra.collections),
+      notes: "",
+      summary: "",
+      citationKey: makeCitationKey({
+        authors: paper.authors,
+        publishedAt: paper.publishedAt,
+        title: paper.title,
+        arxivId: normalizedArxiv,
+        doi: normalizedDoi,
+      }),
       textStatus: "none",
       pageCount: null,
       charCount: null,
@@ -405,6 +603,11 @@ export class PaperLibraryStore {
       journalRef: null,
       doi: null,
       comment: null,
+      venue: null,
+      venueType: null,
+      citationCount: null,
+      semanticScholarId: null,
+      openAlexId: null,
       pdfUrl: null,
       absUrl: null,
       addedAt: now,
@@ -545,23 +748,32 @@ export function paperBibtex(record: PaperRecord): string {
       publishedAt: record.publishedAt,
       title: record.title,
       arxivId: record.arxivId,
+      doi: record.doi,
     });
+  const venue = record.venue ?? record.journalRef;
+  const entryType =
+    record.venueType === "conference"
+      ? "inproceedings"
+      : record.venueType === "journal"
+        ? "article"
+        : "misc";
   const fields: Array<[string, string | null]> = [
     ["title", record.title],
     ["author", record.authors.join(" and ") || null],
     ["year", year || null],
+    ["booktitle", record.venueType === "conference" ? venue : null],
+    ["journal", record.venueType === "journal" ? venue : record.journalRef],
     ["eprint", record.arxivId],
     ["archivePrefix", record.arxivId !== null ? "arXiv" : null],
     ["primaryClass", record.primaryCategory],
     ["doi", record.doi],
-    ["journal", record.journalRef],
     ["url", record.absUrl],
   ];
   const body = fields
     .filter((entry): entry is [string, string] => entry[1] !== null && entry[1] !== "")
     .map(([name, value]) => `  ${name} = {${value.replace(/[{}]/g, "")}}`)
     .join(",\n");
-  return `@misc{${key},\n${body}\n}`;
+  return `@${entryType}{${key},\n${body}\n}`;
 }
 
 export function paperMarkdown(records: PaperRecord[]): string {
@@ -571,8 +783,8 @@ export function paperMarkdown(records: PaperRecord[]): string {
     "",
     `导出 ${records.length} 篇`,
     "",
-    "| 状态 | 标题 | 作者 | 发布 | arXiv | 标签 |",
-    "| --- | --- | --- | --- | --- | --- |",
+    "| 状态 | 标题 | 作者 | 发布 | arXiv | 会议/期刊 | DOI | 标签 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const record of records) {
     const authors =
@@ -580,7 +792,7 @@ export function paperMarkdown(records: PaperRecord[]): string {
         ? `${record.authors.slice(0, 3).join(", ")} et al.`
         : record.authors.join(", ");
     lines.push(
-      `| ${record.status} | ${record.title.replace(/\|/g, "\\|")} | ${authors.replace(/\|/g, "\\|")} | ${(record.publishedAt ?? "").slice(0, 10)} | ${record.arxivId ?? ""} | ${record.tags.join(", ")} |`,
+      `| ${record.status} | ${record.title.replace(/\|/g, "\\|")} | ${authors.replace(/\|/g, "\\|")} | ${(record.publishedAt ?? "").slice(0, 10)} | ${record.arxivId ?? ""} | ${(record.venue ?? record.journalRef ?? "").replace(/\|/g, "\\|")} | ${record.doi ?? ""} | ${record.tags.join(", ")} |`,
     );
   }
   return lines.join("\n");

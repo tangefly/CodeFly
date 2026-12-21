@@ -4,8 +4,8 @@ export interface ArxivId {
   version: number | null;
 }
 
-const NEW_ID = /(\d{4}\.\d{4,5})(?:v(\d+))?/i;
-const OLD_ID = /([a-z][a-z-]*(?:\.[a-z]{2})?\/\d{7})(?:v(\d+))?/i;
+const NEW_ID = /(?<![0-9])(\d{4}\.\d{4,5})(?:v(\d+))?(?![0-9])/i;
+const OLD_ID = /(?<![a-z0-9])([a-z][a-z-]*(?:\.[a-z]{2})?\/\d{7})(?:v(\d+))?(?![0-9])/i;
 
 /**
  * Extracts an arXiv identifier from a raw id or any of the common URL forms:

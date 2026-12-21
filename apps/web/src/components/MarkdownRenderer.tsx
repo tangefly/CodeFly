@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import { createCodePlugin } from "@streamdown/code";
+import { cjk } from "@streamdown/cjk";
 import { createMathPlugin } from "@streamdown/math";
 import "katex/dist/katex.min.css";
 
@@ -89,12 +90,14 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   return (
     <div className="sd-prose">
       <Streamdown
-        plugins={{ code: codePlugin, math: mathPlugin }}
+        plugins={{ code: codePlugin, math: mathPlugin, cjk }}
         shikiTheme={["github-light", "github-dark"]}
         isAnimating={streaming}
         controls={streamdownControls}
         linkSafety={linkSafety}
         lineNumbers={false}
+        // Streamdown defaults to a 300px scroll box; let tables grow naturally.
+        tableMaxHeight={Number.POSITIVE_INFINITY}
       >
         {renderedText}
       </Streamdown>

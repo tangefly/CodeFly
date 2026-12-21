@@ -15,7 +15,7 @@ import { PaperSidebar } from "./PaperSidebar.js";
 import { PaperTimeline } from "./PaperTimeline.js";
 import { PaperTopBar } from "./PaperTopBar.js";
 
-/** The paper assistant UI: global library, arXiv search and PDF reading. */
+/** The paper assistant UI: global library, multi-source search and PDF reading. */
 export function PaperShell() {
   const messages = useAppStore(selectCurrentMessages);
   const centered = messages !== undefined && !hasUserMessage(messages);

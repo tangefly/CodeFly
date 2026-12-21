@@ -13,12 +13,14 @@ const TITLE_SYSTEM_PROMPT = `你是会话标题生成器。根据这段对话的
 - 不加引号、句号、冒号或 Markdown
 只输出标题本身。`;
 
-const TITLE_MAX_TOKENS = 48;
+const TITLE_MAX_TOKENS = 512;
+/** Some models always spend tokens on reasoning before writing the title. */
+const TITLE_RETRY_MAX_TOKENS = 2048;
 const USER_EXCERPT_CHARS = 1200;
 const ASSISTANT_EXCERPT_CHARS = 1200;
 const TITLE_MAX_CHARS = 60;
 /** How long the SSE route waits for a title before closing the stream. */
-const TITLE_WAIT_MS = 3000;
+const TITLE_WAIT_MS = 5000;
 
 export interface SessionTitlerDeps {
   sessions: SessionStore;
@@ -99,20 +101,41 @@ export class SessionTitler {
       const chatTemplateKwargs = /qwen/i.test(config.model)
         ? { enable_thinking: false }
         : undefined;
-      const result = await this.deps.client.complete(
-        { ...config, thinking: false },
-        [
-          { role: "system", content: TITLE_SYSTEM_PROMPT },
-          { role: "user", content: prompt },
-        ],
+      const requestConfig = { ...config, thinking: false };
+      const messages = [
+        { role: "system" as const, content: TITLE_SYSTEM_PROMPT },
+        { role: "user" as const, content: prompt },
+      ];
+      const options = {
+        temperature: 0.2,
+        ...(chatTemplateKwargs === undefined ? {} : { chatTemplateKwargs }),
+      };
+      let result = await this.deps.client.complete(
+        requestConfig,
+        messages,
         AbortSignal.timeout(Math.min(config.timeoutMs, 15_000)),
         TITLE_MAX_TOKENS,
-        {
-          temperature: 0.2,
-          ...(chatTemplateKwargs === undefined ? {} : { chatTemplateKwargs }),
-        },
+        options,
       );
-      const title = sanitizeTitle(result.content);
+      let title = sanitizeTitle(result.content);
+      // Reasoning-first models (e.g. local Qwen derivatives without a working
+      // enable_thinking kwarg) can exhaust the token budget inside their
+      // thought process and return empty content with finish_reason=length.
+      // Retry once with enough room for both the reasoning and the title.
+      if (
+        title === "" &&
+        (result.finishReason === "length" ||
+          (result.reasoningContent ?? "").trim() !== "")
+      ) {
+        result = await this.deps.client.complete(
+          requestConfig,
+          messages,
+          AbortSignal.timeout(Math.min(config.timeoutMs, 30_000)),
+          TITLE_RETRY_MAX_TOKENS,
+          options,
+        );
+        title = sanitizeTitle(result.content);
+      }
       if (title === "") return null;
 
       const updated = await this.deps.sessions.updateTitle(sessionId, title);

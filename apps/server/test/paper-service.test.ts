@@ -218,6 +218,8 @@ describe("PaperService", () => {
     expect(events.at(-1)).toMatchObject({ type: "agent.done" });
 
     expect(client.toolSets[0]?.map((tool) => tool.function.name)).toEqual([
+      "scholar_search",
+      "scholar_get",
       "arxiv_search",
       "arxiv_get",
       "paper_outline",

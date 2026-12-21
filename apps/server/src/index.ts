@@ -42,6 +42,8 @@ import { QuestionService } from "./interaction/questions.js";
 import { PaperLibraryStore } from "./paper/library-store.js";
 import { ArxivClient } from "./paper/arxiv-client.js";
 import { PdfExtractor } from "./paper/pdf-extractor.js";
+import { downloadPdfFromUrl } from "./paper/pdf-download.js";
+import { ScholarClient } from "./paper/scholar-client.js";
 import { PaperTextStore } from "./paper/text-store.js";
 import { PaperToolExecutor } from "./paper/tools.js";
 import { PaperService } from "./paper/service.js";
@@ -133,6 +135,13 @@ async function main(): Promise<void> {
     maxPdfBytes: config.papers.maxPdfBytes,
     downloadTimeoutMs: config.papers.downloadTimeoutMs,
   });
+  const scholar = new ScholarClient({
+    arxiv,
+    contactEmail: config.papers.scholarContact,
+    semanticScholarApiKey: config.papers.semanticScholarApiKey,
+    openAlexApiKey: config.papers.openAlexApiKey,
+    timeoutMs: config.papers.scholarTimeoutMs,
+  });
   const pdfExtractor = new PdfExtractor({
     maxPages: config.papers.maxPdfPages,
     timeoutMs: config.papers.extractionTimeoutMs,
@@ -142,6 +151,12 @@ async function main(): Promise<void> {
     textDir: paths.paperTexts,
     library: paperLibrary,
     arxiv,
+    downloadPdf: (url, targetPath, options) =>
+      downloadPdfFromUrl(url, targetPath, {
+        maxBytes: config.papers.maxPdfBytes,
+        timeoutMs: config.papers.downloadTimeoutMs,
+        signal: options.signal,
+      }),
     extractor: pdfExtractor,
     maxPdfBytes: config.papers.maxPdfBytes,
     maxReadChars: config.papers.maxReadChars,
@@ -242,6 +257,8 @@ async function main(): Promise<void> {
     library: paperLibrary,
     text: paperText,
     arxiv,
+    scholar,
+    searchEndpoint: () => searchConfig.getEndpoint(),
   });
   const paper = new PaperService({
     messages: messageStore,
@@ -404,6 +421,7 @@ async function main(): Promise<void> {
     library: paperLibrary,
     text: paperText,
     arxiv,
+    scholar,
     audit,
     maxPdfBytes: config.papers.maxPdfBytes,
   });

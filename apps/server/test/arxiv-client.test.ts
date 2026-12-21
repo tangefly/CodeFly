@@ -85,6 +85,8 @@ describe("parseArxivId", () => {
     });
     expect(parseArxivId("https://example.com/2501.01234")).toBeNull();
     expect(parseArxivId("not a paper")).toBeNull();
+    expect(parseArxivId("10.1145/3368089.3409670")).toBeNull();
+    expect(parseArxivId("https://dl.acm.org/doi/10.1145/3368089.3409670")).toBeNull();
   });
 });
 

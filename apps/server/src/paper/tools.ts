@@ -1,19 +1,34 @@
 import { z } from "zod";
 import {
   PAPER_READ_STATUSES,
+  SCHOLAR_SOURCES,
+  type AcademicPaper,
   type AgentEvent,
   type AgentToolMeta,
   type ArxivPaper,
   type PaperRecord,
+  type PaperReadStatus,
   type PaperSession,
   type PaperUpdateInput,
 } from "@codefly/protocol";
 import type { ToolResult } from "../agent/tools.js";
 import type { LlmToolDefinition } from "../llm/client.js";
+import {
+  WEB_SEARCH_DEFINITION,
+  runWebSearch,
+  type WebSearchEndpoint,
+} from "../search/web-search.js";
 import type { ArxivClient } from "./arxiv-client.js";
 import { normalizeArxivId } from "./arxiv-id.js";
 import type { PaperLibraryStore } from "./library-store.js";
 import { paperBibtex, paperMarkdown } from "./library-store.js";
+import { academicFromArxiv, type ScholarClient } from "./scholar-client.js";
+import {
+  extractDoiFromUrl,
+  normalizeDoi,
+  normalizeOpenAlexId,
+  normalizeSemanticScholarId,
+} from "./scholar-id.js";
 import type { PaperTextStore } from "./text-store.js";
 
 const MAX_TOOL_CONTENT_CHARS = 30_000;
@@ -38,6 +53,10 @@ export interface PaperToolExecutorOptions {
   library: PaperLibraryStore;
   text: PaperTextStore;
   arxiv: ArxivClient;
+  /** Multi-source academic search; optional in legacy unit tests. */
+  scholar?: ScholarClient;
+  /** Resolves the independently configured web search endpoint. */
+  searchEndpoint?: () => WebSearchEndpoint | null;
 }
 
 function parseArgs<T>(
@@ -99,6 +118,50 @@ function formatArxivPaper(paper: ArxivPaper, index?: number): string {
   ].join("\n");
 }
 
+function formatAcademicPaper(paper: AcademicPaper, index?: number): string {
+  const abstract =
+    paper.abstract.length > MAX_ABSTRACT_CHARS
+      ? `${paper.abstract.slice(0, MAX_ABSTRACT_CHARS)}…`
+      : paper.abstract;
+  const prefix = index === undefined ? "" : `${index + 1}. `;
+  const published = paper.publishedAt?.slice(0, 10) || "unknown";
+  const venueParts = [
+    paper.venue,
+    paper.venueType === null ? null : `(${paper.venueType})`,
+  ].filter((part): part is string => part !== null && part !== "");
+  const ids = [
+    paper.doi !== null ? `DOI: ${paper.doi}` : null,
+    paper.arxivId !== null ? `arXiv: ${paper.arxivId}` : null,
+    paper.openAlexId !== null ? `OpenAlex: ${paper.openAlexId}` : null,
+    paper.semanticScholarId !== null
+      ? `Semantic Scholar: ${paper.semanticScholarId}`
+      : null,
+  ].filter((part): part is string => part !== null);
+  const citations =
+    paper.citationCount === null
+      ? null
+      : `cited by ${paper.citationCount}`;
+  const summaryLine = [
+    `   Published: ${published}`,
+    venueParts.length > 0 ? `Venue: ${venueParts.join(" ")}` : null,
+    citations,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
+  return [
+    `${prefix}${paper.title}`,
+    `   Authors: ${formatAuthors(paper.authors)}`,
+    summaryLine,
+    ids.length > 0 ? `   IDs: ${ids.join(" · ")}` : null,
+    `   Sources: ${paper.sources.join(", ")}`,
+    `   PDF: ${paper.pdfUrl ?? "(no open-access PDF)"}`,
+    paper.absUrl !== "" ? `   Link: ${paper.absUrl}` : null,
+    `   Abstract: ${abstract}`,
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+}
+
 /** Tool metadata only needs display fields; keep large notes out of messages.json. */
 function leanPaper(paper: PaperRecord): PaperRecord {
   return { ...paper, notes: "", summary: "" };
@@ -107,9 +170,18 @@ function leanPaper(paper: PaperRecord): PaperRecord {
 function formatPaperRecord(paper: PaperRecord): string {
   const details = [
     `id: ${paper.id}`,
-    paper.arxivId ? `arXiv: ${paper.arxivId}` : "local upload",
+    paper.arxivId
+      ? `arXiv: ${paper.arxivId}`
+      : paper.source === "upload"
+        ? "local upload"
+        : paper.doi
+          ? `DOI: ${paper.doi}`
+          : "scholar",
+    paper.venue ? `venue: ${paper.venue}` : null,
+    paper.doi && paper.arxivId ? `DOI: ${paper.doi}` : null,
     `status: ${paper.status}`,
     paper.tags.length > 0 ? `tags: ${paper.tags.join(", ")}` : null,
+    paper.citationCount !== null ? `cited by: ${paper.citationCount}` : null,
     paper.pageCount !== null ? `pages: ${paper.pageCount}` : null,
     paper.starred ? "starred" : null,
     paper.textStatus !== "ready" ? `text: ${paper.textStatus}` : null,
@@ -127,10 +199,19 @@ function formatPaperRecord(paper: PaperRecord): string {
     .join("\n");
 }
 
+function paperRefLabel(paper: PaperRecord): string {
+  if (paper.arxivId) return `arXiv: ${paper.arxivId}`;
+  if (paper.doi) return `DOI: ${paper.doi}`;
+  return paper.source === "upload" ? "local PDF" : "scholar paper";
+}
+
 function refSchema() {
   return {
     paper_id: z.string().trim().min(1).max(200).optional(),
     arxiv_id: z.string().trim().min(1).max(500).optional(),
+    doi: z.string().trim().min(1).max(500).optional(),
+    semantic_scholar_id: z.string().trim().min(1).max(200).optional(),
+    openalex_id: z.string().trim().min(1).max(200).optional(),
     url: z.string().trim().min(1).max(4096).optional(),
   };
 }
@@ -159,6 +240,56 @@ const arxivGetArgs = z
     arxiv_id: z.string().trim().min(1).max(500),
   })
   .strict();
+
+const scholarSearchArgs = z
+  .object({
+    query: z.string().trim().max(1000).optional(),
+    sources: z
+      .array(z.enum(SCHOLAR_SOURCES))
+      .min(1)
+      .max(4)
+      .optional(),
+    venue: z.string().trim().max(200).optional(),
+    year_from: z.number().int().min(1900).max(2100).optional(),
+    year_to: z.number().int().min(1900).max(2100).optional(),
+    categories: z.array(z.string().trim().min(1).max(50)).max(8).optional(),
+    sort: z.enum(["relevance", "newest", "cited"]).optional(),
+    max_results: z.number().int().min(1).max(50).optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      (value.query !== undefined && value.query !== "") ||
+      (value.venue !== undefined && value.venue !== "") ||
+      (value.categories !== undefined && value.categories.length > 0),
+    { message: "provide query, venue, or categories" },
+  )
+  .refine(
+    (value) =>
+      value.year_from === undefined ||
+      value.year_to === undefined ||
+      value.year_from <= value.year_to,
+    { message: "year_from must not exceed year_to" },
+  );
+
+const scholarGetArgs = z
+  .object({
+    doi: z.string().trim().min(1).max(500).optional(),
+    arxiv_id: z.string().trim().min(1).max(500).optional(),
+    semantic_scholar_id: z.string().trim().min(1).max(200).optional(),
+    openalex_id: z.string().trim().min(1).max(200).optional(),
+    url: z.string().trim().min(1).max(4096).optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.doi !== undefined ||
+      value.arxiv_id !== undefined ||
+      value.semantic_scholar_id !== undefined ||
+      value.openalex_id !== undefined ||
+      value.url !== undefined,
+    { message: "provide doi, arxiv_id, semantic_scholar_id, openalex_id or url" },
+  );
 
 const paperOutlineArgs = z.object(refSchema()).strict();
 
@@ -236,6 +367,105 @@ const libraryExportArgs = z
   .strict();
 
 const DEFINITIONS: Record<string, LlmToolDefinition> = {
+  scholar_search: {
+    type: "function",
+    function: {
+      name: "scholar_search",
+      description:
+        "Search multiple academic sources (Semantic Scholar, OpenAlex, Crossref, arXiv) for conference, journal and preprint papers. Use this as the first discovery tool when the user wants papers beyond arXiv or asks about a specific venue (e.g. NeurIPS, ACL, CVPR, Nature, IEEE TPAMI). Supports venue filter, publication year range, arXiv categories and sorting by relevance, newest or citation count. Returns structured metadata with DOI, arXiv ID, venue, citation count, landing URL and open-access PDF when available. Results are not added to the library automatically; call library_add or paper_read/paper_outline with the DOI or arXiv ID.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "Free-text research topic or paper keywords.",
+          },
+          sources: {
+            type: "array",
+            items: {
+              type: "string",
+              enum: [...SCHOLAR_SOURCES],
+            },
+            maxItems: 4,
+            description:
+              "Optional subset of sources; defaults to all four. Use [\"arxiv\"] only for arXiv-specific searches.",
+          },
+          venue: {
+            type: "string",
+            description:
+              "Journal or conference filter, e.g. \"NeurIPS\", \"ICML\", \"ACL\", \"Nature\", \"IEEE TPAMI\". Common conference abbreviations also match full names.",
+          },
+          year_from: {
+            type: "integer",
+            minimum: 1900,
+            maximum: 2100,
+            description: "Earliest publication year.",
+          },
+          year_to: {
+            type: "integer",
+            minimum: 1900,
+            maximum: 2100,
+            description: "Latest publication year.",
+          },
+          categories: {
+            type: "array",
+            items: { type: "string" },
+            maxItems: 8,
+            description:
+              "Optional arXiv categories (e.g. [\"cs.CL\", \"cs.LG\"]); only applied to arXiv.",
+          },
+          sort: {
+            type: "string",
+            enum: ["relevance", "newest", "cited"],
+            description:
+              "Sort order: relevance (default), newest publication or most cited.",
+          },
+          max_results: {
+            type: "integer",
+            minimum: 1,
+            maximum: 50,
+            description: "Maximum merged results (default 10).",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  scholar_get: {
+    type: "function",
+    function: {
+      name: "scholar_get",
+      description:
+        "Look up metadata and the abstract for one paper by DOI, arXiv ID, Semantic Scholar ID, OpenAlex ID or a DOI/arXiv/index URL. Resolves across Crossref, OpenAlex, Semantic Scholar and arXiv. Does not download the PDF or add the paper to the library.",
+      parameters: {
+        type: "object",
+        properties: {
+          doi: {
+            type: "string",
+            description: "DOI, e.g. 10.1145/3292500.3330701 or https://doi.org/...",
+          },
+          arxiv_id: {
+            type: "string",
+            description: "arXiv ID or URL.",
+          },
+          semantic_scholar_id: {
+            type: "string",
+            description: "Semantic Scholar paper ID or paper URL.",
+          },
+          openalex_id: {
+            type: "string",
+            description: "OpenAlex work ID (W...) or URL.",
+          },
+          url: {
+            type: "string",
+            description: "DOI, arXiv, OpenAlex or Semantic Scholar URL.",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  web_search: WEB_SEARCH_DEFINITION,
   arxiv_search: {
     type: "function",
     function: {
@@ -305,7 +535,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "paper_outline",
       description:
-        "Download (if needed), extract and outline a paper: title, page count, character count and detected sections with page ranges. Call this before reading a long paper, then use paper_read with a section or page range. Accepts paper_id, arxiv_id or an arXiv URL; an arXiv paper is added to the library automatically.",
+        "Download (if needed), extract and outline a paper: title, page count, character count and detected sections with page ranges. Call this before reading a long paper, then use paper_read with a section or page range. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL; metadata and PDF are added to the library automatically when available.",
       parameters: {
         type: "object",
         properties: {
@@ -317,9 +547,22 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
             type: "string",
             description: "arXiv ID or URL.",
           },
+          doi: {
+            type: "string",
+            description: "DOI or https://doi.org/... URL.",
+          },
+          semantic_scholar_id: {
+            type: "string",
+            description: "Semantic Scholar paper ID or URL.",
+          },
+          openalex_id: {
+            type: "string",
+            description: "OpenAlex work ID (W...) or URL.",
+          },
           url: {
             type: "string",
-            description: "arXiv URL (alias for arxiv_id).",
+            description:
+              "arXiv, DOI, OpenAlex, Semantic Scholar or paper landing URL.",
           },
         },
         additionalProperties: false,
@@ -331,7 +574,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "paper_read",
       description:
-        "Read extracted text from a paper by page range or section. Text extraction can lose equations, tables and figure details, and multi-column order can be imperfect: rely on the abstract and your reading, and do not invent numbers. Defaults to the first pages; prefer reading one section at a time. Accepts paper_id, arxiv_id or an arXiv URL.",
+        "Read extracted text from a paper by page range or section. Text extraction can lose equations, tables and figure details, and multi-column order can be imperfect: rely on the abstract and your reading, and do not invent numbers. Defaults to the first pages; prefer reading one section at a time. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL. Non-arXiv papers need an open-access PDF.",
       parameters: {
         type: "object",
         properties: {
@@ -343,9 +586,22 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
             type: "string",
             description: "arXiv ID or URL.",
           },
+          doi: {
+            type: "string",
+            description: "DOI or https://doi.org/... URL.",
+          },
+          semantic_scholar_id: {
+            type: "string",
+            description: "Semantic Scholar paper ID or URL.",
+          },
+          openalex_id: {
+            type: "string",
+            description: "OpenAlex work ID (W...) or URL.",
+          },
           url: {
             type: "string",
-            description: "arXiv URL (alias for arxiv_id).",
+            description:
+              "arXiv, DOI, OpenAlex, Semantic Scholar or paper landing URL.",
           },
           pages: {
             type: "string",
@@ -373,7 +629,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "paper_search",
       description:
-        "Search inside one paper's extracted text and return matching excerpts with page numbers. Use this to locate a specific method, dataset, result or quote without reading the whole paper.",
+        "Search inside one paper's extracted text and return matching excerpts with page numbers. Use this to locate a specific method, dataset, result or quote without reading the whole paper. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL.",
       parameters: {
         type: "object",
         properties: {
@@ -385,9 +641,22 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
             type: "string",
             description: "arXiv ID or URL.",
           },
+          doi: {
+            type: "string",
+            description: "DOI or https://doi.org/... URL.",
+          },
+          semantic_scholar_id: {
+            type: "string",
+            description: "Semantic Scholar paper ID or URL.",
+          },
+          openalex_id: {
+            type: "string",
+            description: "OpenAlex work ID (W...) or URL.",
+          },
           url: {
             type: "string",
-            description: "arXiv URL (alias for arxiv_id).",
+            description:
+              "arXiv, DOI, OpenAlex, Semantic Scholar or paper landing URL.",
           },
           query: {
             type: "string",
@@ -410,7 +679,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "library_add",
       description:
-        "Add a paper to the global library, or bring an existing library paper into the current conversation context. For an arXiv ID/URL the metadata is fetched and deduplicated. Optionally set tags, collections and reading status. Adding does not download the PDF; paper_read/paper_outline do that lazily.",
+        "Add a paper to the global library, or bring an existing library paper into the current conversation context. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL; metadata is fetched from arXiv or academic indexes and deduplicated by arXiv ID/DOI/index ID. Optionally set tags, collections and reading status. Adding does not download the PDF; paper_read/paper_outline do that lazily.",
       parameters: {
         type: "object",
         properties: {
@@ -422,9 +691,22 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
             type: "string",
             description: "arXiv ID or URL to add.",
           },
+          doi: {
+            type: "string",
+            description: "DOI or https://doi.org/... URL to add.",
+          },
+          semantic_scholar_id: {
+            type: "string",
+            description: "Semantic Scholar paper ID or URL to add.",
+          },
+          openalex_id: {
+            type: "string",
+            description: "OpenAlex work ID (W...) or URL to add.",
+          },
           url: {
             type: "string",
-            description: "arXiv URL (alias for arxiv_id).",
+            description:
+              "arXiv, DOI, OpenAlex, Semantic Scholar or paper landing URL.",
           },
           tags: {
             type: "array",
@@ -453,7 +735,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "library_search",
       description:
-        "Search the global paper library by title, authors, abstract, notes, summary, tags or arXiv ID. Supports tag/status/collection filters. Returns paper ids that can be used with paper_read, paper_search or library_update.",
+        "Search the global paper library by title, authors, abstract, notes, summary, tags, venue, DOI or arXiv ID. Supports tag/status/collection filters. Returns paper ids that can be used with paper_read, paper_search or library_update.",
       parameters: {
         type: "object",
         properties: {
@@ -639,8 +921,29 @@ export class PaperToolExecutor {
     this.options = options;
   }
 
+  private resolveSearchEndpoint(): WebSearchEndpoint | null {
+    try {
+      return this.options.searchEndpoint?.() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private requireScholar(): ScholarClient {
+    if (this.options.scholar === undefined) {
+      throw new Error("未配置多源学术检索服务。");
+    }
+    return this.options.scholar;
+  }
+
   definitions(): LlmToolDefinition[] {
-    return Object.values(DEFINITIONS);
+    const definitions = Object.values(DEFINITIONS);
+    if (this.resolveSearchEndpoint() === null) {
+      return definitions.filter(
+        (definition) => definition.function.name !== "web_search",
+      );
+    }
+    return definitions;
   }
 
   async execute(
@@ -653,6 +956,15 @@ export class PaperToolExecutor {
         return this.arxivSearch(rawArguments, ctx);
       case "arxiv_get":
         return this.arxivGet(rawArguments, ctx);
+      case "scholar_search":
+        return this.scholarSearch(rawArguments, ctx);
+      case "scholar_get":
+        return this.scholarGet(rawArguments, ctx);
+      case "web_search":
+        return runWebSearch(rawArguments, {
+          signal: ctx.signal,
+          resolveEndpoint: () => this.resolveSearchEndpoint(),
+        });
       case "paper_outline":
         return this.paperOutline(rawArguments, ctx);
       case "paper_read":
@@ -672,8 +984,210 @@ export class PaperToolExecutor {
     }
   }
 
+  private async applyLibraryExtra(
+    paper: PaperRecord,
+    extra: {
+      tags?: string[];
+      collections?: string[];
+      status?: PaperReadStatus;
+    },
+  ): Promise<PaperRecord> {
+    if (
+      extra.tags === undefined &&
+      extra.collections === undefined &&
+      extra.status === undefined
+    ) {
+      return paper;
+    }
+    return this.options.library.update(paper.id, {
+      ...(extra.tags !== undefined
+        ? { tags: [...new Set([...paper.tags, ...extra.tags])] }
+        : {}),
+      ...(extra.collections !== undefined
+        ? {
+            collections: [
+              ...new Set([...paper.collections, ...extra.collections]),
+            ],
+          }
+        : {}),
+      ...(extra.status !== undefined ? { status: extra.status } : {}),
+    });
+  }
+
+  private async fetchPaperByReference(
+    args: {
+      arxiv_id?: string;
+      doi?: string;
+      semantic_scholar_id?: string;
+      openalex_id?: string;
+      url?: string;
+    },
+    ctx: PaperToolContext,
+    extra: {
+      tags?: string[];
+      collections?: string[];
+      status?: PaperReadStatus;
+    } = {},
+  ): Promise<{ paper: PaperRecord; created: boolean }> {
+    const { library } = this.options;
+
+    const fetchArxiv = async (ref: string): Promise<{
+      paper: PaperRecord;
+      created: boolean;
+    }> => {
+      const normalized = normalizeArxivId(ref);
+      if (normalized === null) {
+        throw new Error(`无法识别 arXiv 标识：${ref}`);
+      }
+      const existing = library.getByArxivId(normalized);
+      if (existing !== undefined) {
+        return {
+          paper: await this.applyLibraryExtra(existing, extra),
+          created: false,
+        };
+      }
+      const arxivPaper = await this.options.arxiv.getById(ref, ctx.signal);
+      return library.upsertArxiv(arxivPaper, extra);
+    };
+
+    const fetchScholar = async (input: {
+      doi?: string;
+      semanticScholarId?: string;
+      openAlexId?: string;
+      url?: string;
+    }): Promise<{ paper: PaperRecord; created: boolean }> => {
+      const scholar = this.requireScholar();
+      const resolved = await scholar.resolveReference(input, ctx.signal);
+      if (resolved.arxivId !== null) {
+        const existingArxiv = library.getByArxivId(resolved.arxivId);
+        if (existingArxiv !== undefined) {
+          return {
+            paper: await this.applyLibraryExtra(existingArxiv, extra),
+            created: false,
+          };
+        }
+      }
+      if (resolved.doi !== null) {
+        const existingDoi = library.getByDoi(resolved.doi);
+        if (existingDoi !== undefined) {
+          return {
+            paper: await this.applyLibraryExtra(existingDoi, extra),
+            created: false,
+          };
+        }
+      }
+      const existingId = library.getByScholarId({
+        semanticScholarId: resolved.semanticScholarId,
+        openAlexId: resolved.openAlexId,
+      });
+      if (existingId !== undefined) {
+        return {
+          paper: await this.applyLibraryExtra(existingId, extra),
+          created: false,
+        };
+      }
+      const { paper } = await library.upsertScholar(resolved, extra);
+      return { paper, created: true };
+    };
+
+    if (args.arxiv_id !== undefined) return fetchArxiv(args.arxiv_id);
+
+    if (args.doi !== undefined) {
+      const doi = normalizeDoi(args.doi);
+      if (doi === null) throw new Error(`无法识别 DOI：${args.doi}`);
+      const existing = library.getByDoi(doi);
+      if (existing !== undefined) {
+        return {
+          paper: await this.applyLibraryExtra(existing, extra),
+          created: false,
+        };
+      }
+      return fetchScholar({ doi });
+    }
+
+    if (args.semantic_scholar_id !== undefined) {
+      const existing = library.getByScholarId({
+        semanticScholarId: args.semantic_scholar_id,
+      });
+      if (existing !== undefined) {
+        return {
+          paper: await this.applyLibraryExtra(existing, extra),
+          created: false,
+        };
+      }
+      return fetchScholar({ semanticScholarId: args.semantic_scholar_id });
+    }
+
+    if (args.openalex_id !== undefined) {
+      const normalized = normalizeOpenAlexId(args.openalex_id);
+      if (normalized === null) {
+        throw new Error(`无法识别 OpenAlex ID：${args.openalex_id}`);
+      }
+      const existing = library.getByScholarId({ openAlexId: normalized });
+      if (existing !== undefined) {
+        return {
+          paper: await this.applyLibraryExtra(existing, extra),
+          created: false,
+        };
+      }
+      return fetchScholar({ openAlexId: normalized });
+    }
+
+    if (args.url !== undefined) {
+      const arxivId = normalizeArxivId(args.url);
+      if (arxivId !== null) return fetchArxiv(args.url);
+      const doi = normalizeDoi(args.url) ?? extractDoiFromUrl(args.url);
+      if (doi !== null) {
+        const existing = library.getByDoi(doi);
+        if (existing !== undefined) {
+          return {
+            paper: await this.applyLibraryExtra(existing, extra),
+            created: false,
+          };
+        }
+        return fetchScholar({ doi });
+      }
+      const openAlexId = normalizeOpenAlexId(args.url);
+      if (openAlexId !== null) {
+        const existing = library.getByScholarId({ openAlexId });
+        if (existing !== undefined) {
+          return {
+            paper: await this.applyLibraryExtra(existing, extra),
+            created: false,
+          };
+        }
+        return fetchScholar({ openAlexId });
+      }
+      if (/^https?:\/\//i.test(args.url)) {
+        const s2 = normalizeSemanticScholarId(args.url);
+        if (s2 !== null && /semanticscholar\.org/i.test(args.url)) {
+          const existing = library.getByScholarId({ semanticScholarId: s2 });
+          if (existing !== undefined) {
+            return {
+              paper: await this.applyLibraryExtra(existing, extra),
+              created: false,
+            };
+          }
+          return fetchScholar({ semanticScholarId: s2 });
+        }
+      }
+      return fetchScholar({ url: args.url });
+    }
+
+    throw new Error(
+      "请提供 paper_id、arxiv_id、doi、semantic_scholar_id、openalex_id 或 url。",
+    );
+  }
+
   private async resolvePaper(
-    args: { paper_id?: string; arxiv_id?: string; url?: string },
+    args: {
+      paper_id?: string;
+      arxiv_id?: string;
+      doi?: string;
+      semantic_scholar_id?: string;
+      openalex_id?: string;
+      url?: string;
+    },
     ctx: PaperToolContext,
   ): Promise<PaperRecord> {
     if (args.paper_id !== undefined) {
@@ -685,23 +1199,155 @@ export class PaperToolExecutor {
       return paper;
     }
 
-    const ref = args.arxiv_id ?? args.url;
-    if (ref === undefined) {
-      throw new Error("请提供 paper_id、arxiv_id 或 url。");
-    }
-    const normalized = normalizeArxivId(ref);
-    if (normalized === null) {
-      throw new Error(`无法识别 arXiv 标识：${ref}`);
-    }
-    const existing = this.options.library.getByArxivId(normalized);
-    if (existing !== undefined) {
-      await ctx.addToContext(existing.id);
-      return existing;
-    }
-    const arxivPaper = await this.options.arxiv.getById(ref, ctx.signal);
-    const { paper } = await this.options.library.upsertArxiv(arxivPaper);
+    const { paper } = await this.fetchPaperByReference(args, ctx);
     await ctx.addToContext(paper.id);
     return paper;
+  }
+
+  private async scholarSearch(
+    raw: string,
+    ctx: PaperToolContext,
+  ): Promise<ToolResult> {
+    const parsed = parseArgs(scholarSearchArgs, raw);
+    if (!parsed.ok) return toolError(parsed.message, { kind: "scholar" });
+    const args = parsed.data;
+    ctx.progress("正在检索多个学术来源…");
+    try {
+      const scholar = this.requireScholar();
+      const result = await scholar.search({
+        query: args.query ?? "",
+        sources: args.sources,
+        venue: args.venue,
+        yearFrom: args.year_from,
+        yearTo: args.year_to,
+        categories: args.categories,
+        sort: args.sort,
+        maxResults: args.max_results ?? DEFAULT_SEARCH_RESULTS,
+        signal: ctx.signal,
+      });
+      const failures =
+        result.errors.length === 0
+          ? ""
+          : `\n\nSome sources failed (partial results shown):\n${result.errors
+              .map((entry) => `- ${entry.message}`)
+              .join("\n")}`;
+      if (result.papers.length === 0) {
+        return {
+          content: `No academic papers matched this query.${failures}`,
+          status: "complete",
+          meta: {
+            kind: "scholar",
+            query: args.query ?? args.venue ?? "",
+            venue: args.venue,
+            resultCount: 0,
+            data: {
+              results: [],
+              errors: result.errors,
+              sourceCounts: result.sourceCounts,
+            },
+          },
+        };
+      }
+      const contextParts = [
+        result.query !== "" ? `query "${result.query}"` : null,
+        result.venue !== null ? `venue ${result.venue}` : null,
+      ].filter((part): part is string => part !== null);
+      const content = truncate(
+        `Academic search results (${result.papers.length}${
+          contextParts.length > 0 ? ` · ${contextParts.join(" · ")}` : ""
+        }):\n\n${result.papers
+          .map((paper, index) => formatAcademicPaper(paper, index))
+          .join("\n\n")}${failures}`,
+      );
+      return {
+        content,
+        status: "complete",
+        meta: {
+          kind: "scholar",
+          query: args.query ?? args.venue ?? "",
+          venue: args.venue,
+          resultCount: result.papers.length,
+          data: {
+            results: result.papers,
+            errors: result.errors,
+            sourceCounts: result.sourceCounts,
+          },
+        },
+      };
+    } catch (error) {
+      if (ctx.signal.aborted) {
+        return toolCancelled({ kind: "scholar", query: args.query ?? "" });
+      }
+      return toolError(
+        `Academic search failed: ${error instanceof Error ? error.message : String(error)}`,
+        { kind: "scholar", query: args.query ?? "" },
+      );
+    }
+  }
+
+  private async scholarGet(
+    raw: string,
+    ctx: PaperToolContext,
+  ): Promise<ToolResult> {
+    const parsed = parseArgs(scholarGetArgs, raw);
+    if (!parsed.ok) return toolError(parsed.message, { kind: "scholar" });
+    const args = parsed.data;
+    try {
+      let paper: AcademicPaper;
+      if (args.arxiv_id !== undefined) {
+        const arxivPaper = await this.options.arxiv.getById(
+          args.arxiv_id,
+          ctx.signal,
+        );
+        paper = academicFromArxiv(arxivPaper);
+      } else {
+        const scholar = this.requireScholar();
+        paper = await scholar.resolveReference(
+          {
+            doi: args.doi,
+            semanticScholarId: args.semantic_scholar_id,
+            openAlexId: args.openalex_id,
+            url: args.url,
+          },
+          ctx.signal,
+        );
+      }
+      const local = this.options.library.getByScholarId({
+        semanticScholarId: paper.semanticScholarId,
+        openAlexId: paper.openAlexId,
+      }) ??
+        (paper.arxivId !== null
+          ? this.options.library.getByArxivId(paper.arxivId)
+          : undefined) ??
+        (paper.doi !== null
+          ? this.options.library.getByDoi(paper.doi)
+          : undefined);
+      const content = truncate(
+        `${formatAcademicPaper(paper)}\n   Library: ${
+          local === undefined ? "not added" : `${local.id} (${local.status})`
+        }`,
+      );
+      return {
+        content,
+        status: "complete",
+        meta: {
+          kind: "scholar",
+          arxivId: paper.arxivId ?? undefined,
+          doi: paper.doi ?? undefined,
+          venue: paper.venue ?? undefined,
+          paperTitle: paper.title,
+          authors: paper.authors,
+          publishedAt: paper.publishedAt,
+          data: { paper, paperId: local?.id ?? null },
+        },
+      };
+    } catch (error) {
+      if (ctx.signal.aborted) return toolCancelled({ kind: "scholar" });
+      return toolError(
+        `Paper lookup failed: ${error instanceof Error ? error.message : String(error)}`,
+        { kind: "scholar" },
+      );
+    }
   }
 
   private async arxivSearch(
@@ -820,7 +1466,7 @@ export class PaperToolExecutor {
       const content = truncate(
         [
           `Paper outline: ${updated.title}`,
-          `Paper ID: ${updated.id}${updated.arxivId ? ` · arXiv: ${updated.arxivId}` : ""}`,
+          `Paper ID: ${updated.id} · ${paperRefLabel(updated)}`,
           `Pages: ${outline.pageCount} · Characters: ${outline.charCount}`,
           `Authors: ${formatAuthors(updated.authors)}`,
           "",
@@ -944,7 +1590,7 @@ export class PaperToolExecutor {
           : `section "${read.sectionTitle}" (pages ${read.startPage}-${read.endPage})`;
       const header = [
         `Paper: ${updated.title}`,
-        `Paper ID: ${updated.id}${updated.arxivId ? ` · arXiv: ${updated.arxivId}` : ""}`,
+        `Paper ID: ${updated.id} · ${paperRefLabel(updated)}`,
         `Reading: ${label} · ${read.chars} chars`,
       ].join("\n");
       return {
@@ -1039,6 +1685,11 @@ export class PaperToolExecutor {
     const args = parsed.data;
 
     try {
+      const extra = {
+        tags: args.tags,
+        collections: args.collections,
+        status: args.status,
+      };
       if (args.paper_id !== undefined) {
         const existing = this.options.library.get(args.paper_id);
         if (existing === undefined) {
@@ -1046,59 +1697,12 @@ export class PaperToolExecutor {
             kind: "library",
           });
         }
-        const paper = await this.options.library.update(existing.id, {
-          ...(args.tags !== undefined
-            ? { tags: [...new Set([...existing.tags, ...args.tags])] }
-            : {}),
-          ...(args.collections !== undefined
-            ? {
-                collections: [
-                  ...new Set([...existing.collections, ...args.collections]),
-                ],
-              }
-            : {}),
-          ...(args.status !== undefined ? { status: args.status } : {}),
-        });
+        const paper = await this.applyLibraryExtra(existing, extra);
         await ctx.addToContext(paper.id);
         return this.libraryResult(paper, "added to context");
       }
 
-      const ref = args.arxiv_id ?? args.url;
-      if (ref === undefined) {
-        return toolError("请提供 paper_id、arxiv_id 或 url。", {
-          kind: "library",
-        });
-      }
-      const normalized = normalizeArxivId(ref);
-      if (normalized === null) {
-        return toolError(`无法识别 arXiv 标识：${ref}`, { kind: "library" });
-      }
-      let paper = this.options.library.getByArxivId(normalized);
-      let created = false;
-      if (paper === undefined) {
-        const arxivPaper = await this.options.arxiv.getById(ref, ctx.signal);
-        const result = await this.options.library.upsertArxiv(arxivPaper, {
-          tags: args.tags,
-          collections: args.collections,
-          status: args.status,
-        });
-        paper = result.paper;
-        created = result.created;
-      } else {
-        paper = await this.options.library.update(paper.id, {
-          ...(args.tags !== undefined
-            ? { tags: [...new Set([...paper.tags, ...args.tags])] }
-            : {}),
-          ...(args.collections !== undefined
-            ? {
-                collections: [
-                  ...new Set([...paper.collections, ...args.collections]),
-                ],
-              }
-            : {}),
-          ...(args.status !== undefined ? { status: args.status } : {}),
-        });
-      }
+      const { paper, created } = await this.fetchPaperByReference(args, ctx, extra);
       await ctx.addToContext(paper.id);
       return this.libraryResult(
         paper,

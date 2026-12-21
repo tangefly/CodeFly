@@ -187,7 +187,7 @@ export function GeneralSettingsPanel() {
                   </>
                 ) : (
                   <p className="text-[11px] leading-5 text-muted-foreground">
-                    Code 的 web_search 需要单独配置搜索 API；与聊天模型互不复用。
+                    Code 与论文助手的 web_search 共用此搜索 API，与聊天模型互不复用。
                   </p>
                 )}
               </div>

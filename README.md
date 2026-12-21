@@ -13,7 +13,7 @@ CodeFly is a local-first, single-user AI workspace: a local Node service powers 
 - **Four modes** with independent sessions and history:
   - **Chat**: talk to the model without binding a workspace.
   - **Code**: bind a local workspace and run a tool-calling loop with command execution, file read/write/edit, web search/fetch, image reading, background jobs, todos, and interactive questions.
-  - **Paper**: search arXiv, download and parse PDFs, read by outline/page/section, manage a global paper library, and export BibTeX/Markdown; includes a Chinese-English translation panel with Picture-in-Picture support.
+  - **Paper**: multi-source academic search across arXiv, Semantic Scholar, OpenAlex and Crossref (conferences and journals included), web search for the latest research news via the configured Search API, download and parse open-access PDFs, read by outline/page/section, manage a global paper library, and export BibTeX/Markdown; includes a Chinese-English translation panel with Picture-in-Picture support.
   - **Schedule**: keep scheduling preferences, fixed events, and tasks; generate a rolling 7-day plan, reschedule unfinished work, export agenda PNGs, or email them to the configured address via SMTP.
 - **Models**: works with OpenAI-compatible `/chat/completions` services, streaming responses, multi-turn context, reasoning modes and effort levels, Markdown/GFM/KaTeX rendering, a built-in DeepSeek preset, and custom providers.
 - **Sandbox & permissions**: commands run under `bwrap` or Landlock when available, with writes restricted to the workspace and `/tmp`; supports read-only, workspace-write, and full-access modes with one-shot escalation approvals.
@@ -57,7 +57,7 @@ Then open the URL with `?token=...` printed in the startup log.
 
 1. Open **Settings → Models** in the bottom-left corner.
 2. Use the built-in DeepSeek provider, or add a custom OpenAI-compatible provider with its Base URL, API key, and model names.
-3. For web search, configure a separate search API under **Settings → Web Search** (compatible with DeepSeek Search `/v1/tools/search`).
+3. For web search, configure a separate search API under **Settings → Web Search** (compatible with DeepSeek Search `/v1/tools/search`). Both Code `web_search` and the Paper assistant use this endpoint.
 4. Switch the active model and reasoning effort from the model menu next to the composer.
 
 Model and search settings are stored locally in `data/llm.json` and `data/search.json`; API keys are never returned to the frontend.
@@ -66,7 +66,7 @@ Model and search settings are stored locally in `data/llm.json` and `data/search
 
 1. Pick **Chat**, **Code**, **Paper**, or **Schedule** at the top of the sidebar and create a new session.
 2. Code sessions require an existing absolute workspace path; switch the session permission from the composer.
-3. In Paper mode, search or upload PDFs and open the global paper library from the top bar; use the **Translate** panel on the right edge for bidirectional translation.
+3. In Paper mode, ask for papers by topic, conference/journal (e.g. NeurIPS, ACL, Nature), or latest news; the assistant combines `scholar_search` with `web_search` when configured. You can also add papers by arXiv ID, DOI or paper URL, upload PDFs, and open the global paper library from the top bar; use the **Translate** panel on the right edge for bidirectional translation.
 4. In Schedule mode, tell the assistant your working hours, fixed events, and tasks, then review the generated 7-day agenda.
 5. The top bar exposes the audit log; the strip below the composer shows context size, tokens, cache hit rate, speed, and cost.
 
@@ -79,6 +79,9 @@ Model and search settings are stored locally in `data/llm.json` and `data/search
 | `CODEFLY_TOKEN` | none | Enables Bearer token authentication |
 | `CODEFLY_DATA_DIR` | `<repo>/data` | Sessions, settings, paper library, and schedule data |
 | `CODEFLY_ALLOW_GPU` | `1` | Set to `0` to deny GPU devices, `/dev/shm`, and `/proc` in the sandbox |
+| `CODEFLY_SEMANTIC_SCHOLAR_API_KEY` | none | Optional API key for Semantic Scholar (recommended for stable rate limits) |
+| `CODEFLY_OPENALEX_API_KEY` | none | Optional API key for OpenAlex |
+| `CODEFLY_SCHOLAR_CONTACT` | none | Contact email for OpenAlex/Crossref polite pools (defaults to `CODEFLY_ARXIV_CONTACT`) |
 
 See `apps/server/src/config.ts` for the full list.
 
