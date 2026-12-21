@@ -213,6 +213,7 @@ function runtimeContextMessage(
             ? "local PDF"
             : "scholar paper",
       paper.venue ? `venue: ${paper.venue}` : null,
+      !library.isInLibrary(paper.id) ? "temporary (not in library)" : null,
       paper.status,
       paper.pageCount !== null ? `${paper.pageCount} pages` : null,
       paper.tags.length > 0 ? `tags: ${paper.tags.join(",")}` : null,
@@ -231,7 +232,7 @@ Current environment (refreshed every turn):
 - Date: ${new Date().toISOString().slice(0, 10)}
 - Library: ${stats} papers
 - Papers in this session's context:
-${contextLines.length > 0 ? contextLines.join("\n") : "- (empty — add papers with library_add using arXiv ID, DOI or URL, or by reading a paper)"}
+${contextLines.length > 0 ? contextLines.join("\n") : "- (empty — add papers with library_add using arXiv ID, DOI or URL, or read a paper temporarily)"}
 - Enabled tools: ${availableTools.length > 0 ? availableTools.join(", ") : "(none)"}
 </runtime_context>`,
   };

@@ -62,6 +62,7 @@ describe("paper routes", () => {
   let library: PaperLibraryStore;
   let sessionId: string;
   let deletedPdfs: string[];
+  let pdfError: string | null;
 
   beforeEach(async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "codefly-paper-routes-"));
@@ -75,6 +76,7 @@ describe("paper routes", () => {
     const audit = new AuditLog(path.join(dir, "audit.jsonl"));
     await audit.init();
     deletedPdfs = [];
+    pdfError = null;
 
     const outline: PaperOutline = {
       paperId: "p",
@@ -84,7 +86,10 @@ describe("paper routes", () => {
     };
     const text = {
       outline: async (paperId: string) => ({ ...outline, paperId }),
-      ensurePdf: async () => path.join(dir, "papers/paper.pdf"),
+      ensurePdf: async () => {
+        if (pdfError !== null) throw new Error(pdfError);
+        return path.join(dir, "papers/paper.pdf");
+      },
       delete: async (paperId: string) => {
         deletedPdfs.push(paperId);
       },
@@ -209,6 +214,38 @@ describe("paper routes", () => {
     expect(again.statusCode).toBe(200);
     expect(again.json().created).toBe(false);
     expect(library.list().total).toBe(1);
+  });
+
+  it("promotes a temporary session paper when explicitly added", async () => {
+    const temp = await library.upsertScholar(academicPaper, {}, { transient: true });
+    expect(library.list().total).toBe(0);
+    expect(library.isInLibrary(temp.paper.id)).toBe(false);
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/papers",
+      payload: { doi: "10.5555/conf.rag", tags: ["saved"] },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().created).toBe(true);
+    expect(created.json().paper.id).toBe(temp.paper.id);
+    expect(created.json().paper.tags).toContain("saved");
+    expect(library.list().total).toBe(1);
+    expect(library.isInLibrary(temp.paper.id)).toBe(true);
+  });
+
+  it("rejects adding a paper whose PDF download fails", async () => {
+    pdfError = "下载 PDF 失败（HTTP 403）";
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/papers",
+      payload: { arxivId: "2501.01234" },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe("PAPER_PDF_DOWNLOAD_FAILED");
+    expect(response.json().error.message).toContain("PDF 下载失败");
+    expect(library.list().total).toBe(0);
+    expect(library.getByArxivId("2501.01234")).toBeUndefined();
   });
 
   it("rejects an unknown arXiv id and an unknown paper", async () => {

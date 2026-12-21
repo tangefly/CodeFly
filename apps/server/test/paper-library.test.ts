@@ -213,6 +213,56 @@ describe("PaperLibraryStore", () => {
     expect(bibtex).toContain("eprint = {2401.00001}");
   });
 
+  it("keeps transient reading records out of the library until promoted", async () => {
+    const academic: AcademicPaper = {
+      title: "Temporary Paper",
+      authors: ["Ada Lovelace"],
+      abstract: "Read once.",
+      publishedAt: "2025-01-01",
+      venue: "ICML",
+      venueType: "conference",
+      doi: "10.5555/temp.paper",
+      arxivId: null,
+      pdfUrl: null,
+      absUrl: "https://doi.org/10.5555/temp.paper",
+      citationCount: 1,
+      categories: [],
+      primaryCategory: null,
+      comment: null,
+      journalRef: null,
+      semanticScholarId: null,
+      openAlexId: null,
+      sources: ["crossref"],
+    };
+    const temporary = await store.upsertScholar(academic, {}, { transient: true });
+    expect(temporary.created).toBe(true);
+    expect(store.isInLibrary(temporary.paper.id)).toBe(false);
+    expect(store.get(temporary.paper.id)?.title).toBe("Temporary Paper");
+    expect(store.getByDoi("10.5555/temp.paper")?.id).toBe(temporary.paper.id);
+    expect(store.list().total).toBe(0);
+    expect(store.tags()).toEqual([]);
+
+    await store.update(temporary.paper.id, { status: "reading" });
+    await store.markRead(temporary.paper.id);
+    expect(store.get(temporary.paper.id)?.status).toBe("reading");
+
+    const reloaded = new PaperLibraryStore(file);
+    await reloaded.init();
+    expect(reloaded.list().total).toBe(0);
+    expect(reloaded.get(temporary.paper.id)).toBeUndefined();
+
+    const promoted = await store.promote(temporary.paper.id);
+    expect(promoted.id).toBe(temporary.paper.id);
+    expect(store.isInLibrary(promoted.id)).toBe(true);
+    expect(store.list().total).toBe(1);
+    expect(store.getByDoi("10.5555/temp.paper")?.status).toBe("reading");
+
+    const persisted = new PaperLibraryStore(file);
+    await persisted.init();
+    expect(persisted.list().total).toBe(1);
+    expect(persisted.get(temporary.paper.id)?.title).toBe("Temporary Paper");
+  });
+
   it("deletes papers", async () => {
     const { paper } = await store.upsertArxiv(arxivPaper);
     const deleted = await store.delete(paper.id);

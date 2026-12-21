@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
   BookOpen,
   Check,
+  ChevronDown,
   Download,
   FileText,
   Loader2,
@@ -46,6 +48,192 @@ function downloadText(content: string, filename: string): void {
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
+
+interface FilterOption {
+  value: string;
+  label: string;
+}
+
+/** Compact styled filter dropdown replacing native selects in the library toolbar. */
+function FilterDropdown({
+  value,
+  options,
+  onChange,
+  label,
+  className,
+}: {
+  value: string;
+  options: FilterOption[];
+  onChange: (value: string) => void;
+  label: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    minWidth: number;
+    maxHeight: number;
+  } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const updatePosition = (): void => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const minWidth = Math.max(rect.width, 148);
+    const left = Math.max(
+      8,
+      Math.min(rect.left, window.innerWidth - minWidth - 8),
+    );
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+    const available = Math.max(120, openUp ? spaceAbove : spaceBelow);
+    setPosition({
+      left,
+      ...(openUp
+        ? { bottom: window.innerHeight - rect.top + 6 }
+        : { top: rect.bottom + 6 }),
+      minWidth,
+      maxHeight: Math.min(288, available),
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPosition(null);
+      return;
+    }
+    updatePosition();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent): void => {
+      const target = event.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    const close = (): void => setOpen(false);
+    const onScroll = (event: Event): void => {
+      const target = event.target;
+      if (target instanceof Node && menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open]);
+
+  const selected = options.find((option) => option.value === value) ?? options[0];
+
+  return (
+    <div className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={() => setOpen((current) => !current)}
+        className={cn(
+          "inline-flex h-8 max-w-[11rem] items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-[11px] text-foreground transition-colors",
+          "hover:border-primary/35 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+          open && "border-primary/45 bg-muted/30",
+          className,
+        )}
+      >
+        <span className="min-w-0 truncate">{selected?.label ?? label}</span>
+        <ChevronDown
+          className={cn(
+            "h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-transform",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+      {open && position !== null
+        ? createPortal(
+            <div
+              ref={menuRef}
+              role="listbox"
+              aria-label={label}
+              className="cf-fade-up fixed z-[60] overflow-hidden rounded-xl border border-border bg-card p-1 shadow-2xl"
+              style={{
+                left: position.left,
+                top: position.top,
+                bottom: position.bottom,
+                minWidth: position.minWidth,
+                maxWidth: "min(18rem, calc(100vw - 16px))",
+              }}
+            >
+              <div
+                className="overflow-y-auto"
+                style={{ maxHeight: position.maxHeight }}
+              >
+                {options.map((option) => {
+                  const active = option.value === value;
+                  return (
+                    <button
+                      key={option.value === "" ? "__all__" : option.value}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        onChange(option.value);
+                        setOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] transition-colors",
+                        active
+                          ? "bg-primary/10 text-foreground"
+                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {option.label}
+                      </span>
+                      {active ? (
+                        <Check className="h-3 w-3 shrink-0 text-primary" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
+  );
+}
+
+const STATUS_OPTIONS: FilterOption[] = [
+  { value: "", label: "全部状态" },
+  { value: "unread", label: "未读" },
+  { value: "reading", label: "在读" },
+  { value: "read", label: "已读" },
+];
 
 export function PaperLibraryDrawer() {
   const open = useAppStore((state) => state.ui.paperLibraryOpen);
@@ -241,51 +429,38 @@ export function PaperLibraryDrawer() {
           <Button size="sm" variant="outline" onClick={submitSearch}>
             搜索
           </Button>
-          <select
+          <FilterDropdown
+            label="阅读状态筛选"
             value={paperQuery.status}
-            onChange={(event) =>
-              setPaperQuery({
-                status: event.target.value as PaperReadStatus | "",
-              })
+            options={STATUS_OPTIONS}
+            onChange={(value) =>
+              setPaperQuery({ status: value as PaperReadStatus | "" })
             }
-            className="h-8 rounded-lg border border-border bg-background px-2 text-[11px] text-foreground focus:outline-none"
-          >
-            <option value="">全部状态</option>
-            <option value="unread">未读</option>
-            <option value="reading">在读</option>
-            <option value="read">已读</option>
-          </select>
+          />
           {paperTags.length > 0 ? (
-            <select
+            <FilterDropdown
+              label="标签筛选"
               value={paperQuery.tag}
-              onChange={(event) =>
-                setPaperQuery({ tag: event.target.value })
-              }
-              className="h-8 max-w-[10rem] rounded-lg border border-border bg-background px-2 text-[11px] text-foreground focus:outline-none"
-            >
-              <option value="">全部标签</option>
-              {paperTags.map((tag) => (
-                <option key={tag} value={tag}>
-                  {tag}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "全部标签" },
+                ...paperTags.map((tag) => ({ value: tag, label: tag })),
+              ]}
+              onChange={(value) => setPaperQuery({ tag: value })}
+            />
           ) : null}
           {paperCollections.length > 0 ? (
-            <select
+            <FilterDropdown
+              label="集合筛选"
               value={paperQuery.collection}
-              onChange={(event) =>
-                setPaperQuery({ collection: event.target.value })
-              }
-              className="h-8 max-w-[10rem] rounded-lg border border-border bg-background px-2 text-[11px] text-foreground focus:outline-none"
-            >
-              <option value="">全部集合</option>
-              {paperCollections.map((collection) => (
-                <option key={collection} value={collection}>
-                  {collection}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "全部集合" },
+                ...paperCollections.map((collection) => ({
+                  value: collection,
+                  label: collection,
+                })),
+              ]}
+              onChange={(value) => setPaperQuery({ collection: value })}
+            />
           ) : null}
           <div className="ml-auto flex items-center gap-1.5">
             <input
@@ -705,7 +880,7 @@ export function PaperLibraryDrawer() {
                     }
                     rows={5}
                     className="mt-1 w-full resize-y rounded border border-border bg-background px-2 py-1.5 font-mono text-[11px] leading-5 text-foreground focus:border-primary/40 focus:outline-none"
-                    placeholder="TL;DR / 问题 / 方法 / 实验 / 局限 / 相关性"
+                    placeholder={"## TL;DR\n## 研究问题与动机\n## 核心方法（问题形式化 / 模块与流程 / 关键公式 / 设计差异）\n## 实验与结果（数据 / 基线 / 指标 / 关键数值 / 消融）\n## 局限与边界\n## 结论与启示"}
                   />
                 </label>
 

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import { createCodePlugin } from "@streamdown/code";
 import { cjk } from "@streamdown/cjk";
@@ -21,6 +21,133 @@ const streamdownControls = {
 
 /** Open links directly instead of Streamdown's confirmation dialog. */
 const linkSafety = { enabled: false };
+
+/**
+ * Models sometimes emit LaTeX `\(...\)` / `\[...\]` delimiters, which
+ * remark-math does not parse (it only understands `$` / `$$`). Normalize them
+ * to Markdown math while leaving fenced and inline code untouched.
+ */
+export function normalizeMathDelimiters(input: string): string {
+  let out = "";
+  let i = 0;
+  let displayMath = false;
+  let inlineMath = false;
+  let fence: { char: string; length: number } | null = null;
+
+  while (i < input.length) {
+    if (!displayMath && !inlineMath && (i === 0 || input[i - 1] === "\n")) {
+      const newline = input.indexOf("\n", i);
+      const lineEnd = newline < 0 ? input.length : newline;
+      const line = input.slice(i, lineEnd);
+      const next = newline < 0 ? input.length : newline + 1;
+      const hasNewline = newline >= 0;
+      const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+
+      if (fence !== null) {
+        out += line + (hasNewline ? "\n" : "");
+        if (
+          fenceMatch !== null &&
+          fenceMatch[1]![0] === fence.char &&
+          fenceMatch[1]!.length >= fence.length &&
+          line.slice(fenceMatch[0].length).trim() === ""
+        ) {
+          fence = null;
+        }
+        i = next;
+        continue;
+      }
+      if (fenceMatch !== null) {
+        fence = { char: fenceMatch[1]![0]!, length: fenceMatch[1]!.length };
+        out += line + (hasNewline ? "\n" : "");
+        i = next;
+        continue;
+      }
+    }
+
+    const ch = input[i]!;
+    const next = input[i + 1];
+
+    if (!displayMath && !inlineMath && ch === "`") {
+      let run = 1;
+      while (input[i + run] === "`") run += 1;
+      const marker = "`".repeat(run);
+      const close = input.indexOf(marker, i + run);
+      if (close < 0) {
+        out += marker;
+        i += run;
+      } else {
+        out += input.slice(i, close + run);
+        i = close + run;
+      }
+      continue;
+    }
+
+    if (displayMath) {
+      if (ch === "\\") {
+        if (next === "]") {
+          out += "\n$$\n";
+          displayMath = false;
+          i += 2;
+          continue;
+        }
+        if (next === "\\") {
+          out += "\\\\";
+          i += 2;
+          continue;
+        }
+      }
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (inlineMath) {
+      if (ch === "\\") {
+        if (next === ")") {
+          out += "$";
+          inlineMath = false;
+          i += 2;
+          continue;
+        }
+        if (next === "\\") {
+          out += "\\\\";
+          i += 2;
+          continue;
+        }
+      }
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === "\\") {
+      if (next === "[") {
+        out = out.replace(/[ \t]+$/, "");
+        if (out !== "" && !out.endsWith("\n")) out += "\n";
+        out += "$$\n";
+        displayMath = true;
+        i += 2;
+        continue;
+      }
+      if (next === "(") {
+        out += "$";
+        inlineMath = true;
+        i += 2;
+        continue;
+      }
+      if (next === "]" || next === ")") {
+        out += ch + next;
+        i += 2;
+        continue;
+      }
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
 
 /** While streaming, re-parse Markdown at most this often. */
 const STREAM_RENDER_INTERVAL_MS = 60;
@@ -86,6 +213,10 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     text,
     streaming ? STREAM_RENDER_INTERVAL_MS : 0,
   );
+  const normalizedText = useMemo(
+    () => normalizeMathDelimiters(renderedText),
+    [renderedText],
+  );
 
   return (
     <div className="sd-prose">
@@ -99,7 +230,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         // Streamdown defaults to a 300px scroll box; let tables grow naturally.
         tableMaxHeight={Number.POSITIVE_INFINITY}
       >
-        {renderedText}
+        {normalizedText}
       </Streamdown>
     </div>
   );

@@ -240,6 +240,12 @@ function compare(a: PaperRecord, b: PaperRecord, sort: PaperQuery["sort"]): numb
 /** Global paper library persisted as one JSON file, matching the other stores. */
 export class PaperLibraryStore {
   private readonly papers = new Map<string, PaperRecord>();
+  /**
+   * Papers fetched only for reading in a session. They are addressable by id
+   * and support text extraction, but stay out of library listings, exports
+   * and library.json until the user explicitly adds them.
+   */
+  private readonly transient = new Set<string>();
   private persistQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly file: string) {}
@@ -282,7 +288,10 @@ export class PaperLibraryStore {
 
   list(query: PaperQuery = {}): { papers: PaperRecord[]; total: number } {
     const matched = [...this.papers.values()]
-      .filter((record) => matchesQuery(record, query))
+      .filter(
+        (record) =>
+          !this.transient.has(record.id) && matchesQuery(record, query),
+      )
       .sort((a, b) => compare(a, b, query.sort));
     const offset = query.offset ?? 0;
     const limit = Math.min(MAX_LIMIT, Math.max(1, query.limit ?? DEFAULT_LIMIT));
@@ -294,8 +303,14 @@ export class PaperLibraryStore {
 
   all(): PaperRecord[] {
     return [...this.papers.values()]
+      .filter((record) => !this.transient.has(record.id))
       .sort((a, b) => b.addedAt.localeCompare(a.addedAt))
       .map(copy);
+  }
+
+  /** True when the record belongs to the persisted global library. */
+  isInLibrary(id: string): boolean {
+    return this.papers.has(id) && !this.transient.has(id);
   }
 
   get(id: string): PaperRecord | undefined {
@@ -354,7 +369,9 @@ export class PaperLibraryStore {
 
   getByHash(hash: string): PaperRecord | undefined {
     for (const record of this.papers.values()) {
-      if (record.fileHash === hash) return copy(record);
+      if (!this.transient.has(record.id) && record.fileHash === hash) {
+        return copy(record);
+      }
     }
     return undefined;
   }
@@ -367,12 +384,18 @@ export class PaperLibraryStore {
       collections?: string[];
       status?: PaperReadStatus;
     } = {},
+    options: { transient?: boolean } = {},
   ): Promise<{ paper: PaperRecord; created: boolean }> {
     const existing = this.getByArxivId(paper.arxivId);
     const now = new Date().toISOString();
+    const transientOnly = options.transient === true;
 
     if (existing !== undefined) {
       const record = this.papers.get(existing.id)!;
+      const wasTransient = this.transient.has(record.id);
+      if (transientOnly && !wasTransient) {
+        return { paper: copy(record), created: false };
+      }
       record.version = paper.version;
       record.title = paper.title;
       record.authors = paper.authors;
@@ -397,7 +420,8 @@ export class PaperLibraryStore {
         ...(extra.collections ?? []),
       ]);
       if (extra.status !== undefined) record.status = extra.status;
-      await this.persist();
+      if (!transientOnly && wasTransient) this.transient.delete(record.id);
+      if (!this.transient.has(record.id)) await this.persist();
       return { paper: copy(record), created: false };
     }
 
@@ -444,7 +468,8 @@ export class PaperLibraryStore {
       fileName: null,
     };
     this.papers.set(record.id, record);
-    await this.persist();
+    if (transientOnly) this.transient.add(record.id);
+    else await this.persist();
     return { paper: copy(record), created: true };
   }
 
@@ -456,6 +481,7 @@ export class PaperLibraryStore {
       collections?: string[];
       status?: PaperReadStatus;
     } = {},
+    options: { transient?: boolean } = {},
   ): Promise<{ paper: PaperRecord; created: boolean }> {
     const normalizedDoi =
       paper.doi !== null ? normalizeDoi(paper.doi) ?? paper.doi : null;
@@ -468,9 +494,14 @@ export class PaperLibraryStore {
       (normalizedDoi !== null ? this.getByDoi(normalizedDoi) : undefined) ??
       this.getByScholarId(paper);
     const now = new Date().toISOString();
+    const transientOnly = options.transient === true;
 
     if (existing !== undefined) {
       const record = this.papers.get(existing.id)!;
+      const wasTransient = this.transient.has(record.id);
+      if (transientOnly && !wasTransient) {
+        return { paper: copy(record), created: false };
+      }
       if (paper.title.trim() !== "") record.title = paper.title.trim();
       if (paper.authors.length > 0) record.authors = paper.authors;
       if (paper.abstract.trim() !== "") record.abstract = paper.abstract;
@@ -523,7 +554,8 @@ export class PaperLibraryStore {
         ...(extra.collections ?? []),
       ]);
       if (extra.status !== undefined) record.status = extra.status;
-      await this.persist();
+      if (!transientOnly && wasTransient) this.transient.delete(record.id);
+      if (!this.transient.has(record.id)) await this.persist();
       return { paper: copy(record), created: false };
     }
 
@@ -573,8 +605,20 @@ export class PaperLibraryStore {
       fileName: null,
     };
     this.papers.set(record.id, record);
-    await this.persist();
+    if (transientOnly) this.transient.add(record.id);
+    else await this.persist();
     return { paper: copy(record), created: true };
+  }
+
+  /** Moves a temporary reading record into the persisted library. */
+  async promote(id: string): Promise<PaperRecord> {
+    const record = this.papers.get(id);
+    if (record === undefined) throw new Error(`paper not found: ${id}`);
+    if (!this.transient.has(id)) return copy(record);
+    this.transient.delete(id);
+    record.modifiedAt = new Date().toISOString();
+    await this.persist();
+    return copy(record);
   }
 
   async createUpload(input: {
@@ -658,7 +702,7 @@ export class PaperLibraryStore {
       record.citationKey = asNullableString(patch.citationKey);
     }
     record.modifiedAt = new Date().toISOString();
-    await this.persist();
+    if (!this.transient.has(id)) await this.persist();
     return copy(record);
   }
 
@@ -679,7 +723,7 @@ export class PaperLibraryStore {
     record.extractionError =
       state.error === undefined ? record.extractionError : state.error;
     record.modifiedAt = new Date().toISOString();
-    await this.persist();
+    if (!this.transient.has(id)) await this.persist();
     return copy(record);
   }
 
@@ -687,21 +731,23 @@ export class PaperLibraryStore {
     const record = this.papers.get(id);
     if (record === undefined) return null;
     record.lastReadAt = new Date().toISOString();
-    await this.persist();
+    if (!this.transient.has(id)) await this.persist();
     return copy(record);
   }
 
   async delete(id: string): Promise<PaperRecord | null> {
     const record = this.papers.get(id);
     if (record === undefined) return null;
+    const wasTransient = this.transient.delete(id);
     this.papers.delete(id);
-    await this.persist();
+    if (!wasTransient) await this.persist();
     return copy(record);
   }
 
   tags(): string[] {
     const counts = new Map<string, number>();
     for (const record of this.papers.values()) {
+      if (this.transient.has(record.id)) continue;
       for (const tag of record.tags) {
         counts.set(tag, (counts.get(tag) ?? 0) + 1);
       }
@@ -714,6 +760,7 @@ export class PaperLibraryStore {
   collections(): string[] {
     const counts = new Map<string, number>();
     for (const record of this.papers.values()) {
+      if (this.transient.has(record.id)) continue;
       for (const collection of record.collections) {
         counts.set(collection, (counts.get(collection) ?? 0) + 1);
       }
@@ -725,7 +772,12 @@ export class PaperLibraryStore {
 
   private persist(): Promise<void> {
     const data = JSON.stringify(
-      { version: 1, papers: [...this.papers.values()] },
+      {
+        version: 1,
+        papers: [...this.papers.values()].filter(
+          (record) => !this.transient.has(record.id),
+        ),
+      },
       null,
       2,
     );

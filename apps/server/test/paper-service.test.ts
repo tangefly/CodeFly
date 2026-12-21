@@ -112,6 +112,8 @@ function fakeText(): PaperTextStore {
       chars: 100,
     }),
     search: async () => [{ page: 1, excerpt: "retrieval" }],
+    ensurePdf: async () => "/tmp/paper.pdf",
+    delete: async () => undefined,
   } as unknown as PaperTextStore;
 }
 
@@ -233,6 +235,14 @@ describe("PaperService", () => {
     const firstCall = client.calls[0]!;
     expect(firstCall[0]).toMatchObject({ role: "system" });
     expect(String(firstCall[0]!.content)).toContain("paper research assistant");
+    expect(String(firstCall[0]!.content)).toContain("Structured notes rubric");
+    expect(String(firstCall[0]!.content)).toContain("核心方法");
+    const updateTool = client.toolSets[0]?.find(
+      (tool) => tool.function.name === "library_update",
+    );
+    expect(
+      JSON.stringify(updateTool?.function.parameters),
+    ).toContain("核心方法");
     // Volatile facts moved out of the system prompt into a runtime snapshot.
     expect(String(firstCall[0]!.content)).not.toContain("Date:");
     expect(firstCall[1]).toMatchObject({ role: "user" });

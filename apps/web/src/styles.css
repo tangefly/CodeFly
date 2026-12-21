@@ -603,10 +603,8 @@ body {
 }
 
 .sd-prose table {
-  /* Keep this a real table box: `display: block` would shrink the table to
-     its content width (dead space on the right) instead of stretching to
-     100%. Wide tables overflow and scroll inside Streamdown's wrapper, and
-     the frame it draws means the table itself needs no margin. */
+  /* Fill the centered table frame (which hugs narrow content but never goes
+     below half the message column width). */
   width: 100%;
   max-width: 100%;
   margin: 0;
@@ -631,29 +629,72 @@ body {
 }
 
 /* Streamdown wraps every table in a toolbar + card. The toolbar (copy /
-   download / fullscreen) should not reserve a permanent row above the table:
-   float it over the top-right corner and reveal it on hover. The redundant
-   outer card is dropped so the table keeps a single clean border. */
+   download / fullscreen) sits just outside the table's right edge and is
+   revealed on hover. The redundant outer card is dropped so the table keeps
+   a single clean border. */
 .sd-prose [data-streamdown="table-wrapper"] {
   position: relative;
-  padding: 0;
+  /* The wrapper is the full hover row around the table: side padding keeps a
+     clean gap and holds the copy button so the pointer never leaves the
+     hover target. Narrow tables stay centered and at least half the column. */
+  width: fit-content;
+  min-width: calc(50% + 4.5rem);
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 0 2.25rem;
   border: 0;
   background: transparent;
   gap: 0;
 }
 
+.sd-prose [data-streamdown="table-wrapper"] > div:has(> table) {
+  width: 100%;
+  max-width: 100%;
+}
+
 .sd-prose [data-streamdown="table-wrapper"] > div:has(button) {
   position: absolute;
-  top: 0.35rem;
-  right: 0.45rem;
+  top: 0.3rem;
+  right: 0.35rem;
   z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.sd-prose [data-streamdown="table-wrapper"] > div:has(button) > div > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  padding: 0;
   border: 1px solid var(--border);
-  border-radius: 0.4rem;
+  border-radius: 0.5rem;
   background: var(--background);
-  padding: 0.1rem 0.2rem;
+  color: var(--muted-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.sd-prose [data-streamdown="table-wrapper"] > div:has(button) > div > button:hover {
+  background: var(--muted);
+  border-color: color-mix(in oklab, var(--border) 65%, var(--foreground) 15%);
+  color: var(--foreground);
+}
+
+.sd-prose [data-streamdown="table-wrapper"] > div:has(button) > div > button svg {
+  width: 14px;
+  height: 14px;
 }
 
 .sd-prose [data-streamdown="table-wrapper"]:hover > div:has(button) {

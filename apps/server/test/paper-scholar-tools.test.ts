@@ -59,6 +59,8 @@ function fakeText(): PaperTextStore {
       chars: 100,
     }),
     search: async () => [{ page: 1, excerpt: "retrieval" }],
+    ensurePdf: async () => "/tmp/paper.pdf",
+    delete: async () => undefined,
   } as unknown as PaperTextStore;
 }
 
@@ -238,6 +240,29 @@ describe("paper scholar and web tools", () => {
     expect(read.status).toBe("complete");
     expect(read.content).toContain("paper content");
     expect(read.meta?.paperTitle).toBe("Conference Paper on Retrieval");
+  });
+
+  it("reads a DOI paper without adding it to the library", async () => {
+    const read = await executor().execute(
+      "paper_read",
+      JSON.stringify({ doi: "10.5555/conf.rag", pages: "1" }),
+      context(),
+    );
+    expect(read.status).toBe("complete");
+    expect(read.content).toContain("paper content");
+    expect((read.meta?.data as { inLibrary?: boolean }).inLibrary).toBe(false);
+    expect(library.list().total).toBe(0);
+    expect(library.getByDoi("10.5555/conf.rag")).toBeDefined();
+    expect(library.isInLibrary(read.meta?.paperId as string)).toBe(false);
+
+    const added = await executor().execute(
+      "library_add",
+      JSON.stringify({ paper_id: read.meta?.paperId }),
+      context(),
+    );
+    expect(added.status).toBe("complete");
+    expect(added.content).toContain("added to library");
+    expect(library.list().total).toBe(1);
   });
 
   it("runs web_search through the configured search API", async () => {

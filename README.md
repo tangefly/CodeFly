@@ -66,7 +66,7 @@ Model and search settings are stored locally in `data/llm.json` and `data/search
 
 1. Pick **Chat**, **Code**, **Paper**, or **Schedule** at the top of the sidebar and create a new session.
 2. Code sessions require an existing absolute workspace path; switch the session permission from the composer.
-3. In Paper mode, ask for papers by topic, conference/journal (e.g. NeurIPS, ACL, Nature), or latest news; the assistant combines `scholar_search` with `web_search` when configured. You can also add papers by arXiv ID, DOI or paper URL, upload PDFs, and open the global paper library from the top bar; use the **Translate** panel on the right edge for bidirectional translation.
+3. In Paper mode, ask for papers by topic, conference/journal (e.g. NeurIPS, ACL, Nature), or latest news; the assistant combines `scholar_search` with `web_search` when configured. Searching or reading a paper keeps it temporary in the session; papers are only saved to the global library when you explicitly ask. You can also add papers by arXiv ID, DOI or paper URL, upload PDFs, and open the global paper library from the top bar; use the **Translate** panel on the right edge for bidirectional translation.
 4. In Schedule mode, tell the assistant your working hours, fixed events, and tasks, then review the generated 7-day agenda.
 5. The top bar exposes the audit log; the strip below the composer shows context size, tokens, cache hit rate, speed, and cost.
 

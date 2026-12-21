@@ -39,6 +39,7 @@ interface PaperToolData {
   total?: number;
   errors?: Array<{ source: string; message: string }>;
   sourceCounts?: Record<string, number>;
+  inLibrary?: boolean;
 }
 
 interface PaperRef {
@@ -642,7 +643,8 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                     {STATUS_LABEL[meta.libraryStatus] ?? meta.libraryStatus}
                   </span>
                 ) : null}
-                {typeof meta.paperId === "string" ? (
+                {typeof meta.paperId === "string" &&
+                data.inLibrary !== false ? (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -652,6 +654,10 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                     <Library className="h-3 w-3" />
                     论文库
                   </Button>
+                ) : data.inLibrary === false ? (
+                  <span className="ml-auto rounded-full border border-border px-1.5 py-px text-[10px]">
+                    临时阅读 · 未入库
+                  </span>
                 ) : null}
               </div>
 

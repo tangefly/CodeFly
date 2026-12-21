@@ -43,7 +43,7 @@ describe("MessageBubble reasoning disclosure", () => {
     expect(html).not.toContain("详细思考内容");
   });
 
-  it("hides the streaming dots inside the folded tool process", () => {
+  it("does not render streaming dots in chat or tool process", () => {
     const message: AssistantMessage = {
       ...assistantMessage(undefined),
       reasoning: undefined,
@@ -56,6 +56,6 @@ describe("MessageBubble reasoning disclosure", () => {
     const inChat = renderToStaticMarkup(
       createElement(MessageBubble, { message }),
     );
-    expect(inChat).toContain("animate-pulse");
+    expect(inChat).not.toContain("animate-pulse");
   });
 });

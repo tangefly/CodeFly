@@ -59,6 +59,8 @@ function fakeText(): PaperTextStore {
       chars: 120,
     }),
     search: async () => [{ page: 4, excerpt: "the method uses retrieval" }],
+    ensurePdf: async () => "/tmp/paper.pdf",
+    delete: async () => undefined,
   } as unknown as PaperTextStore;
 }
 
@@ -173,6 +175,10 @@ describe("PaperToolExecutor", () => {
     expect(outline.content).toContain("2 Method");
     const paperId = outline.meta?.paperId as string;
     expect(paperId).toBeTruthy();
+    const outlineData = outline.meta?.data as { inLibrary?: boolean };
+    expect(outlineData.inLibrary).toBe(false);
+    expect(library.list().total).toBe(0);
+    expect(library.isInLibrary(paperId)).toBe(false);
 
     const read = await executor.execute(
       "paper_read",
@@ -182,6 +188,8 @@ describe("PaperToolExecutor", () => {
     expect(read.status).toBe("complete");
     expect(read.meta?.pageRange).toBe("1-2");
     expect(read.content).toContain("content of pages 1-2");
+    expect((read.meta?.data as { inLibrary?: boolean }).inLibrary).toBe(false);
+    expect(library.list().total).toBe(0);
 
     const section = await executor.execute(
       "paper_read",
@@ -216,6 +224,40 @@ describe("PaperToolExecutor", () => {
     expect(record?.status).toBe("read");
     expect(record?.starred).toBe(true);
     expect(record?.summary).toContain("TL;DR");
+    expect(library.list().total).toBe(0);
+
+    const promoted = await executor.execute(
+      "library_add",
+      JSON.stringify({ paper_id: paperId }),
+      context(),
+    );
+    expect(promoted.status).toBe("complete");
+    expect(promoted.content).toContain("added to library");
+    expect(library.list().total).toBe(1);
+    expect(library.isInLibrary(paperId)).toBe(true);
+  });
+
+  it("rejects papers whose PDF cannot be downloaded and leaves no record", async () => {
+    const failingExecutor = new PaperToolExecutor({
+      library,
+      text: {
+        ...fakeText(),
+        ensurePdf: async () => {
+          throw new Error("下载 PDF 失败（HTTP 403）");
+        },
+        delete: async () => undefined,
+      } as unknown as PaperTextStore,
+      arxiv: fakeArxiv(),
+    });
+    const result = await failingExecutor.execute(
+      "library_add",
+      JSON.stringify({ arxiv_id: "2501.01234" }),
+      context(),
+    );
+    expect(result.status).toBe("error");
+    expect(result.content).toContain("PDF 下载失败");
+    expect(library.list().total).toBe(0);
+    expect(library.getByArxivId("2501.01234")).toBeUndefined();
   });
 
   it("searches and exports the library", async () => {

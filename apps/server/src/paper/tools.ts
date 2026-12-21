@@ -535,7 +535,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "paper_outline",
       description:
-        "Download (if needed), extract and outline a paper: title, page count, character count and detected sections with page ranges. Call this before reading a long paper, then use paper_read with a section or page range. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL; metadata and PDF are added to the library automatically when available.",
+        "Download (if needed), extract and outline a paper: title, page count, character count and detected sections with page ranges. Call this before reading a long paper, then use paper_read with a section or page range. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL. Papers not already in the library are fetched as temporary session records and are NOT added to the library.",
       parameters: {
         type: "object",
         properties: {
@@ -574,7 +574,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "paper_read",
       description:
-        "Read extracted text from a paper by page range or section. Text extraction can lose equations, tables and figure details, and multi-column order can be imperfect: rely on the abstract and your reading, and do not invent numbers. Defaults to the first pages; prefer reading one section at a time. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL. Non-arXiv papers need an open-access PDF.",
+        "Read extracted text from a paper by page range or section. Text extraction can lose equations, tables and figure details, and multi-column order can be imperfect: rely on the abstract and your reading, and do not invent numbers. Defaults to the first pages; prefer reading one section at a time. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL. Reading does NOT add the paper to the library; non-arXiv papers need an open-access PDF.",
       parameters: {
         type: "object",
         properties: {
@@ -629,7 +629,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "paper_search",
       description:
-        "Search inside one paper's extracted text and return matching excerpts with page numbers. Use this to locate a specific method, dataset, result or quote without reading the whole paper. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL.",
+        "Search inside one paper's extracted text and return matching excerpts with page numbers. Use this to locate a specific method, dataset, result or quote without reading the whole paper. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL. Does NOT add the paper to the library.",
       parameters: {
         type: "object",
         properties: {
@@ -679,7 +679,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "library_add",
       description:
-        "Add a paper to the global library, or bring an existing library paper into the current conversation context. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL; metadata is fetched from arXiv or academic indexes and deduplicated by arXiv ID/DOI/index ID. Optionally set tags, collections and reading status. Adding does not download the PDF; paper_read/paper_outline do that lazily.",
+        "Explicitly add a paper to the user's global library, or bring an existing library paper into the current conversation context. Call this ONLY when the user asks to save/add/organize a paper into the library; never auto-add papers. Accepts paper_id, arxiv_id, doi, semantic_scholar_id, openalex_id or a paper URL; temporary session papers are promoted into the library when referenced by paper_id. Optionally set tags, collections and reading status. The PDF is downloaded and verified before saving; papers whose PDF cannot be downloaded are rejected and are not added to the library.",
       parameters: {
         type: "object",
         properties: {
@@ -783,7 +783,7 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
     function: {
       name: "library_update",
       description:
-        "Organize a library paper: change tags/collections, reading status, star, user notes or the model-written structured summary. Use add_tags/remove_tags (and collection variants) for incremental edits; tags/collections replace the whole list. Write structured reading notes into summary after reading a paper so later turns do not need the full text.",
+        "Organize a paper in the library: change tags/collections, reading status, star, user notes or the model-written structured summary. Use add_tags/remove_tags (and collection variants) for incremental edits; tags/collections replace the whole list. Write structured reading notes into summary for library papers so later turns do not need the full text. Follow the structured-notes rubric: Markdown sections for TL;DR; 研究问题与动机; 核心方法 (problem formulation, architecture/pipeline, component mechanisms, key formulas with symbols defined, training/inference details and essential differences from baselines); 实验与结果 (datasets, baselines, metrics, concrete numbers and ablations); 局限与边界; 结论与启示. Use formal, precise prose in the user's language; ground every claim and number in the paper, mark uncertainty or missing extraction, and distinguish authors' claims from your assessment. Do not overwrite notes (user-authored) unless explicitly requested.",
       parameters: {
         type: "object",
         properties: {
@@ -836,12 +836,13 @@ const DEFINITIONS: Record<string, LlmToolDefinition> = {
           starred: { type: "boolean" },
           notes: {
             type: "string",
-            description: "User-authored notes (Markdown).",
+            description:
+              "User-authored notes (Markdown). Never overwrite unless the user explicitly asks.",
           },
           summary: {
             type: "string",
             description:
-              "Model-written structured notes (Markdown): TL;DR, problem, method, experiments, limitations, relevance, key quotes with pages.",
+              "Model-written structured notes (Markdown) for a library paper. Required sections: ## TL;DR (1-2 sentences: problem, method, main finding); ## 研究问题与动机 (gap, contributions); ## 核心方法 (problem formulation, architecture and module cooperation, key formulas with symbols defined, training/inference details, essential differences from baselines); ## 实验与结果 (datasets, baselines, metrics, concrete numbers, ablations); ## 局限与边界; ## 结论与启示. Write in the user's language with formal, precise wording; every claim/number must come from the paper, distinguish authors' claims from inference, and state when something cannot be confirmed from extracted text.",
           },
           citation_key: {
             type: ["string", "null"],
@@ -1028,26 +1029,36 @@ export class PaperToolExecutor {
       collections?: string[];
       status?: PaperReadStatus;
     } = {},
+    options: { persist?: boolean } = {},
   ): Promise<{ paper: PaperRecord; created: boolean }> {
     const { library } = this.options;
+    const persist = options.persist === true;
 
-    const fetchArxiv = async (ref: string): Promise<{
-      paper: PaperRecord;
-      created: boolean;
-    }> => {
+    const useExisting = async (
+      existing: PaperRecord,
+    ): Promise<{ paper: PaperRecord; created: boolean }> => {
+      if (!persist) return { paper: existing, created: false };
+      let paper = await this.applyLibraryExtra(existing, extra);
+      if (!library.isInLibrary(paper.id)) {
+        paper = await library.promote(paper.id);
+        return { paper, created: true };
+      }
+      return { paper, created: false };
+    };
+
+    const fetchArxiv = async (
+      ref: string,
+    ): Promise<{ paper: PaperRecord; created: boolean }> => {
       const normalized = normalizeArxivId(ref);
       if (normalized === null) {
         throw new Error(`无法识别 arXiv 标识：${ref}`);
       }
       const existing = library.getByArxivId(normalized);
-      if (existing !== undefined) {
-        return {
-          paper: await this.applyLibraryExtra(existing, extra),
-          created: false,
-        };
-      }
+      if (existing !== undefined) return useExisting(existing);
       const arxivPaper = await this.options.arxiv.getById(ref, ctx.signal);
-      return library.upsertArxiv(arxivPaper, extra);
+      return persist
+        ? library.upsertArxiv(arxivPaper, extra)
+        : library.upsertArxiv(arxivPaper, {}, { transient: true });
     };
 
     const fetchScholar = async (input: {
@@ -1058,36 +1069,19 @@ export class PaperToolExecutor {
     }): Promise<{ paper: PaperRecord; created: boolean }> => {
       const scholar = this.requireScholar();
       const resolved = await scholar.resolveReference(input, ctx.signal);
-      if (resolved.arxivId !== null) {
-        const existingArxiv = library.getByArxivId(resolved.arxivId);
-        if (existingArxiv !== undefined) {
-          return {
-            paper: await this.applyLibraryExtra(existingArxiv, extra),
-            created: false,
-          };
-        }
-      }
-      if (resolved.doi !== null) {
-        const existingDoi = library.getByDoi(resolved.doi);
-        if (existingDoi !== undefined) {
-          return {
-            paper: await this.applyLibraryExtra(existingDoi, extra),
-            created: false,
-          };
-        }
-      }
-      const existingId = library.getByScholarId({
-        semanticScholarId: resolved.semanticScholarId,
-        openAlexId: resolved.openAlexId,
-      });
-      if (existingId !== undefined) {
-        return {
-          paper: await this.applyLibraryExtra(existingId, extra),
-          created: false,
-        };
-      }
-      const { paper } = await library.upsertScholar(resolved, extra);
-      return { paper, created: true };
+      const existing =
+        (resolved.arxivId !== null
+          ? library.getByArxivId(resolved.arxivId)
+          : undefined) ??
+        (resolved.doi !== null ? library.getByDoi(resolved.doi) : undefined) ??
+        library.getByScholarId({
+          semanticScholarId: resolved.semanticScholarId,
+          openAlexId: resolved.openAlexId,
+        });
+      if (existing !== undefined) return useExisting(existing);
+      return persist
+        ? library.upsertScholar(resolved, extra)
+        : library.upsertScholar(resolved, {}, { transient: true });
     };
 
     if (args.arxiv_id !== undefined) return fetchArxiv(args.arxiv_id);
@@ -1096,12 +1090,7 @@ export class PaperToolExecutor {
       const doi = normalizeDoi(args.doi);
       if (doi === null) throw new Error(`无法识别 DOI：${args.doi}`);
       const existing = library.getByDoi(doi);
-      if (existing !== undefined) {
-        return {
-          paper: await this.applyLibraryExtra(existing, extra),
-          created: false,
-        };
-      }
+      if (existing !== undefined) return useExisting(existing);
       return fetchScholar({ doi });
     }
 
@@ -1109,12 +1098,7 @@ export class PaperToolExecutor {
       const existing = library.getByScholarId({
         semanticScholarId: args.semantic_scholar_id,
       });
-      if (existing !== undefined) {
-        return {
-          paper: await this.applyLibraryExtra(existing, extra),
-          created: false,
-        };
-      }
+      if (existing !== undefined) return useExisting(existing);
       return fetchScholar({ semanticScholarId: args.semantic_scholar_id });
     }
 
@@ -1124,12 +1108,7 @@ export class PaperToolExecutor {
         throw new Error(`无法识别 OpenAlex ID：${args.openalex_id}`);
       }
       const existing = library.getByScholarId({ openAlexId: normalized });
-      if (existing !== undefined) {
-        return {
-          paper: await this.applyLibraryExtra(existing, extra),
-          created: false,
-        };
-      }
+      if (existing !== undefined) return useExisting(existing);
       return fetchScholar({ openAlexId: normalized });
     }
 
@@ -1139,35 +1118,20 @@ export class PaperToolExecutor {
       const doi = normalizeDoi(args.url) ?? extractDoiFromUrl(args.url);
       if (doi !== null) {
         const existing = library.getByDoi(doi);
-        if (existing !== undefined) {
-          return {
-            paper: await this.applyLibraryExtra(existing, extra),
-            created: false,
-          };
-        }
+        if (existing !== undefined) return useExisting(existing);
         return fetchScholar({ doi });
       }
       const openAlexId = normalizeOpenAlexId(args.url);
       if (openAlexId !== null) {
         const existing = library.getByScholarId({ openAlexId });
-        if (existing !== undefined) {
-          return {
-            paper: await this.applyLibraryExtra(existing, extra),
-            created: false,
-          };
-        }
+        if (existing !== undefined) return useExisting(existing);
         return fetchScholar({ openAlexId });
       }
       if (/^https?:\/\//i.test(args.url)) {
         const s2 = normalizeSemanticScholarId(args.url);
         if (s2 !== null && /semanticscholar\.org/i.test(args.url)) {
           const existing = library.getByScholarId({ semanticScholarId: s2 });
-          if (existing !== undefined) {
-            return {
-              paper: await this.applyLibraryExtra(existing, extra),
-              created: false,
-            };
-          }
+          if (existing !== undefined) return useExisting(existing);
           return fetchScholar({ semanticScholarId: s2 });
         }
       }
@@ -1199,7 +1163,11 @@ export class PaperToolExecutor {
       return paper;
     }
 
-    const { paper } = await this.fetchPaperByReference(args, ctx);
+    // Reading a paper must not add it to the user's global library; it is
+    // kept as a temporary session record unless library_add is called.
+    const { paper } = await this.fetchPaperByReference(args, ctx, {}, {
+      persist: false,
+    });
     await ctx.addToContext(paper.id);
     return paper;
   }
@@ -1312,16 +1280,23 @@ export class PaperToolExecutor {
           ctx.signal,
         );
       }
-      const local = this.options.library.getByScholarId({
-        semanticScholarId: paper.semanticScholarId,
-        openAlexId: paper.openAlexId,
-      }) ??
-        (paper.arxivId !== null
+      const candidates = [
+        this.options.library.getByScholarId({
+          semanticScholarId: paper.semanticScholarId,
+          openAlexId: paper.openAlexId,
+        }),
+        paper.arxivId !== null
           ? this.options.library.getByArxivId(paper.arxivId)
-          : undefined) ??
-        (paper.doi !== null
+          : undefined,
+        paper.doi !== null
           ? this.options.library.getByDoi(paper.doi)
-          : undefined);
+          : undefined,
+      ];
+      const local = candidates.find(
+        (candidate): candidate is PaperRecord =>
+          candidate !== undefined &&
+          this.options.library.isInLibrary(candidate.id),
+      );
       const content = truncate(
         `${formatAcademicPaper(paper)}\n   Library: ${
           local === undefined ? "not added" : `${local.id} (${local.status})`
@@ -1416,7 +1391,11 @@ export class PaperToolExecutor {
         parsed.data.arxiv_id,
         ctx.signal,
       );
-      const local = this.options.library.getByArxivId(paper.arxivId);
+      const found = this.options.library.getByArxivId(paper.arxivId);
+      const local =
+        found !== undefined && this.options.library.isInLibrary(found.id)
+          ? found
+          : undefined;
       const content = truncate(
         `${formatArxivPaper(paper)}\n   Library: ${
           local === undefined ? "not added" : `${local.id} (${local.status})`
@@ -1486,7 +1465,11 @@ export class PaperToolExecutor {
           paperTitle: updated.title,
           pageCount: outline.pageCount,
           charCount: outline.charCount,
-          data: { outline, paper: leanPaper(updated) },
+          data: {
+            outline,
+            paper: leanPaper(updated),
+            inLibrary: this.options.library.isInLibrary(updated.id),
+          },
         },
       };
     } catch (error) {
@@ -1614,6 +1597,7 @@ export class PaperToolExecutor {
             endPage: read.endPage,
             section: read.sectionTitle,
             chars: read.chars,
+            inLibrary: this.options.library.isInLibrary(updated.id),
           },
         },
       };
@@ -1664,7 +1648,10 @@ export class PaperToolExecutor {
           paperTitle: paper.title,
           query: parsed.data.query,
           matches: hits.length,
-          data: { hits },
+          data: {
+            hits,
+            inLibrary: this.options.library.isInLibrary(paper.id),
+          },
         },
       };
     } catch (error) {
@@ -1674,6 +1661,29 @@ export class PaperToolExecutor {
         { kind: "paper" },
       );
     }
+  }
+
+  /**
+   * Downloads the PDF before persisting the library record. A record that
+   * cannot be downloaded is discarded instead of polluting the library.
+   */
+  private async verifyPdfAndPersist(
+    paper: PaperRecord,
+    ctx: PaperToolContext,
+  ): Promise<PaperRecord> {
+    const { library, text } = this.options;
+    try {
+      await text.ensurePdf(paper.id, { signal: ctx.signal });
+    } catch (error) {
+      await library.delete(paper.id).catch(() => undefined);
+      await text.delete(paper.id).catch(() => undefined);
+      throw new Error(
+        `PDF 下载失败，未加入论文库：${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+    return library.promote(paper.id);
   }
 
   private async libraryAdd(
@@ -1697,17 +1707,31 @@ export class PaperToolExecutor {
             kind: "library",
           });
         }
-        const paper = await this.applyLibraryExtra(existing, extra);
+        if (this.options.library.isInLibrary(existing.id)) {
+          const paper = await this.applyLibraryExtra(existing, extra);
+          await ctx.addToContext(paper.id);
+          return this.libraryResult(paper, "added to context");
+        }
+        ctx.progress("正在下载并验证 PDF…");
+        const updated = await this.applyLibraryExtra(existing, extra);
+        const paper = await this.verifyPdfAndPersist(updated, ctx);
         await ctx.addToContext(paper.id);
-        return this.libraryResult(paper, "added to context");
+        return this.libraryResult(paper, "added to library");
       }
 
-      const { paper, created } = await this.fetchPaperByReference(args, ctx, extra);
+      const resolved = await this.fetchPaperByReference(args, ctx, {}, {
+        persist: false,
+      });
+      if (this.options.library.isInLibrary(resolved.paper.id)) {
+        const paper = await this.applyLibraryExtra(resolved.paper, extra);
+        await ctx.addToContext(paper.id);
+        return this.libraryResult(paper, "already in library");
+      }
+      ctx.progress("正在下载并验证 PDF…");
+      const updated = await this.applyLibraryExtra(resolved.paper, extra);
+      const paper = await this.verifyPdfAndPersist(updated, ctx);
       await ctx.addToContext(paper.id);
-      return this.libraryResult(
-        paper,
-        created ? "added to library" : "already in library",
-      );
+      return this.libraryResult(paper, "added to library");
     } catch (error) {
       if (ctx.signal.aborted) return toolCancelled({ kind: "library" });
       return toolError(

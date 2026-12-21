@@ -112,7 +112,10 @@ export function registerPaperRoutes(
     if (ids !== undefined && ids.length > 0) {
       papers = ids
         .map((id) => deps.library.get(id))
-        .filter((paper): paper is PaperRecord => paper !== undefined);
+        .filter(
+          (paper): paper is PaperRecord =>
+            paper !== undefined && deps.library.isInLibrary(paper.id),
+        );
     } else {
       papers = deps.library.list({
         collection: query.collection,
@@ -167,6 +170,33 @@ export function registerPaperRoutes(
       });
     };
 
+    const verifyPdfAndPromote = async (paper: PaperRecord): Promise<PaperRecord> => {
+      try {
+        await deps.text.ensurePdf(paper.id);
+      } catch (error) {
+        await deps.library.delete(paper.id).catch(() => undefined);
+        await deps.text.delete(paper.id).catch(() => undefined);
+        throw new AppError(
+          "PAPER_PDF_DOWNLOAD_FAILED",
+          `PDF 下载失败，未加入论文库：${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          400,
+        );
+      }
+      return deps.library.promote(paper.id);
+    };
+
+    const useExisting = async (
+      existing: PaperRecord,
+    ): Promise<{ paper: PaperRecord; created: boolean }> => {
+      if (deps.library.isInLibrary(existing.id)) {
+        return { paper: await applyExisting(existing), created: false };
+      }
+      const updated = await applyExisting(existing);
+      return { paper: await verifyPdfAndPromote(updated), created: true };
+    };
+
     const addArxiv = async (
       ref: string,
     ): Promise<{ paper: PaperRecord; created: boolean }> => {
@@ -179,11 +209,12 @@ export function registerPaperRoutes(
         );
       }
       const existing = deps.library.getByArxivId(normalized);
-      if (existing !== undefined) {
-        return { paper: await applyExisting(existing), created: false };
-      }
+      if (existing !== undefined) return useExisting(existing);
       const arxivPaper = await deps.arxiv.getById(ref);
-      return deps.library.upsertArxiv(arxivPaper, extra);
+      const { paper } = await deps.library.upsertArxiv(arxivPaper, {}, {
+        transient: true,
+      });
+      return useExisting(paper);
     };
 
     const addScholar = async (
@@ -209,10 +240,11 @@ export function registerPaperRoutes(
             semanticScholarId: resolved.semanticScholarId,
             openAlexId: resolved.openAlexId,
           });
-        if (existing !== undefined) {
-          return { paper: await applyExisting(existing), created: false };
-        }
-        return deps.library.upsertScholar(resolved, extra);
+        if (existing !== undefined) return useExisting(existing);
+        const { paper } = await deps.library.upsertScholar(resolved, {}, {
+          transient: true,
+        });
+        return useExisting(paper);
       } catch (error) {
         if (error instanceof AppError) throw error;
         throw new AppError(
@@ -232,17 +264,14 @@ export function registerPaperRoutes(
         throw new AppError("INVALID_DOI", `无法识别 DOI：${body.doi}`, 400);
       }
       const existing = deps.library.getByDoi(doi);
-      result =
-        existing !== undefined
-          ? { paper: await applyExisting(existing), created: false }
-          : await addScholar({ doi });
+      result = existing !== undefined ? await useExisting(existing) : await addScholar({ doi });
     } else if (body.semanticScholarId !== undefined) {
       const existing = deps.library.getByScholarId({
         semanticScholarId: body.semanticScholarId,
       });
       result =
         existing !== undefined
-          ? { paper: await applyExisting(existing), created: false }
+          ? await useExisting(existing)
           : await addScholar({
               semanticScholarId: body.semanticScholarId,
             });
@@ -258,7 +287,7 @@ export function registerPaperRoutes(
       const existing = deps.library.getByScholarId({ openAlexId: normalized });
       result =
         existing !== undefined
-          ? { paper: await applyExisting(existing), created: false }
+          ? await useExisting(existing)
           : await addScholar({ openAlexId: normalized });
     } else if (body.url !== undefined) {
       const arxivId = normalizeArxivId(body.url);
@@ -271,7 +300,7 @@ export function registerPaperRoutes(
           const existing = deps.library.getByDoi(doi);
           result =
             existing !== undefined
-              ? { paper: await applyExisting(existing), created: false }
+              ? await useExisting(existing)
               : await addScholar({ doi });
         } else {
           const semanticId = /semanticscholar\.org/i.test(body.url)
