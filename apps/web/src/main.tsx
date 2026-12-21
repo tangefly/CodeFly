@@ -6,9 +6,11 @@ import "./styles.css";
 import App from "./App.js";
 import { initTheme } from "./lib/theme.js";
 import { initFontSizes } from "./lib/font-size.js";
+import { initDing } from "./lib/ding.js";
 
 initTheme();
 initFontSizes();
+initDing();
 
 const container = document.getElementById("root");
 if (!container) throw new Error("missing #root element");

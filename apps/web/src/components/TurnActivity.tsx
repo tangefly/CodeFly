@@ -5,9 +5,20 @@ import type {
   ChatMessage,
   ToolMessage,
 } from "../lib/store.js";
-import { formatDuration } from "../lib/utils.js";
 import { MessageBubble } from "./MessageBubble.js";
 import { ProcessRow } from "./ProcessRow.js";
+
+function formatTurnDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const seconds = totalSeconds % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours}小时`);
+  if (totalSeconds >= 60) parts.push(`${minutes}分`);
+  parts.push(`${seconds}秒`);
+  return parts.join("");
+}
 
 /**
  * Folds one turn's intermediate work — tool-call steps, results, and the
@@ -42,13 +53,11 @@ export function TurnActivity({
         (message.kind === "assistant" && message.streaming) ||
         (message.kind === "tool" && message.status === "running"),
     );
-  const failedCount =
-    (final?.error ? 1 : 0) +
-    messages.filter(
-      (message) =>
-        (message.kind === "tool" && message.status === "error") ||
-        (message.kind === "assistant" && Boolean(message.error)),
-    ).length;
+  const failed =
+    Boolean(final?.error) ||
+    messages.some(
+      (message) => message.kind === "assistant" && Boolean(message.error),
+    );
   const cancelled =
     Boolean(final?.cancelled) ||
     messages.some(
@@ -91,23 +100,22 @@ export function TurnActivity({
     setOpen((value) => !value);
   };
 
+  const title = !settled
+    ? "工作过程"
+    : cancelled
+      ? "已取消"
+      : failed
+        ? "已失败"
+        : durationMs > 0
+          ? `已完成，用时 ${formatTurnDuration(Math.max(1000, durationMs))}`
+          : "已完成";
+
   return (
     <ProcessRow
       className="cf-fade-up"
       icon={<Wrench className="h-3.5 w-3.5" />}
-      title="工作过程"
+      title={title}
       status={live ? "running" : undefined}
-      suffix={
-        <>
-          {failedCount > 0 ? (
-            <span className="text-danger/80">{failedCount} 个失败</span>
-          ) : null}
-          {cancelled ? <span>已取消</span> : null}
-          {durationMs > 0 && !live ? (
-            <span>{formatDuration(durationMs)}</span>
-          ) : null}
-        </>
-      }
       open={open}
       expandable
       onToggle={toggle}
