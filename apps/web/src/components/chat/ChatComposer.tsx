@@ -87,7 +87,13 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
         reserveQuestionNav && "md:pr-14",
       )}
     >
-      <div className="pointer-events-auto mx-auto w-full max-w-5xl">
+      <div
+        className="pointer-events-auto mx-auto w-full"
+        // The composer stays 4rem wider than the message column, matching the
+        // previous max-w-5xl vs max-w-[60rem] relationship; dragged widths
+        // publish --conversation-content-width on the column.
+        style={{ maxWidth: "calc(var(--conversation-content-width, 60rem) + 4rem)" }}
+      >
         {centered ? <SessionHero /> : null}
         {!ready ? (
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-[11px] text-warning">

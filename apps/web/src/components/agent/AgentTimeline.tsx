@@ -268,6 +268,7 @@ export function AgentTimeline({
     <div className="relative h-full">
       <div
         ref={scrollRef}
+        data-conversation-scroll
         onScroll={() => {
           handlers.onScroll();
           updateActiveQuestion();
@@ -324,7 +325,8 @@ export function AgentTimeline({
       ) : (
         <div
           ref={contentRef}
-          className="mx-auto flex max-w-[60rem] flex-col gap-5 pb-2"
+          className="mx-auto flex flex-col gap-5 pb-2"
+          style={{ maxWidth: "var(--conversation-content-width, 60rem)" }}
         >
           {timeline.map((item, index) =>
             item.kind === "message" ? (
@@ -353,6 +355,7 @@ export function AgentTimeline({
       {showQuestionNav ? (
         <nav
           aria-label="用户提问导航"
+          data-question-nav
           className="absolute right-3 top-1/2 z-20 hidden max-h-[70%] -translate-y-1/2 flex-col items-end gap-1 overflow-y-auto overflow-x-hidden py-1 md:flex"
         >
           {questions.map((question, index) => {

@@ -16,6 +16,7 @@ import { useThemeStore } from "../lib/theme.js";
 import { useAppStore } from "../lib/store.js";
 import { MODE_LABEL, cn } from "../lib/utils.js";
 import { AgentSettingsForm } from "./AgentSettingsForm.js";
+import { FontSizeControls } from "./FontSizeControls.js";
 import { SearchSettingsForm } from "./SearchSettingsForm.js";
 import { Button } from "./ui.js";
 
@@ -149,6 +150,7 @@ export function GeneralSettingsPanel() {
               );
             })}
           </div>
+          <FontSizeControls />
         </Group>
 
         <Group

@@ -130,7 +130,10 @@ export function QuestionPrompt() {
       <section
         role="region"
         aria-label="需要你的选择"
-        className="cf-fade-up pointer-events-auto mx-auto w-full max-w-5xl overflow-hidden rounded-2xl border border-primary/30 bg-card/95 shadow-sm backdrop-blur"
+        style={{
+          maxWidth: "calc(var(--conversation-content-width, 60rem) + 4rem)",
+        }}
+        className="cf-fade-up pointer-events-auto mx-auto w-full overflow-hidden rounded-2xl border border-primary/30 bg-card/95 shadow-sm backdrop-blur"
       >
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/60 px-4 py-2.5">
           <MessageCircleQuestion className="h-4 w-4 shrink-0 text-primary" />

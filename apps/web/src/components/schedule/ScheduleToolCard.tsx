@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CalendarDays,
@@ -197,6 +197,10 @@ export function ScheduleToolCard({ message }: { message: ToolMessage }) {
   const openSchedulePanel = useAppStore((state) => state.openSchedulePanel);
   const [expanded, setExpanded] = useState(false);
   const [emailing, setEmailing] = useState(false);
+
+  useEffect(() => {
+    if (message.status === "error") setExpanded(false);
+  }, [message.status]);
 
   const agenda = data.agenda ?? null;
   const imageDataUrl =
@@ -400,7 +404,7 @@ export function ScheduleToolCard({ message }: { message: ToolMessage }) {
             </div>
           ) : null}
 
-          <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-lg bg-background/60 p-2 font-mono text-[9px] leading-4 text-muted-foreground">
+          <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-lg bg-background/60 p-2 font-mono cf-tool-output leading-4 text-muted-foreground">
             {message.content}
           </pre>
         </div>

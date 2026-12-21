@@ -47,6 +47,7 @@ export function ComposerDock({
   return (
     <div
       ref={dockRef}
+      data-ui-font=""
       className={
         centered
           ? "pointer-events-none absolute inset-0 z-10 flex flex-col justify-center pb-8"

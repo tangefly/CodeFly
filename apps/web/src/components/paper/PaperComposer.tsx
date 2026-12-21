@@ -105,7 +105,12 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
         reserveQuestionNav && "md:pr-14",
       )}
     >
-      <div className="pointer-events-auto mx-auto w-full max-w-5xl">
+      <div
+        className="pointer-events-auto mx-auto w-full"
+        style={{
+          maxWidth: "calc(var(--conversation-content-width, 60rem) + 4rem)",
+        }}
+      >
         {centered ? <SessionHero /> : null}
         {!ready ? (
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-[11px] text-warning">

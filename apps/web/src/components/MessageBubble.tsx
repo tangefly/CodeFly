@@ -119,7 +119,7 @@ function UserMessage({
           ref={contentRef}
           data-user-message-id={id}
           className={cn(
-            "relative whitespace-pre-wrap break-words px-3.5 py-2 text-[14px] leading-6 text-foreground",
+            "relative whitespace-pre-wrap break-words px-3.5 py-2 cf-conversation-text leading-6 text-foreground",
             images.length > 0 && "space-y-2",
             collapsed && "overflow-hidden"
           )}
@@ -160,16 +160,18 @@ function ReasoningBlock({
   text,
   streaming,
   tokens,
+  hasToolCalls,
 }: {
   text: string;
   streaming: boolean;
   tokens?: number;
+  hasToolCalls: boolean;
 }) {
-  const [open, setOpen] = useState(streaming);
+  const [open, setOpen] = useState(streaming && !hasToolCalls);
 
   useEffect(() => {
-    setOpen(streaming);
-  }, [streaming]);
+    setOpen(streaming && !hasToolCalls);
+  }, [streaming, hasToolCalls]);
 
   const summary = reasoningSummary(text, streaming);
 
@@ -188,7 +190,7 @@ function ReasoningBlock({
       expandable
       onToggle={() => setOpen((value) => !value)}
     >
-      <div className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-[12.5px] leading-6 text-muted-foreground/85">
+      <div className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words cf-reasoning-text leading-6 text-muted-foreground/85">
         {text.trim() !== "" ? text : "等待模型输出…"}
       </div>
     </ProcessRow>
@@ -248,6 +250,7 @@ export const MessageBubble = memo(function MessageBubble({
           text={message.reasoning ?? ""}
           streaming={message.streaming}
           tokens={message.usage?.reasoningTokens}
+          hasToolCalls={Boolean(message.toolCalls?.length)}
         />
       ) : null}
       {message.text ? (

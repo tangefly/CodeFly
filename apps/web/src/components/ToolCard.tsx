@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
@@ -279,6 +279,10 @@ function StandardToolCard({ message }: { message: ToolMessage }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
 
+  useEffect(() => {
+    if (message.status === "error") setOpen(false);
+  }, [message.status]);
+
   const facts = useMemo(() => readFacts(message), [message]);
   const label = TOOL_LABEL[message.toolName] ?? message.toolName;
   const summary = useMemo(() => {
@@ -439,7 +443,7 @@ function ToolBody({
       <>
         <DiffView diff={facts.diff} totals={totals} />
         {message.status === "error" && message.content.trim() !== "" ? (
-          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-danger/20 bg-danger/5 px-2.5 py-2 font-mono text-[11px] leading-5 text-danger/90">
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-danger/20 bg-danger/5 px-2.5 py-2 font-mono cf-tool-output leading-5 text-danger/90">
             {message.content}
           </pre>
         ) : null}
@@ -497,7 +501,7 @@ function ToolBody({
           )}
         </div>
         {message.content.trim() !== "" ? (
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-panel/70 px-2.5 py-2 font-mono text-[11px] leading-5 text-foreground/85">
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-panel/70 px-2.5 py-2 font-mono cf-tool-output leading-5 text-foreground/85">
             {message.content}
           </pre>
         ) : null}
@@ -509,7 +513,7 @@ function ToolBody({
       <div className="overflow-hidden rounded-lg border border-border/60 bg-panel/70">
         <pre
           className={cn(
-            "max-h-64 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11px] leading-5",
+            "max-h-64 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono cf-tool-output leading-5",
             message.status === "error" || facts.denied
               ? "text-danger/90"
               : "text-foreground/85",
@@ -557,7 +561,7 @@ function CommandOutput({
         ) : null}
       </div>
       {empty ? (
-        <p className="px-2.5 py-2 font-mono text-[11px] text-muted-foreground/50">
+        <p className="px-2.5 py-2 font-mono cf-tool-output text-muted-foreground/50">
           （无输出）
         </p>
       ) : (
@@ -565,7 +569,7 @@ function CommandOutput({
           {stdout !== "" || fallback !== "" ? (
             <pre
               className={cn(
-                "max-h-64 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11px] leading-5",
+                "max-h-64 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono cf-tool-output leading-5",
                 fallback !== "" &&
                   (message.status === "error" || facts.denied)
                   ? "text-danger/90"
@@ -578,7 +582,7 @@ function CommandOutput({
           {stderr !== "" ? (
             <pre
               className={cn(
-                "max-h-40 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11px] leading-5 text-danger/90",
+                "max-h-40 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono cf-tool-output leading-5 text-danger/90",
                 (stdout !== "" || fallback !== "") && "border-t border-danger/15",
               )}
             >
@@ -654,7 +658,7 @@ function DiffView({
           <span className="text-danger/80">-{totals.removed}</span>
         </div>
       ) : null}
-      <div className="max-h-72 overflow-auto py-1.5 font-mono text-[11px] leading-5">
+      <div className="max-h-72 overflow-auto py-1.5 font-mono cf-tool-output leading-5">
         {lines.map((line, index) => {
           const className =
             line.startsWith("+++") || line.startsWith("---")

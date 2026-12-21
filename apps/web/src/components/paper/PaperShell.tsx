@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   hasUserMessage,
   selectCurrentMessages,
@@ -6,6 +7,7 @@ import {
 import { AuditDrawer } from "../AuditDrawer.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
+import { ConversationWidthControls } from "../ConversationWidthControls.js";
 import { SettingsDialog } from "../SettingsDialog.js";
 import { PaperComposer } from "./PaperComposer.js";
 import { PaperLibraryDrawer } from "./PaperLibraryDrawer.js";
@@ -17,10 +19,14 @@ import { PaperTopBar } from "./PaperTopBar.js";
 export function PaperShell() {
   const messages = useAppStore(selectCurrentMessages);
   const centered = messages !== undefined && !hasUserMessage(messages);
+  const [column, setColumn] = useState<HTMLDivElement | null>(null);
   return (
     <>
       <PaperSidebar />
-      <div className="relative flex min-w-0 flex-1 flex-col">
+      <div
+        ref={setColumn}
+        className="conversation-width-column relative flex min-w-0 flex-1 flex-col"
+      >
         <PaperTopBar />
         <main className="min-h-0 flex-1">
           <PaperTimeline />
@@ -29,6 +35,7 @@ export function PaperShell() {
           <QuestionPrompt />
           <PaperComposer centered={centered} />
         </ComposerDock>
+        <ConversationWidthControls host={column} />
       </div>
 
       <PaperLibraryDrawer />

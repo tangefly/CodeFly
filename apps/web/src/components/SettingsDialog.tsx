@@ -142,7 +142,10 @@ function SettingsPanel({
   const iconClass = "h-4 w-4";
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center max-md:items-stretch max-md:p-0 md:p-6">
+    <div
+      data-ui-font=""
+      className="fixed inset-0 z-50 flex items-center justify-center max-md:items-stretch max-md:p-0 md:p-6"
+    >
       <div
         className="absolute inset-0 bg-black/65 backdrop-blur-[2px]"
         onClick={onClose}

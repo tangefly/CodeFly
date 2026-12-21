@@ -73,6 +73,9 @@
   --teal: #0f766e;
   --violet: #6d28d9;
   --radius: 0.75rem;
+  --cf-code-font-size: 11px;
+  --cf-conversation-font-size: 14px;
+  --cf-ui-font-size: 13px;
   color-scheme: light;
 }
 
@@ -239,10 +242,156 @@ body {
   animation: cf-jump-highlight 700ms ease-out both;
 }
 
+/* ------------------------------------------- conversation width handles */
+
+/* The question navigation reserves a right gutter (md:pr-14) inside the
+   scroll container; the centered content column shifts left by half of it,
+   and the width handles must follow the same center. */
+.conversation-width-column {
+  --conversation-nav-inset: 0px;
+}
+
+@media (min-width: 48rem) {
+  .conversation-width-column:has([data-question-nav]) {
+    --conversation-nav-inset: 3.5rem;
+  }
+}
+
+/* Vertical col-resize strips flanking the centered conversation column, in
+   the style of deepseek-harness's width handles. Each strip sits 1.5rem
+   outside the content edge, shrinks with the remaining gutter, and vanishes
+   when the gutter is too narrow to grab. Dragging publishes
+   --conversation-content-width, which both the message column and the composer read.
+   The top offset matches the h-14 chat top bar. */
+.conversation-width-handle {
+  position: absolute;
+  top: 3.5rem;
+  bottom: 0;
+  width: min(
+    10px,
+    max(
+      0px,
+      calc(
+        (100% - var(--conversation-nav-inset, 0px) - var(--conversation-content-width, 60rem)) /
+            2 -
+          1.75rem
+      )
+    )
+  );
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.conversation-width-handle[data-side="left"] {
+  right: calc(
+    50% + var(--conversation-nav-inset, 0px) / 2 +
+      var(--conversation-content-width, 60rem) / 2 + 1.5rem
+  );
+}
+
+.conversation-width-handle[data-side="right"] {
+  left: calc(
+    50% - var(--conversation-nav-inset, 0px) / 2 +
+      var(--conversation-content-width, 60rem) / 2 + 1.5rem
+  );
+}
+
+/* Hover and drag glow: a 2px bar that follows the pointer along the strip. */
+.conversation-width-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  translate: -50% 0;
+  border-radius: 2px;
+  background: linear-gradient(
+    to bottom,
+    transparent calc(var(--conversation-handle-pointer-y, 50%) - 2.25rem),
+    var(--muted-foreground) calc(var(--conversation-handle-pointer-y, 50%) - 0.5rem),
+    var(--muted-foreground) calc(var(--conversation-handle-pointer-y, 50%) + 0.5rem),
+    transparent calc(var(--conversation-handle-pointer-y, 50%) + 2.25rem)
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.conversation-width-handle:hover::after,
+.conversation-width-handle[data-dragging]::after {
+  opacity: 1;
+}
+
+/* Interface font size is an increment from the 13px baseline. Only explicit
+   interface scopes opt in; fixed 9–10px metadata and all spacing stay intact. */
+[data-ui-font] {
+  font-size: var(--cf-ui-font-size);
+}
+
+[data-ui-font] :not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text).text-xs {
+  font-size: calc(var(--cf-ui-font-size) - 1px);
+}
+[data-ui-font] :not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text).text-sm {
+  font-size: calc(var(--cf-ui-font-size) + 1px);
+}
+[data-ui-font] :not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text).text-base {
+  font-size: calc(var(--cf-ui-font-size) + 3px);
+}
+[data-ui-font] :not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text).text-lg {
+  font-size: calc(var(--cf-ui-font-size) + 5px);
+}
+[data-ui-font] :not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text).text-xl {
+  font-size: calc(var(--cf-ui-font-size) + 7px);
+}
+[data-ui-font] :not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text).text-2xl {
+  font-size: calc(var(--cf-ui-font-size) + 11px);
+}
+[data-ui-font] [class~="text-[11px]"]:not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text) {
+  font-size: calc(var(--cf-ui-font-size) - 2px);
+}
+[data-ui-font] [class~="text-[12px]"]:not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text) {
+  font-size: calc(var(--cf-ui-font-size) - 1px);
+}
+[data-ui-font] [class~="text-[13px]"]:not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text) {
+  font-size: var(--cf-ui-font-size);
+}
+[data-ui-font] [class~="text-[14px]"]:not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text) {
+  font-size: calc(var(--cf-ui-font-size) + 1px);
+}
+[data-ui-font] [class~="text-[15px]"]:not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text) {
+  font-size: calc(var(--cf-ui-font-size) + 2px);
+}
+[data-ui-font] [class~="text-[16px]"]:not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text) {
+  font-size: calc(var(--cf-ui-font-size) + 3px);
+}
+[data-ui-font] [class~="text-[18px]"]:not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text) {
+  font-size: calc(var(--cf-ui-font-size) + 5px);
+}
+[data-ui-font] [class~="text-[20px]"]:not(pre):not(code):not(.cf-tool-output):not(.cf-conversation-text):not(.cf-reasoning-text) {
+  font-size: calc(var(--cf-ui-font-size) + 7px);
+}
+
 /* ---------------------------------------------------------------- prose */
 
+.cf-conversation-text {
+  font-size: var(--cf-conversation-font-size);
+}
+
+.cf-reasoning-text {
+  font-size: calc(var(--cf-conversation-font-size) - 1.5px);
+}
+
+/* Only raw tool-output nodes receive this class; structured tool UI keeps its
+   own typography. Descendants need the same size because many output branches
+   use explicit Tailwind font-size utilities. */
+.cf-tool-output,
+.cf-tool-output * {
+  font-size: var(--cf-code-font-size);
+}
+
 .sd-prose {
-  font-size: 0.9375rem;
+  font-size: var(--cf-conversation-font-size);
   line-height: 1.75;
   color: var(--foreground);
   overflow-wrap: anywhere;
@@ -334,7 +483,7 @@ body {
 
 .sd-prose code {
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: calc(var(--cf-code-font-size) + 1px);
   background: var(--code-inline-bg);
   border: 0;
   border-radius: 0.3rem;
@@ -348,7 +497,7 @@ body {
   border-radius: 0.75rem;
   padding: 0.9rem 1rem;
   overflow-x: auto;
-  font-size: 0.8rem;
+  font-size: var(--cf-code-font-size);
   line-height: 1.55;
 }
 

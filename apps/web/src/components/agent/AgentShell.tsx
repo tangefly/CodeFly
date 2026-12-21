@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   hasUserMessage,
   selectCurrentMessages,
@@ -6,6 +7,7 @@ import {
 import { AuditDrawer } from "../AuditDrawer.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
+import { ConversationWidthControls } from "../ConversationWidthControls.js";
 import { SettingsDialog } from "../SettingsDialog.js";
 import { AgentComposer } from "./AgentComposer.js";
 import { AgentSidebar } from "./AgentSidebar.js";
@@ -16,10 +18,14 @@ import { AgentTopBar } from "./AgentTopBar.js";
 export function AgentShell() {
   const messages = useAppStore(selectCurrentMessages);
   const centered = messages !== undefined && !hasUserMessage(messages);
+  const [column, setColumn] = useState<HTMLDivElement | null>(null);
   return (
     <>
       <AgentSidebar />
-      <div className="relative flex min-w-0 flex-1 flex-col">
+      <div
+        ref={setColumn}
+        className="conversation-width-column relative flex min-w-0 flex-1 flex-col"
+      >
         <AgentTopBar />
         <main className="min-h-0 flex-1">
           <AgentTimeline />
@@ -28,6 +34,7 @@ export function AgentShell() {
           <QuestionPrompt />
           <AgentComposer centered={centered} />
         </ComposerDock>
+        <ConversationWidthControls host={column} />
       </div>
 
       <SettingsDialog />

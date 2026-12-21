@@ -5,8 +5,10 @@ import "katex/dist/katex.min.css";
 import "./styles.css";
 import App from "./App.js";
 import { initTheme } from "./lib/theme.js";
+import { initFontSizes } from "./lib/font-size.js";
 
 initTheme();
+initFontSizes();
 
 const container = document.getElementById("root");
 if (!container) throw new Error("missing #root element");

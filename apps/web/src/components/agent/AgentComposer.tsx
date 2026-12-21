@@ -123,7 +123,12 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
         reserveQuestionNav && "md:pr-14",
       )}
     >
-      <div className="pointer-events-auto mx-auto w-full max-w-5xl">
+      <div
+        className="pointer-events-auto mx-auto w-full"
+        style={{
+          maxWidth: "calc(var(--conversation-content-width, 60rem) + 4rem)",
+        }}
+      >
         {centered ? <SessionHero /> : null}
 
         {showWorkspacePicker ? (

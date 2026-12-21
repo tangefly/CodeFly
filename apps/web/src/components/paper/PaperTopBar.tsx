@@ -8,7 +8,10 @@ export function PaperTopBar() {
   const openAudit = useAppStore((state) => state.openAudit);
 
   return (
-    <header className="relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/80 px-3 backdrop-blur sm:px-4">
+    <header
+      data-ui-font=""
+      className="relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/80 px-3 backdrop-blur sm:px-4"
+    >
       <Button
         variant="ghost"
         size="icon"

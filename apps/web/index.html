@@ -25,6 +25,36 @@
         const root = document.documentElement;
         root.classList.toggle("dark", dark);
         root.style.colorScheme = dark ? "dark" : "light";
+        // Keep these values in sync with src/lib/font-size.ts.
+        const fontSizeDefaults = { code: 11, conversation: 14, ui: 13 };
+        const fontSizeRanges = {
+          code: [10, 16],
+          conversation: [10, 22],
+          ui: [10, 20],
+        };
+        const fontSizeVariables = {
+          code: "--cf-code-font-size",
+          conversation: "--cf-conversation-font-size",
+          ui: "--cf-ui-font-size",
+        };
+        let savedFontSizes = {};
+        try {
+          const parsed = JSON.parse(
+            localStorage.getItem("codefly.fontSizes") ?? "{}",
+          );
+          if (parsed && typeof parsed === "object") savedFontSizes = parsed;
+        } catch {
+          // Invalid or unavailable storage falls back to the defaults.
+        }
+        for (const role of Object.keys(fontSizeDefaults)) {
+          const value = savedFontSizes[role];
+          const [min, max] = fontSizeRanges[role];
+          const size =
+            typeof value === "number" && Number.isFinite(value)
+              ? Math.min(max, Math.max(min, Math.round(value)))
+              : fontSizeDefaults[role];
+          root.style.setProperty(fontSizeVariables[role], `${size}px`);
+        }
         const meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute("content", dark ? "#000000" : "#ffffff");
       })();

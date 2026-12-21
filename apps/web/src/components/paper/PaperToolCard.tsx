@@ -103,10 +103,9 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
   const outline = data.outline;
   const hits = data.hits ?? [];
 
-  // A card folds its execution details behind the header. Live runs and failed
-  // calls open themselves; once a call settles it folds back up, unless the
-  // user toggled it by hand. arxiv_get and paper_outline always fold after
-  // settling, even when they fail.
+  // A card folds its execution details behind the header. Live runs open
+  // themselves; settled calls fold back up unless the user toggled it by hand.
+  // Failures fold when they arrive, but remain manually expandable.
   const hasDetails =
     message.status === "running" ||
     (message.status === "error" && Boolean(message.content)) ||
@@ -116,18 +115,17 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
       message.toolName,
     ) ||
     message.toolName.startsWith("library_");
-  const foldOnError =
-    message.toolName !== "arxiv_get" && message.toolName !== "paper_outline";
-  const autoOpen =
-    hasDetails &&
-    (message.status === "running" ||
-      (message.status === "error" && foldOnError));
+  const autoOpen = hasDetails && message.status === "running";
   const [open, setOpen] = useState(autoOpen);
   const manual = useRef(false);
 
   useEffect(() => {
     if (!manual.current) setOpen(autoOpen);
   }, [autoOpen]);
+
+  useEffect(() => {
+    if (message.status === "error") setOpen(false);
+  }, [message.status]);
 
   const toggle = (): void => {
     manual.current = true;
@@ -409,7 +407,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                         : "目录详情"}
                   </button>
                   {outputOpen ? (
-                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-panel px-2 py-1.5 font-mono text-[10px] leading-5 text-foreground/80">
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-panel px-2 py-1.5 font-mono cf-tool-output leading-5 text-foreground/80">
                       {message.content}
                     </pre>
                   ) : null}
@@ -529,7 +527,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
                     导出内容（{data.format === "bibtex" ? "BibTeX" : "Markdown"}）
                   </button>
                   {outputOpen ? (
-                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-panel px-2 py-1.5 font-mono text-[10px] leading-5 text-foreground/80">
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-panel px-2 py-1.5 font-mono cf-tool-output leading-5 text-foreground/80">
                       {message.content}
                     </pre>
                   ) : null}
@@ -539,7 +537,7 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
           ) : null}
 
           {message.status === "error" && message.content ? (
-            <div className="border-t border-danger/20 bg-danger/5 px-3 py-2 text-[11px] leading-5 text-danger/90">
+            <div className="border-t border-danger/20 bg-danger/5 px-3 py-2 cf-tool-output leading-5 text-danger/90">
               {message.content}
             </div>
           ) : null}
