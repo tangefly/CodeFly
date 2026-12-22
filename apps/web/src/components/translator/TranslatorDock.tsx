@@ -182,10 +182,10 @@ export function TranslatorDock() {
     try {
       // Must stay in the click turn: requestWindow needs transient activation.
       const session = await openDocumentPip({
-        // Desktop Chrome clamps Document PiP to at least 300×300, so the
-        // detached window stays at the browser minimum; the in-page card is
-        // still 260px wide.
-        width: 260,
+        // Prefer the narrowest width; desktop Chrome clamps Document PiP to
+        // at least 300×300, so the detached window opens at the browser
+        // minimum while the in-page card stays compact at 220px.
+        width: 220,
         height: 330,
         title: "翻译助手",
       });
@@ -258,7 +258,9 @@ export function TranslatorDock() {
     <div
       className={cn(
         "flex h-full min-h-0 flex-col overflow-hidden bg-card text-foreground",
-        detached ? "" : "rounded-xl border border-border shadow-2xl",
+        detached
+          ? ""
+          : "rounded-l-xl border border-r-0 border-blue-200/70 shadow-2xl dark:border-blue-400/15",
       )}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -267,13 +269,14 @@ export function TranslatorDock() {
         }
       }}
     >
-      <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 px-2.5">
-        <Languages className="h-3.5 w-3.5 shrink-0 text-primary" />
+      <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-blue-100 bg-gradient-to-r from-blue-50 via-white to-blue-50/60 px-2.5 dark:border-blue-400/10 dark:from-blue-400/10 dark:via-transparent dark:to-blue-400/[0.04]">
+        <Languages className="h-3.5 w-3.5 shrink-0 text-blue-500 dark:text-blue-300" />
         <p className="min-w-0 flex-1 truncate text-xs font-semibold">翻译助手</p>
         {detached ? (
           <Button
             variant="ghost"
             size="icon"
+            className="text-muted-foreground hover:bg-blue-100/70 hover:text-blue-700 dark:hover:bg-blue-400/15 dark:hover:text-blue-200"
             title="收回并折叠"
             aria-label="收回并折叠"
             onClick={collapse}
@@ -285,6 +288,7 @@ export function TranslatorDock() {
             <Button
               variant="ghost"
               size="icon"
+              className="text-muted-foreground hover:bg-blue-100/70 hover:text-blue-700 dark:hover:bg-blue-400/15 dark:hover:text-blue-200"
               disabled={!canDetach || detaching}
               title={
                 canDetach
@@ -303,6 +307,7 @@ export function TranslatorDock() {
             <Button
               variant="ghost"
               size="icon"
+              className="text-muted-foreground hover:bg-blue-100/70 hover:text-blue-700 dark:hover:bg-blue-400/15 dark:hover:text-blue-200"
               title="折叠"
               aria-label="折叠翻译助手"
               onClick={collapse}
@@ -350,7 +355,7 @@ export function TranslatorDock() {
             }
           }}
           placeholder="粘贴或输入需要翻译的段落…"
-          className="max-h-24 min-h-[60px] w-full shrink-0 resize-none rounded-md border border-border bg-background/60 px-2 py-1.5 text-[12px] leading-5 text-foreground placeholder:text-muted-foreground/45 focus:border-primary/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          className="max-h-24 min-h-[60px] w-full shrink-0 resize-none rounded-md border border-blue-200/70 bg-blue-50/50 px-2 py-1.5 text-[12px] leading-5 text-foreground placeholder:text-muted-foreground/50 focus:border-blue-400/60 focus:ring-1 focus:ring-blue-300/30 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-blue-400/15 dark:bg-blue-400/[0.06] dark:focus:border-blue-400/40"
         />
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -363,10 +368,10 @@ export function TranslatorDock() {
                 : "当前方向：中文到英文，点击切换"
             }
             onClick={() => changeTarget(target === "zh" ? "en" : "zh")}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/70 bg-muted/40 px-2 text-[10px] font-medium text-foreground transition-colors hover:bg-muted/70"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-blue-200/70 bg-blue-50 px-2 text-[10px] font-medium text-blue-700 transition-colors hover:bg-blue-100/80 dark:border-blue-400/20 dark:bg-blue-400/10 dark:text-blue-200 dark:hover:bg-blue-400/15"
           >
             <span>{target === "zh" ? "EN" : "中"}</span>
-            <ArrowRight className="h-3 w-3 text-muted-foreground" />
+            <ArrowRight className="h-3 w-3 text-blue-500/70 dark:text-blue-300/70" />
             <span>{target === "zh" ? "中" : "EN"}</span>
           </button>
           <div className="ml-auto">
@@ -374,7 +379,7 @@ export function TranslatorDock() {
               <Button
                 size="sm"
                 variant="primary"
-                className="h-7 px-2.5 text-[11px]"
+                className="h-7 border border-blue-200/80 bg-blue-100/70 px-2.5 text-[11px] text-blue-700 shadow-none hover:bg-blue-200/60 dark:border-blue-400/20 dark:bg-blue-400/15 dark:text-blue-200 dark:hover:bg-blue-400/25"
                 onClick={stop}
               >
                 <Square className="h-3 w-3" fill="currentColor" />
@@ -384,7 +389,7 @@ export function TranslatorDock() {
               <Button
                 size="sm"
                 variant="primary"
-                className="h-7 px-2.5 text-[11px]"
+                className="h-7 border border-blue-200/80 bg-blue-100/70 px-2.5 text-[11px] text-blue-700 shadow-none hover:bg-blue-200/60 dark:border-blue-400/20 dark:bg-blue-400/15 dark:text-blue-200 dark:hover:bg-blue-400/25"
                 title={
                   ready
                     ? "翻译（Ctrl/⌘ + Enter）"
@@ -400,17 +405,17 @@ export function TranslatorDock() {
           </div>
         </div>
 
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border/70 bg-background/40">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-blue-200/60 bg-gradient-to-b from-blue-50/60 to-transparent dark:border-blue-400/15 dark:from-blue-400/[0.06] dark:to-transparent">
           {result !== "" ? (
             <button
               type="button"
               title={copied ? "已复制" : "复制译文"}
               aria-label={copied ? "已复制" : "复制译文"}
               onClick={() => void copy()}
-              className="absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted/60 hover:text-foreground"
+              className="absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-white/70 hover:text-blue-600 dark:hover:bg-white/10 dark:hover:text-blue-300"
             >
               {copied ? (
-                <Check className="h-3 w-3" />
+                <Check className="h-3 w-3 text-blue-600 dark:text-blue-300" />
               ) : (
                 <Copy className="h-3 w-3" />
               )}
@@ -421,7 +426,7 @@ export function TranslatorDock() {
             className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5 pr-7"
           >
             {result === "" ? (
-              <p className="text-[11px] leading-5 text-muted-foreground/45">
+              <p className="text-[11px] leading-5 text-blue-700/45 dark:text-blue-200/40">
                 {streaming ? "正在翻译…" : "译文显示在这里。"}
               </p>
             ) : (
@@ -457,7 +462,7 @@ export function TranslatorDock() {
         aria-label="打开翻译助手独立小窗"
         disabled={detaching}
         onClick={openTranslator}
-        className="fixed right-0 top-1/2 z-30 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-border bg-card/95 px-1.5 py-2.5 text-muted-foreground shadow-lg backdrop-blur transition-colors hover:bg-card hover:text-foreground disabled:opacity-60"
+        className="fixed right-0 top-1/2 z-30 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-blue-200/80 bg-blue-50/95 px-1.5 py-2.5 text-blue-600 shadow-lg backdrop-blur transition-colors hover:bg-blue-100 hover:text-blue-700 disabled:opacity-60 dark:border-blue-400/20 dark:bg-[#122036]/95 dark:text-blue-300 dark:hover:bg-[#172a47]"
       >
         {detaching ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -469,7 +474,7 @@ export function TranslatorDock() {
   }
 
   return createPortal(
-    <div className="fixed bottom-4 right-4 z-40 h-[min(70dvh,330px)] w-[min(92vw,260px)]">
+    <div className="fixed right-0 top-1/2 z-40 h-[min(70dvh,330px)] w-[min(92vw,220px)] -translate-y-1/2">
       {panel}
     </div>,
     document.body,

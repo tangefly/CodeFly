@@ -741,7 +741,7 @@ export function SchedulePanel() {
       title="日程面板"
       className="max-w-6xl"
     >
-      <div className="flex min-h-[30rem] flex-col gap-3">
+      <div className="schedule-panel-theme flex min-h-[30rem] flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-border bg-background p-0.5">
             {(

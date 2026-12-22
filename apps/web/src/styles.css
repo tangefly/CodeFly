@@ -129,6 +129,48 @@
   color-scheme: dark;
 }
 
+/* Schedule panel opts back into its original colored accent set. */
+.schedule-panel-theme {
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --link: #2563eb;
+  --info: #0369a1;
+  --teal: #0f766e;
+  --violet: #6d28d9;
+  --success: #047857;
+}
+
+.dark .schedule-panel-theme {
+  --primary: #7aaaff;
+  --primary-foreground: #0a1a36;
+  --link: #7aaaff;
+  --info: #7dd3fc;
+  --teal: #2dd4bf;
+  --violet: #c4b5fd;
+  --success: #34d399;
+}
+
+/* Tool call cards keep their original colored status accents. */
+.tool-card-theme {
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --link: #2563eb;
+  --info: #0369a1;
+  --teal: #0f766e;
+  --violet: #6d28d9;
+  --success: #047857;
+}
+
+.dark .tool-card-theme {
+  --primary: #7aaaff;
+  --primary-foreground: #0a1a36;
+  --link: #7aaaff;
+  --info: #7dd3fc;
+  --teal: #2dd4bf;
+  --violet: #c4b5fd;
+  --success: #34d399;
+}
+
 html,
 body,
 #root {

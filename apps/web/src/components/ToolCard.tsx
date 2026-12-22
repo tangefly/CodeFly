@@ -266,13 +266,17 @@ function toolIcon(message: ToolMessage): ReactNode {
 }
 
 export function ToolCard({ message }: { message: ToolMessage }) {
-  if (isPaperTool(message.toolName)) {
-    return <PaperToolCard message={message} />;
-  }
-  if (isScheduleTool(message.toolName)) {
-    return <ScheduleToolCard message={message} />;
-  }
-  return <StandardToolCard message={message} />;
+  return (
+    <div className="tool-card-theme">
+      {isPaperTool(message.toolName) ? (
+        <PaperToolCard message={message} />
+      ) : isScheduleTool(message.toolName) ? (
+        <ScheduleToolCard message={message} />
+      ) : (
+        <StandardToolCard message={message} />
+      )}
+    </div>
+  );
 }
 
 function StandardToolCard({ message }: { message: ToolMessage }) {

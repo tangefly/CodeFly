@@ -17,10 +17,11 @@ export function SidebarSettingsFooter() {
         onClick={() => openSettings()}
         aria-label={`设置（${label}）`}
         title="设置"
-        className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left shadow-sm transition-colors hover:border-link/25"
+        className="relative flex w-full items-center justify-center rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm transition-colors hover:border-link/25"
       >
-        <Settings className="h-4 w-4 shrink-0 text-link" />
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        <Settings className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-link" />
+        {/* px-4 keeps the centered name clear of the pinned gear when truncating. */}
+        <span className="min-w-0 truncate px-4 text-xs text-muted-foreground">
           {label}
         </span>
       </button>
