@@ -28,6 +28,10 @@ type Target = TranslateInput["target"];
 const TARGET_KEY = "codefly.translator.target";
 /** Mirrors translateSchema's limit so the UI can explain it before POSTing. */
 const MAX_TRANSLATE_CHARS = 20_000;
+/** Delay before an open dock folds into the ball after the pointer leaves. */
+const AUTO_COLLAPSE_MS = 500;
+/** Hover-intent delay before the ball expands back into the dock. */
+const BALL_HOVER_MS = 120;
 
 function readTarget(): Target {
   try {
@@ -38,9 +42,10 @@ function readTarget(): Target {
 }
 
 /**
- * Floating translation assistant for paper reading. The collapsed tab lives
- * on the page edge; the expanded panel can be detached into a Document
- * Picture-in-Picture window so it stays visible above the PDF tab.
+ * Floating translation assistant for paper reading. The edge tab opens a
+ * Document Picture-in-Picture window when available so it stays above other
+ * tabs and apps; otherwise it opens an in-page dock that folds into a ball
+ * when the pointer leaves and expands again when the pointer approaches.
  */
 export function TranslatorDock() {
   const mode = useAppStore((state) => state.mode);
@@ -58,25 +63,44 @@ export function TranslatorDock() {
   const [copied, setCopied] = useState(false);
   const [detaching, setDetaching] = useState(false);
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
+  /** Tracks whether the dock was last folded into the floating ball. */
+  const [ball, setBall] = useState(false);
 
   const pipRef = useRef<PipSession | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const copiedTimer = useRef<number | undefined>(undefined);
+  const collapseTimer = useRef<number | undefined>(undefined);
+  const expandTimer = useRef<number | undefined>(undefined);
+  const focusOnOpenRef = useRef(false);
 
   const ready = Boolean(llmSettings?.configured);
   const inPaper = mode === "paper";
   const detached = pipWindow !== null;
+
+  const clearCollapseTimer = (): void => {
+    window.clearTimeout(collapseTimer.current);
+    collapseTimer.current = undefined;
+  };
+
+  const clearExpandTimer = (): void => {
+    window.clearTimeout(expandTimer.current);
+    expandTimer.current = undefined;
+  };
 
   const handlePipClosed = useCallback((): void => {
     pipRef.current?.dispose();
     pipRef.current = null;
     setPipWindow(null);
     setOpen(false);
+    setBall(false);
   }, []);
 
+  /** Explicit close: tear down the detached window and return to the tab. */
   const collapse = (): void => {
+    clearCollapseTimer();
+    clearExpandTimer();
     const session = pipRef.current;
     pipRef.current = null;
     if (session) {
@@ -85,6 +109,47 @@ export function TranslatorDock() {
       setPipWindow(null);
     }
     setOpen(false);
+    setBall(false);
+  };
+
+  /** Open the dock from the tab or the ball; only explicit actions focus it. */
+  const openPanel = (focus: boolean): void => {
+    clearCollapseTimer();
+    clearExpandTimer();
+    setBall(false);
+    if (focus) {
+      if (open) {
+        textareaRef.current?.focus();
+      } else {
+        focusOnOpenRef.current = true;
+      }
+    }
+    setOpen(true);
+  };
+
+  /** Pointer left the open dock: fold into the ball after a short grace period. */
+  const scheduleCollapse = (): void => {
+    if (detached) return;
+    clearCollapseTimer();
+    collapseTimer.current = window.setTimeout(() => {
+      collapseTimer.current = undefined;
+      if (pipRef.current) return;
+      setOpen(false);
+      setBall(true);
+    }, AUTO_COLLAPSE_MS);
+  };
+
+  const hoverBall = (): void => {
+    clearCollapseTimer();
+    clearExpandTimer();
+    expandTimer.current = window.setTimeout(() => {
+      expandTimer.current = undefined;
+      openPanel(false);
+    }, BALL_HOVER_MS);
+  };
+
+  const leaveBall = (): void => {
+    clearExpandTimer();
   };
 
   const stop = (): void => {
@@ -178,6 +243,8 @@ export function TranslatorDock() {
       return;
     }
 
+    clearCollapseTimer();
+    clearExpandTimer();
     setDetaching(true);
     try {
       // Must stay in the click turn: requestWindow needs transient activation.
@@ -193,6 +260,8 @@ export function TranslatorDock() {
       session.window.addEventListener("pagehide", handlePipClosed, {
         once: true,
       });
+      focusOnOpenRef.current = true;
+      setBall(false);
       setPipWindow(session.window);
       setOpen(true);
     } catch (err) {
@@ -202,23 +271,28 @@ export function TranslatorDock() {
       );
       // Falling back to the in-page panel is better than doing nothing when
       // the browser rejects the request (permission, activation, …).
+      focusOnOpenRef.current = true;
+      setBall(false);
       setOpen(true);
     } finally {
       setDetaching(false);
     }
   };
 
-  /** The edge tab prefers the detached window, matching the PIP affordance. */
+  /** The edge tab prefers the always-on-top PiP window when available. */
   const openTranslator = (): void => {
     if (canDetach) {
       void detach();
     } else {
-      setOpen(true);
+      openPanel(true);
     }
   };
 
   useEffect(() => {
-    if (mode !== "paper" && pipWindow === null) setOpen(false);
+    if (mode !== "paper" && pipWindow === null) {
+      setOpen(false);
+      setBall(false);
+    }
   }, [mode, pipWindow]);
 
   useEffect(() => {
@@ -230,6 +304,8 @@ export function TranslatorDock() {
 
   useEffect(() => {
     if (!open && pipWindow === null) return;
+    if (!focusOnOpenRef.current) return;
+    focusOnOpenRef.current = false;
     const timer = window.setTimeout(() => textareaRef.current?.focus(), 40);
     return () => window.clearTimeout(timer);
   }, [open, pipWindow]);
@@ -249,6 +325,8 @@ export function TranslatorDock() {
       session?.dispose();
       session?.window.close();
       window.clearTimeout(copiedTimer.current);
+      window.clearTimeout(collapseTimer.current);
+      window.clearTimeout(expandTimer.current);
     };
   }, []);
 
@@ -260,7 +338,7 @@ export function TranslatorDock() {
         "flex h-full min-h-0 flex-col overflow-hidden bg-card text-foreground",
         detached
           ? ""
-          : "rounded-l-xl border border-r-0 border-blue-200/70 shadow-2xl dark:border-blue-400/15",
+          : "cf-dock-expand origin-right rounded-l-xl border border-r-0 border-blue-200/70 shadow-2xl dark:border-blue-400/15",
       )}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -454,15 +532,38 @@ export function TranslatorDock() {
     );
   }
 
+  if (!open && ball) {
+    return createPortal(
+      // The padded wrapper enlarges the hover target so the ball expands as
+      // soon as the pointer gets close, not only when it lands on the circle.
+      <div
+        className="fixed right-0 top-1/2 z-30 -translate-y-1/2 p-2.5"
+        onMouseEnter={hoverBall}
+        onMouseLeave={leaveBall}
+      >
+        <button
+          type="button"
+          title="翻译助手（靠近展开）"
+          aria-label="展开翻译助手"
+          onClick={() => openPanel(true)}
+          className="cf-ball-in flex h-10 w-10 items-center justify-center rounded-full border border-blue-200/80 bg-gradient-to-br from-white to-blue-50 text-blue-500 shadow-lg shadow-blue-500/15 ring-1 ring-white/70 backdrop-blur transition-all duration-200 hover:scale-105 hover:border-blue-300 hover:text-blue-600 active:scale-95 focus-visible:ring-2 focus-visible:ring-blue-400/60 focus-visible:outline-none dark:border-blue-400/25 dark:from-[#172a47] dark:to-[#122036] dark:text-blue-300 dark:shadow-black/40 dark:ring-white/5 dark:hover:border-blue-400/40 dark:hover:text-blue-200"
+        >
+          <Languages className="h-[18px] w-[18px]" />
+        </button>
+      </div>,
+      document.body,
+    );
+  }
+
   if (!open) {
     return (
       <button
         type="button"
-        title="翻译助手（独立小窗）"
-        aria-label="打开翻译助手独立小窗"
+        title={canDetach ? "翻译助手（独立小窗）" : "翻译助手"}
+        aria-label={canDetach ? "打开翻译助手独立小窗" : "打开翻译助手"}
         disabled={detaching}
         onClick={openTranslator}
-        className="fixed right-0 top-1/2 z-30 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-blue-200/80 bg-blue-50/95 px-1.5 py-2.5 text-blue-600 shadow-lg backdrop-blur transition-colors hover:bg-blue-100 hover:text-blue-700 disabled:opacity-60 dark:border-blue-400/20 dark:bg-[#122036]/95 dark:text-blue-300 dark:hover:bg-[#172a47]"
+        className="fixed right-0 top-1/2 z-30 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-blue-200/80 bg-blue-50/95 px-1.5 py-2.5 text-blue-600 shadow-lg backdrop-blur transition-colors hover:bg-blue-100 hover:text-blue-700 dark:border-blue-400/20 dark:bg-[#122036]/95 dark:text-blue-300 dark:hover:bg-[#172a47]"
       >
         {detaching ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -474,7 +575,11 @@ export function TranslatorDock() {
   }
 
   return createPortal(
-    <div className="fixed right-0 top-1/2 z-40 h-[min(70dvh,330px)] w-[min(92vw,220px)] -translate-y-1/2">
+    <div
+      className="fixed right-0 top-1/2 z-40 h-[min(70dvh,330px)] w-[min(92vw,220px)] -translate-y-1/2"
+      onMouseEnter={clearCollapseTimer}
+      onMouseLeave={scheduleCollapse}
+    >
       {panel}
     </div>,
     document.body,
