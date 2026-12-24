@@ -123,6 +123,49 @@ describe("SessionStore session kinds", () => {
     expect(persisted.mode).toBe("read-only");
   });
 
+  it("persists LLM overrides for every session kind", async () => {
+    const store = new SessionStore(file);
+    await store.init();
+    const created = [
+      await store.create(undefined, "chat", "workspace-write", "chat"),
+      await store.create(undefined, "paper", "read-only", "paper"),
+      await store.create(undefined, "schedule", "read-only", "schedule"),
+      await store.create(dir, "agent", "workspace-write", "agent"),
+    ];
+
+    for (const session of created) {
+      const updated = await store.updateLlm(session.id, {
+        llmProfileId: "profile-a",
+        llmThinking: false,
+        llmReasoningEffort: "high",
+      });
+      expect(updated).toMatchObject({
+        llmProfileId: "profile-a",
+        llmThinking: false,
+        llmReasoningEffort: "high",
+      });
+    }
+
+    const reloaded = new SessionStore(file);
+    await reloaded.init();
+    for (const session of created) {
+      expect(reloaded.getOrThrow(session.id)).toMatchObject({
+        llmProfileId: "profile-a",
+        llmThinking: false,
+        llmReasoningEffort: "high",
+      });
+    }
+
+    const cleared = await reloaded.updateLlm(created[0]!.id, {
+      llmProfileId: null,
+    });
+    expect(cleared).toMatchObject({
+      llmProfileId: null,
+      llmThinking: null,
+      llmReasoningEffort: null,
+    });
+  });
+
   it("treats legacy workspace sessions as agent sessions", async () => {
     const now = new Date().toISOString();
     await writeFile(

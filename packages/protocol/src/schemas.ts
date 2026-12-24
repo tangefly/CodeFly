@@ -238,6 +238,17 @@ export const reasoningEffortSchema = z
   .max(64)
   .regex(/^[A-Za-z0-9._-]+$/, "思考等级只能包含字母、数字、点、下划线和短横线");
 
+/** Per-session model and thinking overrides. Null clears an override. */
+export const sessionLlmUpdateSchema = z
+  .object({
+    llmProfileId: z.string().trim().min(1).max(200).nullable().optional(),
+    llmThinking: z.boolean().nullable().optional(),
+    llmReasoningEffort: reasoningEffortSchema.nullable().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "no fields to update",
+  });
+
 /** Per-million-token rates accepted from the model settings form. */
 export const modelPricingSchema = z.object({
   currency: z.enum(["CNY", "USD"]),
@@ -468,6 +479,7 @@ export const scheduleEmailSendSchema = z.object({
 });
 
 export type CreateSessionInput = z.infer<typeof createSessionSchema>;
+export type SessionLlmUpdateInput = z.infer<typeof sessionLlmUpdateSchema>;
 export type PermissionsInput = z.infer<typeof permissionsSchema>;
 export type ExecInput = z.infer<typeof execSchema>;
 export type FsWriteInput = z.infer<typeof fsWriteSchema>;

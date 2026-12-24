@@ -46,6 +46,7 @@ class FakeAgentClient implements LlmClientLike {
     | "final" = "two-step";
   reasoning = "";
   calls: LlmChatMessage[][] = [];
+  configs: LlmInternalConfig[] = [];
   toolSets: LlmToolDefinition[][] = [];
   /** Runs once before the first response, e.g. to steer mid-stream. */
   onFirstStream?: () => Promise<void>;
@@ -60,6 +61,7 @@ class FakeAgentClient implements LlmClientLike {
   ): Promise<LlmStreamResult> {
     // Snapshot the conversation: the loop keeps mutating its array, and a
     // test comparing request N must see what the provider actually got.
+    this.configs.push(_config);
     this.calls.push([...messages]);
     this.toolSets.push(options?.tools ?? []);
 
@@ -278,6 +280,7 @@ describe("AgentService", () => {
   let dir: string;
   let messageStore: MessageStore;
   let agentConfig: AgentConfigStore;
+  let llmConfig: LlmConfigStore;
   let client: FakeAgentClient;
   let tools: FakeTools;
   let lock: SessionRunLock;
@@ -288,7 +291,7 @@ describe("AgentService", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "codefly-agent-"));
-    const llmConfig = new LlmConfigStore(path.join(dir, "llm.json"));
+    llmConfig = new LlmConfigStore(path.join(dir, "llm.json"));
     await llmConfig.init();
     await llmConfig.update({
       baseUrl: "https://api.example.com/v1",
@@ -327,6 +330,41 @@ describe("AgentService", () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("uses the session model without changing the global profile", async () => {
+    const alpha = await llmConfig.update({
+      baseUrl: "https://alpha.example.com/v1",
+      model: "alpha",
+      apiKey: "alpha-key",
+      reasoningEfforts: ["default", "high"],
+    });
+    await llmConfig.update({
+      baseUrl: "https://beta.example.com/v1",
+      model: "beta",
+      apiKey: "beta-key",
+    });
+    client.mode = "final";
+
+    await service.run(
+      {
+        ...session,
+        llmProfileId: alpha.activeProfileId!,
+        llmThinking: false,
+        llmReasoningEffort: "high",
+      },
+      "please check",
+      new AbortController().signal,
+      () => undefined,
+    );
+
+    expect(client.configs[0]).toMatchObject({
+      model: "alpha",
+      apiKey: "alpha-key",
+      thinking: false,
+      reasoningEffort: "high",
+    });
+    expect(llmConfig.getInternal().model).toBe("beta");
   });
 
   it("runs a tool-call step and then a final answer", async () => {

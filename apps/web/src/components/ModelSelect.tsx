@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight, Database } from "lucide-react";
 import {
   type LlmProfilePublic,
+  type LlmSettingsPublic,
   type ReasoningEffort,
+  type Session,
 } from "@codefly/protocol";
 import { findPresetForProvider, findProviderByBaseUrl } from "../lib/llm-providers.js";
 import { useAppStore } from "../lib/store.js";
@@ -38,6 +40,60 @@ function groupProfiles(profiles: LlmProfilePublic[]): ProviderModelGroup[] {
   return [...groups.values()];
 }
 
+/** Derives the effective model controls without reading or mutating global state. */
+export function resolveModelSelectState(
+  settings: LlmSettingsPublic | null,
+  session: Session | undefined,
+) {
+  const profiles = settings?.profiles ?? [];
+  const globalProfile = profiles.find((profile) => profile.active) ?? null;
+  const sessionProfile =
+    session?.llmProfileId == null
+      ? null
+      : (profiles.find((profile) => profile.id === session.llmProfileId) ?? null);
+  const activeProfile = sessionProfile ?? globalProfile;
+  const configured = Boolean(activeProfile) || Boolean(settings?.configured);
+  const checkedProfileId = session
+    ? (sessionProfile?.id ?? null)
+    : (globalProfile?.id ?? null);
+  const thinking =
+    session?.llmThinking ?? activeProfile?.thinking ?? settings?.thinking ?? false;
+  const reasoningEffort =
+    session?.llmReasoningEffort ??
+    activeProfile?.reasoningEffort ??
+    settings?.reasoningEffort ??
+    "default";
+  // Catalog providers always offer the catalog's complete level list, even
+  // for profiles saved before the list existed; only custom providers use
+  // their own saved levels.
+  const presetEfforts =
+    activeProfile === null
+      ? null
+      : (findPresetForProvider(activeProfile.providerId, activeProfile.baseUrl)
+          ?.reasoningEfforts ?? null);
+  const effortOptions =
+    presetEfforts ??
+    activeProfile?.reasoningEfforts ??
+    settings?.reasoningEfforts ??
+    [];
+  const label =
+    activeProfile?.model ??
+    (settings?.configured ? (settings.model ?? "未配置模型") : "未配置模型");
+  const effortLabel = configured ? (thinking ? reasoningEffort : "off") : null;
+
+  return {
+    profiles,
+    activeProfile,
+    configured,
+    checkedProfileId,
+    thinking,
+    reasoningEffort,
+    effortOptions,
+    label,
+    effortLabel,
+  };
+}
+
 /**
  * The composer's model seat, following deepseek-harness's ModelSelect: the
  * trigger shows the model and effort; the menu opens directly above the
@@ -46,7 +102,11 @@ function groupProfiles(profiles: LlmProfilePublic[]): ProviderModelGroup[] {
  */
 export function ModelSelect() {
   const settings = useAppStore((state) => state.llmSettings);
+  const currentSession = useAppStore((state) =>
+    state.sessions.find((session) => session.id === state.currentSessionId),
+  );
   const activateProfile = useAppStore((state) => state.activateLlmProfile);
+  const updateSessionLlm = useAppStore((state) => state.updateSessionLlm);
   const setThinking = useAppStore((state) => state.setLlmThinking);
 
   const [open, setOpen] = useState(false);
@@ -57,25 +117,18 @@ export function ModelSelect() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const configured = Boolean(settings?.configured);
-  const profiles = settings?.profiles ?? [];
+  const {
+    profiles,
+    activeProfile,
+    configured,
+    checkedProfileId,
+    thinking,
+    reasoningEffort,
+    effortOptions,
+    label,
+    effortLabel,
+  } = resolveModelSelectState(settings, currentSession);
   const groups = useMemo(() => groupProfiles(profiles), [profiles]);
-  const activeProfile = profiles.find((profile) => profile.active) ?? null;
-  // Catalog providers always offer the catalog's complete level list, even
-  // for profiles saved before the list existed; only custom providers use
-  // their own saved levels.
-  const presetEfforts =
-    activeProfile === null
-      ? null
-      : (findPresetForProvider(activeProfile.providerId, activeProfile.baseUrl)
-          ?.reasoningEfforts ?? null);
-  const effortOptions = presetEfforts ?? activeProfile?.reasoningEfforts ?? [];
-  const label = configured ? (settings?.model ?? "未配置模型") : "未配置模型";
-  const effortLabel = activeProfile
-    ? activeProfile.thinking
-      ? activeProfile.reasoningEffort
-      : "off"
-    : null;
 
   // Anchor the menu above the trigger itself, right-aligned like dsh's
   // anchored menu, not above the whole composer card.
@@ -135,19 +188,42 @@ export function ModelSelect() {
     setPane("root");
   };
 
-  const chooseProfile = (profileId: string, active: boolean): void => {
+  const chooseProfile = (profileId: string, checked: boolean): void => {
     close();
-    if (!active) void activateProfile(profileId);
+    if (checked) return;
+    if (currentSession) {
+      void updateSessionLlm(currentSession.id, { llmProfileId: profileId });
+    } else {
+      void activateProfile(profileId);
+    }
+  };
+
+  const chooseGlobalProfile = (): void => {
+    close();
+    if (currentSession) {
+      void updateSessionLlm(currentSession.id, { llmProfileId: null });
+    }
   };
 
   const chooseEffort = (effort: ReasoningEffort): void => {
     close();
-    void setThinking(true, effort);
+    if (currentSession) {
+      void updateSessionLlm(currentSession.id, {
+        llmThinking: true,
+        llmReasoningEffort: effort,
+      });
+    } else {
+      void setThinking(true, effort);
+    }
   };
 
   const chooseOff = (): void => {
     close();
-    void setThinking(false);
+    if (currentSession) {
+      void updateSessionLlm(currentSession.id, { llmThinking: false });
+    } else {
+      void setThinking(false);
+    }
   };
 
   return (
@@ -242,7 +318,7 @@ export function ModelSelect() {
                     </span>
                     <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/60" />
                   </button>
-                  {activeProfile ? (
+                  {configured ? (
                     <button
                       type="button"
                       role="menuitem"
@@ -264,6 +340,22 @@ export function ModelSelect() {
                 </div>
               ) : pane === "models" ? (
                 <div className="max-h-[min(360px,calc(100dvh-96px))] overflow-y-auto">
+                  {currentSession ? (
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={checkedProfileId === null}
+                      onClick={chooseGlobalProfile}
+                      className="flex min-h-[34px] w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-muted/50"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+                        跟随全局默认
+                      </span>
+                      {checkedProfileId === null ? (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-foreground" />
+                      ) : null}
+                    </button>
+                  ) : null}
                   {groups.map((group) => (
                     <div key={group.key} className="pb-0.5">
                       <p className="px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-muted-foreground">
@@ -274,17 +366,17 @@ export function ModelSelect() {
                           key={profile.id}
                           type="button"
                           role="menuitemradio"
-                          aria-checked={profile.active}
+                          aria-checked={profile.id === checkedProfileId}
                           title={`${profile.model} · ${profile.baseUrl}`}
                           onClick={() =>
-                            chooseProfile(profile.id, profile.active)
+                            chooseProfile(profile.id, profile.id === checkedProfileId)
                           }
                           className="flex min-h-[34px] w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-muted/50"
                         >
                           <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
                             {profile.model}
                           </span>
-                          {profile.active ? (
+                          {profile.id === checkedProfileId ? (
                             <Check className="h-3.5 w-3.5 shrink-0 text-foreground" />
                           ) : null}
                         </button>
@@ -297,21 +389,19 @@ export function ModelSelect() {
                   <button
                     type="button"
                     role="menuitemradio"
-                    aria-checked={activeProfile?.thinking === false}
+                    aria-checked={thinking === false}
                     onClick={chooseOff}
                     className="flex min-h-[34px] w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-muted/50"
                   >
                     <span className="flex-1 truncate text-[13px] text-foreground">
                       off
                     </span>
-                    {activeProfile?.thinking === false ? (
+                    {thinking === false ? (
                       <Check className="h-3.5 w-3.5 shrink-0 text-foreground" />
                     ) : null}
                   </button>
                   {effortOptions.map((effort) => {
-                    const checked =
-                      activeProfile?.thinking === true &&
-                      activeProfile.reasoningEffort === effort;
+                    const checked = thinking && reasoningEffort === effort;
                     return (
                       <button
                         key={effort}
@@ -330,7 +420,7 @@ export function ModelSelect() {
                       </button>
                     );
                   })}
-                  {activeProfile !== null && effortOptions.length <= 1 ? (
+                  {configured && effortOptions.length <= 1 ? (
                     <p className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-muted-foreground">
                       可在「设置 → 模型」中为这个模型添加思考等级。
                     </p>

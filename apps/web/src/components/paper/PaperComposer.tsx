@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import {
+  selectCurrentLlmReady,
   selectCurrentMessages,
   selectCurrentPaperSession,
   useAppStore,
@@ -32,7 +33,7 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
   const editQueuedMessage = useAppStore((state) => state.editQueuedMessage);
   const sendQueuedMessage = useAppStore((state) => state.sendQueuedMessage);
   const openLlmSettings = useAppStore((state) => state.openLlmSettings);
-  const llmSettings = useAppStore((state) => state.llmSettings);
+  const ready = useAppStore(selectCurrentLlmReady);
   const paperBusy = useAppStore((state) => state.paperBusy);
   const queued = useAppStore(
     (state) =>
@@ -52,7 +53,6 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
     imageInputs,
   } = useComposerImages((message) => notify("error", message));
 
-  const ready = Boolean(llmSettings?.configured);
   const streaming = session ? Boolean(paperBusy[session.id]) : false;
   // Match the timeline's question-navigation gutter so the input card and the
   // message column share the same center and width.

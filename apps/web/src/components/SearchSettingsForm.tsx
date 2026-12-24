@@ -163,7 +163,7 @@ export function SearchSettingsForm({
           <p
             className={cn(
               "flex items-start gap-1.5 text-[11px] leading-4",
-              testResult.ok ? "text-primary" : "text-danger",
+              testResult.ok ? "text-success" : "text-danger",
             )}
           >
             {testResult.ok ? (
@@ -183,19 +183,26 @@ export function SearchSettingsForm({
     <div className="space-y-3">
       {showStatus ? (
         <div className="flex items-center gap-2 rounded-lg border border-border bg-background/60 px-3 py-2 text-[10px] text-muted-foreground">
-          <Search className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <Search className="h-3.5 w-3.5 shrink-0 text-link" />
           <span>
             当前状态：
             <span
               className={cn(
-                current?.configured ? "text-primary" : "text-warning",
+                current?.configured ? "text-success" : "text-warning",
               )}
             >
               {current?.configured ? "已配置" : "未配置"}
             </span>
             {current?.configured ? " · web_search 可用" : " · web_search 隐藏"}
           </span>
-          <span className="ml-auto inline-flex items-center gap-1 font-mono">
+          <span className="ml-auto inline-flex items-center gap-1.5 font-mono">
+            <span
+              className={cn(
+                "h-1.5 w-1.5 shrink-0 rounded-full",
+                current?.hasApiKey ? "bg-success" : "bg-muted-foreground/30",
+              )}
+              aria-hidden="true"
+            />
             {current?.hasApiKey ? current.apiKeyHint : "无 Key"}
           </span>
         </div>
@@ -227,7 +234,7 @@ export function SearchSettingsForm({
             setFormError(null);
             setTestResult(null);
           }}
-          className="inline-flex items-center gap-1 text-[10px] text-primary hover:underline disabled:opacity-50"
+          className="inline-flex items-center gap-1 text-[10px] text-link hover:underline disabled:opacity-50"
         >
           <Globe className="h-3 w-3" />
           填入 DeepSeek 默认地址

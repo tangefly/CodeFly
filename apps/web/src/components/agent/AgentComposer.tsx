@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import {
   selectCurrentAgentSession,
+  selectCurrentLlmReady,
   selectCurrentMessages,
   useAppStore,
   type ChatMessage,
@@ -34,7 +35,7 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
   const editQueuedMessage = useAppStore((state) => state.editQueuedMessage);
   const sendQueuedMessage = useAppStore((state) => state.sendQueuedMessage);
   const openLlmSettings = useAppStore((state) => state.openLlmSettings);
-  const llmSettings = useAppStore((state) => state.llmSettings);
+  const ready = useAppStore(selectCurrentLlmReady);
   const agentBusy = useAppStore((state) => state.agentBusy);
   const queued = useAppStore(
     (state) =>
@@ -55,7 +56,6 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
     imageInputs,
   } = useComposerImages((message) => notify("error", message));
 
-  const ready = Boolean(llmSettings?.configured);
   const streaming = session ? Boolean(agentBusy[session.id]) : false;
   const userMessageCount = messages.filter(
     (message) =>

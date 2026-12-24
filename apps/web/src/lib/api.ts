@@ -34,6 +34,7 @@ import type {
   SearchTestResult,
   Session,
   SessionKind,
+  SessionLlmUpdateInput,
   Settings,
   WorkspaceBrowseResponse,
 } from "@codefly/protocol";
@@ -122,6 +123,16 @@ export const api = {
   }): Promise<{ session: Session }> {
     return request("/api/sessions", {
       method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateSessionLlm(
+    sessionId: string,
+    input: SessionLlmUpdateInput,
+  ): Promise<{ session: Session }> {
+    return request(`/api/sessions/${sessionId}/llm`, {
+      method: "PATCH",
       body: JSON.stringify(input),
     });
   },

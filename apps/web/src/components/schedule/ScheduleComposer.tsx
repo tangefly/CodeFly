@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, Sparkles } from "lucide-react";
 import {
+  selectCurrentLlmReady,
   selectCurrentMessages,
   selectCurrentScheduleSession,
   useAppStore,
@@ -33,7 +34,7 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
   const editQueuedMessage = useAppStore((state) => state.editQueuedMessage);
   const sendQueuedMessage = useAppStore((state) => state.sendQueuedMessage);
   const openLlmSettings = useAppStore((state) => state.openLlmSettings);
-  const llmSettings = useAppStore((state) => state.llmSettings);
+  const ready = useAppStore(selectCurrentLlmReady);
   const scheduleBusy = useAppStore((state) => state.scheduleBusy);
   const queued = useAppStore(
     (state) =>
@@ -53,7 +54,6 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
     imageInputs,
   } = useComposerImages((message) => notify("error", message));
 
-  const ready = Boolean(llmSettings?.configured);
   const streaming = session ? Boolean(scheduleBusy[session.id]) : false;
   // Match the timeline's question-navigation gutter so the input card and the
   // message column share the same center and width.

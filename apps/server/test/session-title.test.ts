@@ -29,6 +29,7 @@ class FakeTitleClient implements LlmClientLike {
   reasonFirst = false;
   private calls = 0;
   readonly prompts: string[] = [];
+  readonly configs: LlmInternalConfig[] = [];
   readonly options: Array<LlmCompleteOptions | undefined> = [];
   readonly maxTokens: Array<number | undefined> = [];
 
@@ -43,6 +44,7 @@ class FakeTitleClient implements LlmClientLike {
     maxTokens?: number,
     options?: LlmCompleteOptions,
   ): Promise<LlmCompleteResult> {
+    this.configs.push(_config);
     this.prompts.push(String(messages.at(-1)?.content ?? ""));
     this.maxTokens.push(maxTokens);
     this.options.push(options);
@@ -172,6 +174,28 @@ describe("SessionTitler", () => {
     expect(titled).toBeNull();
     expect(sessions.get(session.id)?.title).toBe("my-project");
     expect(sessions.get(session.id)?.titleSource).toBe("default");
+  });
+
+  it("uses the session model without changing the global model", async () => {
+    const session = await sessions.create(workspace, undefined, "workspace-write");
+    const alpha = await llmConfig.update({
+      baseUrl: "https://alpha.example.com/v1",
+      model: "alpha",
+      apiKey: "alpha-key",
+    });
+    await sessions.updateLlm(session.id, {
+      llmProfileId: alpha.activeProfileId!,
+    });
+    await llmConfig.update({
+      baseUrl: "https://api.example.com/v1",
+      model: "test-model",
+      apiKey: "test-key",
+    });
+
+    await titler.maybeTitle(session.id, "总结一下这段代码");
+
+    expect(client.configs[0]?.model).toBe("alpha");
+    expect(llmConfig.getInternal().model).toBe("test-model");
   });
 
   it("disables Qwen thinking for the title request", async () => {

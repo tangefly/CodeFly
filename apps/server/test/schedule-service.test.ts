@@ -31,6 +31,7 @@ import { addDays, todayInTimezone } from "../src/schedule/time.js";
 
 class FakeScheduleClient implements LlmClientLike {
   calls: LlmChatMessage[][] = [];
+  configs: LlmInternalConfig[] = [];
   toolSets: LlmToolDefinition[][] = [];
   private count = 0;
 
@@ -41,6 +42,7 @@ class FakeScheduleClient implements LlmClientLike {
     _signal: AbortSignal,
     options?: StreamChatOptions,
   ): Promise<LlmStreamResult> {
+    this.configs.push(_config);
     this.calls.push(messages);
     this.toolSets.push(options?.tools ?? []);
     if (this.count === 0) {
@@ -88,6 +90,7 @@ describe("ScheduleService", () => {
   let messages: MessageStore;
   let service: ScheduleService;
   let client: FakeScheduleClient;
+  let llmConfig: LlmConfigStore;
   let session: ScheduleSession;
   let auditEvents: AuditEvent[];
 
@@ -116,7 +119,7 @@ describe("ScheduleService", () => {
       "schedule",
     )) as ScheduleSession;
 
-    const llmConfig = new LlmConfigStore(path.join(dir, "llm.json"));
+    llmConfig = new LlmConfigStore(path.join(dir, "llm.json"));
     await llmConfig.init();
     await llmConfig.update({
       baseUrl: "https://api.example.com/v1",
@@ -153,6 +156,40 @@ describe("ScheduleService", () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("uses the session model without changing the global profile", async () => {
+    const alpha = await llmConfig.update({
+      baseUrl: "https://alpha.example.com/v1",
+      model: "alpha",
+      apiKey: "alpha-key",
+      reasoningEfforts: ["default", "high"],
+    });
+    await llmConfig.update({
+      baseUrl: "https://beta.example.com/v1",
+      model: "beta",
+      apiKey: "beta-key",
+    });
+
+    await service.run(
+      {
+        ...session,
+        llmProfileId: alpha.activeProfileId!,
+        llmThinking: false,
+        llmReasoningEffort: "high",
+      },
+      "帮我添加一个写论文的任务",
+      new AbortController().signal,
+      () => undefined,
+    );
+
+    expect(client.configs[0]).toMatchObject({
+      model: "alpha",
+      apiKey: "alpha-key",
+      thinking: false,
+      reasoningEffort: "high",
+    });
+    expect(llmConfig.getInternal().model).toBe("beta");
   });
 
   it("runs the tool loop and injects a schedule runtime context", async () => {

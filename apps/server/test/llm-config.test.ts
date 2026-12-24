@@ -2,7 +2,11 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS } from "@codefly/protocol";
+import {
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_TOKENS,
+  type Session,
+} from "@codefly/protocol";
 import {
   DEFAULT_SYSTEM_PROMPT,
   LlmConfigStore,
@@ -698,6 +702,57 @@ describe("LlmConfigStore", () => {
       model: "alpha",
       apiKey: "key-alpha",
     });
+  });
+
+  it("resolves session profiles and thinking without changing the global default", async () => {
+    const store = new LlmConfigStore(file);
+    await store.init();
+    const alpha = await store.update({
+      baseUrl: "https://alpha.example.com/v1",
+      model: "alpha",
+      apiKey: "alpha-key",
+      reasoningEfforts: ["default", "high"],
+    });
+    const alphaId = alpha.activeProfileId!;
+    await store.update({
+      baseUrl: "https://beta.example.com/v1",
+      model: "beta",
+      apiKey: "beta-key",
+    });
+    const now = new Date().toISOString();
+    const session: Session = {
+      id: "s_session",
+      kind: "chat",
+      title: "session",
+      workspaceRoot: null,
+      mode: "read-only",
+      approvalPolicy: "never",
+      createdAt: now,
+      updatedAt: now,
+      lastDenial: null,
+    };
+
+    const selected = store.getInternalForSession({
+      ...session,
+      llmProfileId: alphaId,
+      llmThinking: false,
+      llmReasoningEffort: "high",
+    });
+    expect(selected).toMatchObject({
+      model: "alpha",
+      apiKey: "alpha-key",
+      thinking: false,
+      reasoningEffort: "high",
+    });
+    expect(store.getInternal()).toMatchObject({
+      model: "beta",
+      apiKey: "beta-key",
+      thinking: true,
+    });
+    expect(store.getInternalForSession(session).model).toBe("beta");
+    expect(
+      store.getInternalForSession({ ...session, llmProfileId: "deleted" }).model,
+    ).toBe("beta");
   });
 
   it("deletes profiles and falls back when the active one is removed", async () => {

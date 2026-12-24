@@ -22,14 +22,14 @@ function NotificationToast() {
           "flex items-start gap-2.5 rounded-xl border p-3 shadow-2xl backdrop-blur",
           error
             ? "border-danger/30 bg-elevated/95"
-            : "border-primary/30 bg-elevated/95",
+            : "border-link/35 bg-link/10",
         )}
         role="status"
       >
         {error ? (
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
         ) : (
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-link" />
         )}
         <p className="min-w-0 flex-1 whitespace-pre-wrap text-xs leading-5 text-foreground/90">
           {notification.message}

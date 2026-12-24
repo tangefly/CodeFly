@@ -54,7 +54,7 @@ export function registerScheduleRunRoutes(
     const { id } = request.params as { id: string };
     const session = deps.sessions.getScheduleOrThrow(id);
     const body = chatSchema.parse(request.body);
-    deps.schedule.assertReady(id);
+    deps.schedule.assertReady(session);
 
     reply.hijack();
     reply.raw.writeHead(200, SSE_HEADERS);

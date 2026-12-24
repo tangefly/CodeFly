@@ -69,15 +69,15 @@ export class PaperService {
     this.deps = deps;
   }
 
-  assertReady(sessionId: string): void {
-    if (!this.deps.llmConfig.isConfigured()) {
+  assertReady(session: PaperSession): void {
+    if (!this.deps.llmConfig.isConfiguredForSession(session)) {
       throw new AppError(
         "LLM_NOT_CONFIGURED",
         "尚未配置模型 API。请先填写 Base URL 与 Model。",
         400,
       );
     }
-    if (this.deps.lock.isBusy(sessionId)) {
+    if (this.deps.lock.isBusy(session.id)) {
       throw new AppError(
         "SESSION_BUSY",
         "当前会话正在执行回合，请等待结束或先停止。",
@@ -97,10 +97,10 @@ export class PaperService {
     emit: (event: AgentEvent) => void,
     images: readonly ChatImage[] = [],
   ): Promise<void> {
-    this.assertReady(session.id);
+    this.assertReady(session);
     if (clientSignal.aborted) return;
 
-    const config = this.deps.llmConfig.getInternal();
+    const config = this.deps.llmConfig.getInternalForSession(session);
     const toolDefinitions = this.deps.tools.definitions();
     const prior = this.deps.messages.list(session.id);
     const contextMessages = [

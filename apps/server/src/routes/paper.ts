@@ -24,7 +24,7 @@ export function registerPaperRunRoutes(
     const { id } = request.params as { id: string };
     const session = deps.sessions.getPaperOrThrow(id);
     const body = chatSchema.parse(request.body);
-    deps.paper.assertReady(id);
+    deps.paper.assertReady(session);
 
     reply.hijack();
     reply.raw.writeHead(200, SSE_HEADERS);

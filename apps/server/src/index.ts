@@ -381,6 +381,7 @@ async function main(): Promise<void> {
   registerSessionRoutes(app, {
     sessions,
     settings,
+    llmConfig,
     audit,
     messages: messageStore,
     lock: runLock,

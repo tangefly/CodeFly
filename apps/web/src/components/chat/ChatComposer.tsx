@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import {
   selectCurrentChatSession,
+  selectCurrentLlmReady,
   selectCurrentMessages,
   useAppStore,
   type ChatMessage,
@@ -25,7 +26,7 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
   const sendChat = useAppStore((state) => state.sendChat);
   const cancelChat = useAppStore((state) => state.cancelChat);
   const openLlmSettings = useAppStore((state) => state.openLlmSettings);
-  const llmSettings = useAppStore((state) => state.llmSettings);
+  const ready = useAppStore(selectCurrentLlmReady);
   const chatBusy = useAppStore((state) => state.chatBusy);
   const notify = useAppStore((state) => state.notify);
 
@@ -41,7 +42,6 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
     imageInputs,
   } = useComposerImages((message) => notify("error", message));
 
-  const ready = Boolean(llmSettings?.configured);
   const streaming = session ? Boolean(chatBusy[session.id]) : false;
   // Keep the composer aligned with the message column, which reserves a
   // right gutter for the question navigation once it is visible.

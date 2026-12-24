@@ -45,6 +45,7 @@ import type {
   SearchTestResult,
   Session,
   SessionKind,
+  SessionLlmUpdateInput,
   Settings,
   TodoItem,
 } from "@codefly/protocol";
@@ -339,6 +340,11 @@ export interface AppState {
     input: LlmProviderSaveInput,
   ): Promise<{ ok: boolean; error?: string }>;
   activateLlmProfile(profileId: string): Promise<boolean>;
+  /** Change only one session's model/thinking overrides. */
+  updateSessionLlm(
+    sessionId: string,
+    input: SessionLlmUpdateInput,
+  ): Promise<boolean>;
   /** Change the active profile's thinking mode / reasoning effort. */
   setLlmThinking(
     thinking: boolean,
@@ -456,6 +462,21 @@ function writeStoredMode(mode: SessionKind): void {
 
 function sessionMatchesMode(session: Session, mode: SessionKind): boolean {
   return session.kind === mode;
+}
+
+function sessionLlmConfigured(
+  state: AppState,
+  session: Session | undefined,
+): boolean {
+  if (
+    session?.llmProfileId != null &&
+    state.llmSettings?.profiles.some(
+      (profile) => profile.id === session.llmProfileId,
+    )
+  ) {
+    return true;
+  }
+  return Boolean(state.llmSettings?.configured);
 }
 
 type Setter = (updater: (state: AppState) => Partial<AppState>) => void;
@@ -639,10 +660,10 @@ export const useAppStore = create<AppState>()((set, get) => {
   const flushQueued = (sessionId: string): void => {
     const state = get();
     if (state.currentSessionId !== sessionId) return;
-    if (!state.llmSettings?.configured) return;
     const session = state.sessions.find(
       (candidate) => candidate.id === sessionId,
     );
+    if (!sessionLlmConfigured(state, session)) return;
     const next = (state.queuedMessages[sessionId] ?? [])[0];
     if (!session || session.kind === "chat" || !next) return;
 
@@ -674,7 +695,7 @@ export const useAppStore = create<AppState>()((set, get) => {
     const content = text.trim();
     if (!content && images.length === 0) return;
 
-    if (!state.llmSettings?.configured) {
+    if (!sessionLlmConfigured(state, session)) {
       get().notify(
         "info",
         kind === "paper"
@@ -1481,7 +1502,7 @@ export const useAppStore = create<AppState>()((set, get) => {
     const content = text.trim();
     if (!content && images.length === 0) return;
 
-    if (!state.llmSettings?.configured) {
+    if (!sessionLlmConfigured(state, session)) {
       get().notify("info", "聊天需要先配置模型 API");
       get().openLlmSettings();
       return;
@@ -1681,6 +1702,21 @@ export const useAppStore = create<AppState>()((set, get) => {
     }
   },
 
+  updateSessionLlm: async (sessionId, input) => {
+    try {
+      const { session } = await api.updateSessionLlm(sessionId, input);
+      set((current) => ({
+        sessions: current.sessions.map((candidate) =>
+          candidate.id === session.id ? session : candidate,
+        ),
+      }));
+      return true;
+    } catch (error) {
+      get().notify("error", asApiError(error).message);
+      return false;
+    }
+  },
+
   activateLlmProfile: async (profileId: string) => {
     try {
       const { settings } = await api.activateLlmProfile(profileId);
@@ -1871,7 +1907,7 @@ export const useAppStore = create<AppState>()((set, get) => {
     if (!sessionId || !session || session.kind === "chat" || !item) {
       return false;
     }
-    if (!state.llmSettings?.configured) {
+    if (!sessionLlmConfigured(state, session)) {
       get().notify("info", "需要先配置模型 API");
       get().openLlmSettings();
       return false;
@@ -2388,6 +2424,10 @@ export function selectCurrentSession(state: AppState): Session | null {
     state.sessions.find((session) => session.id === state.currentSessionId) ??
     null
   );
+}
+
+export function selectCurrentLlmReady(state: AppState): boolean {
+  return sessionLlmConfigured(state, selectCurrentSession(state) ?? undefined);
 }
 
 export function selectCurrentAgentSession(state: AppState): AgentSession | null {

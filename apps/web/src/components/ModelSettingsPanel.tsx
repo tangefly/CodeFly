@@ -43,6 +43,7 @@ import {
   SettingsField as Field,
   SettingsFold as FoldSection,
 } from "./settings-ui.js";
+import { DefaultModelSelect } from "./DefaultModelSelect.js";
 import { Button, Modal } from "./ui.js";
 
 /** Mirrors the server's URL normalization so groups match saved profiles. */
@@ -1281,7 +1282,7 @@ function ProviderEditorForm(props: ProviderEditorFormProps) {
             {props.providerId}
           </span>
           {props.activeModel ? (
-            <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[11px] font-medium text-primary">
+            <span className="rounded-full border border-link/35 bg-link/10 px-1.5 py-px text-[11px] font-medium text-link">
               使用中 · {props.activeModel}
             </span>
           ) : null}
@@ -1664,13 +1665,13 @@ function ProviderRow({
             </span>
           ) : null}
           {group.activeModel !== null ? (
-            <span className="max-w-[14rem] shrink-0 truncate rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[11px] font-medium text-primary">
+            <span className="max-w-[14rem] shrink-0 truncate rounded-full border border-link/35 bg-link/10 px-1.5 py-px text-[11px] font-medium text-link">
               使用中 · {group.activeModel}
             </span>
           ) : null}
           {group.hasApiKey ? (
             <span
-              className="h-2 w-2 shrink-0 rounded-full bg-primary"
+              className="h-2 w-2 shrink-0 rounded-full bg-success ring-2 ring-success/20"
               role="img"
               aria-label="API 密钥已配置"
               title="API 密钥已配置"
@@ -1723,6 +1724,7 @@ function ProviderRow({
  */
 export function ModelSettingsPanel() {
   const current = useAppStore((state) => state.llmSettings);
+  const activateProfile = useAppStore((state) => state.activateLlmProfile);
   const deleteProfiles = useAppStore((state) => state.deleteLlmProfiles);
 
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -1769,8 +1771,13 @@ export function ModelSettingsPanel() {
 
   return (
     <div className="flex min-h-full flex-col">
-      <header className="space-y-1 pb-7 pt-1">
+      <header className="space-y-4 pb-7 pt-1">
         <h2 className="text-lg font-medium text-foreground">模型</h2>
+        <DefaultModelSelect
+          profiles={current?.profiles ?? []}
+          activeProfileId={current?.activeProfileId ?? null}
+          onActivate={activateProfile}
+        />
       </header>
 
       <div className="space-y-3">
@@ -1791,7 +1798,7 @@ export function ModelSettingsPanel() {
                   </span>
                 ) : null}
                 {group.activeModel !== null ? (
-                  <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[11px] font-medium text-primary">
+                  <span className="rounded-full border border-link/35 bg-link/10 px-1.5 py-px text-[11px] font-medium text-link">
                     使用中 · {group.activeModel}
                   </span>
                 ) : null}

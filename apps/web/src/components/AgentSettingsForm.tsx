@@ -173,7 +173,7 @@ export function AgentSettingsForm({
     <div className="space-y-4">
       {showIntro ? (
         <div className="flex gap-2 rounded-lg border border-border bg-background/60 px-3 py-2 text-[10px] leading-5 text-muted-foreground">
-          <Bot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+          <Bot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-link" />
           <span>
             Code 会循环「模型 → 工具 → 模型」，直到模型不再调用工具。
             当前模型：
@@ -218,7 +218,7 @@ export function AgentSettingsForm({
                 className={cn(
                   "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 transition-colors",
                   active
-                    ? "border-primary/30 bg-primary/5"
+                    ? "border-link/30 bg-link/5"
                     : "border-border bg-background/60 hover:bg-muted/30",
                 )}
               >
@@ -227,7 +227,7 @@ export function AgentSettingsForm({
                   checked={active}
                   disabled={saving}
                   onChange={() => toggleTool(tool.name)}
-                  className="mt-0.5 h-3 w-3 accent-[var(--primary)]"
+                  className="mt-0.5 h-3 w-3 accent-[var(--link)]"
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[11px] font-medium text-foreground">
@@ -284,7 +284,7 @@ export function AgentSettingsForm({
       </SettingsFold>
 
       <div className="flex gap-2 rounded-lg border border-border bg-background/60 px-3 py-2 text-[10px] leading-5 text-muted-foreground">
-        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
         <span>
           文件工具不能请求一次性提权；被围栏拒绝时模型会收到错误。命令被沙箱拒绝后，模型可用
           <code className="mx-1 rounded bg-muted/60 px-1 font-mono text-[11px]">

@@ -108,7 +108,7 @@ export function registerLlmRoutes(app: FastifyInstance, deps: LlmRouteDeps): voi
     const body = chatSchema.parse(request.body);
     // Fail before hijacking so configuration/lock errors still use the
     // normal JSON error shape.
-    deps.chat.assertReady(id);
+    deps.chat.assertReady(session);
 
     reply.hijack();
     reply.raw.writeHead(200, SSE_HEADERS);

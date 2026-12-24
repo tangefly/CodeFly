@@ -84,7 +84,7 @@ export class SessionTitler {
     // A user-chosen or already generated title is never replaced.
     if (!session || session.titleSource !== "default") return null;
 
-    const config = this.deps.llmConfig.getInternal();
+    const config = this.deps.llmConfig.getInternalForSession(session);
     if (config.baseUrl === "" || config.model === "") return null;
 
     const exchange = this.firstExchange(sessionId, fallbackUserText);

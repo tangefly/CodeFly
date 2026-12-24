@@ -3,12 +3,14 @@ import {
   chatSchema,
   createSessionSchema,
   permissionsSchema,
+  sessionLlmUpdateSchema,
   updateSettingsSchema,
   type Session,
 } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
 import type { ExecService } from "../exec/service.js";
 import { AppError } from "../http/errors.js";
+import type { LlmConfigStore } from "../llm/config-store.js";
 import type { MessageStore } from "../llm/messages.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
 import type { SteerInbox } from "../llm/steer-inbox.js";
@@ -18,6 +20,7 @@ import type { SettingsStore } from "../settings/store.js";
 export interface SessionRouteDeps {
   sessions: SessionStore;
   settings: SettingsStore;
+  llmConfig: LlmConfigStore;
   audit: AuditLog;
   messages: MessageStore;
   lock: SessionRunLock;
@@ -119,6 +122,24 @@ export function registerSessionRoutes(
     });
 
     return reply.code(204).send();
+  });
+
+  app.patch("/api/sessions/:id/llm", async (request) => {
+    const { id } = request.params as { id: string };
+    deps.sessions.getOrThrow(id);
+    const body = sessionLlmUpdateSchema.parse(request.body);
+    if (
+      body.llmProfileId != null &&
+      !deps.llmConfig.hasProfile(body.llmProfileId)
+    ) {
+      throw new AppError(
+        "LLM_PROFILE_NOT_FOUND",
+        "模型配置不存在或已被删除",
+        404,
+      );
+    }
+    const session = await deps.sessions.updateLlm(id, body);
+    return { session };
   });
 
   app.patch("/api/sessions/:id/permissions", async (request) => {

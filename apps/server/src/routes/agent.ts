@@ -80,7 +80,7 @@ export function registerAgentRoutes(
     const { id } = request.params as { id: string };
     const session = deps.sessions.getAgentOrThrow(id);
     const body = chatSchema.parse(request.body);
-    deps.agent.assertReady(id);
+    deps.agent.assertReady(session);
 
     reply.hijack();
     reply.raw.writeHead(200, SSE_HEADERS);

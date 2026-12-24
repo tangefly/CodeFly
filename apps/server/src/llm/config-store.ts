@@ -10,6 +10,7 @@ import {
   type LlmSettingsPublic,
   type ModelPricing,
   type ReasoningEffort,
+  type Session,
 } from "@codefly/protocol";
 import { AppError, isNotFound } from "../http/errors.js";
 import { config as appConfig } from "../config.js";
@@ -530,6 +531,27 @@ export class LlmConfigStore {
     return { ...this.current };
   }
 
+  /** Resolves a session's profile without changing the global active profile. */
+  getInternalForSession(session: Session): LlmInternalConfig {
+    const profile =
+      session.llmProfileId == null
+        ? null
+        : (this.profiles.find((candidate) => candidate.id === session.llmProfileId) ??
+          null);
+    const config = profile === null ? { ...this.current } : profileToInternal(profile);
+    if (session.llmThinking !== undefined && session.llmThinking !== null) {
+      config.thinking = session.llmThinking;
+    }
+    if (session.llmReasoningEffort != null) {
+      config.reasoningEffort = session.llmReasoningEffort;
+    }
+    return config;
+  }
+
+  hasProfile(profileId: string): boolean {
+    return this.profiles.some((profile) => profile.id === profileId);
+  }
+
   getPublic(): LlmSettingsPublic {
     const config = this.current;
     return {
@@ -582,6 +604,11 @@ export class LlmConfigStore {
 
   isConfigured(): boolean {
     return this.current.baseUrl !== "" && this.current.model !== "";
+  }
+
+  isConfiguredForSession(session: Session): boolean {
+    const config = this.getInternalForSession(session);
+    return config.baseUrl !== "" && config.model !== "";
   }
 
   /**

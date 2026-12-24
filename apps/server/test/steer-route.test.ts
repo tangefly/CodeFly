@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AuditLog } from "../src/audit/log.js";
 import type { ExecService } from "../src/exec/service.js";
 import { AppError } from "../src/http/errors.js";
+import { LlmConfigStore } from "../src/llm/config-store.js";
 import { MessageStore } from "../src/llm/messages.js";
 import { SessionRunLock } from "../src/llm/run-lock.js";
 import { SteerInbox } from "../src/llm/steer-inbox.js";
@@ -54,6 +55,7 @@ describe("POST /api/sessions/:id/steer", () => {
     registerSessionRoutes(app, {
       sessions,
       settings,
+      llmConfig: new LlmConfigStore(path.join(dataDir, "llm.json")),
       audit,
       messages,
       lock: new SessionRunLock(),

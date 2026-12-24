@@ -36,6 +36,12 @@ interface SessionBase {
   titleSource?: "default" | "user" | "auto";
   mode: SandboxMode;
   approvalPolicy: ApprovalPolicy;
+  /** Saved model profile for this session; null inherits the global default. */
+  llmProfileId?: string | null;
+  /** Per-session thinking override; null/undefined inherits the profile value. */
+  llmThinking?: boolean | null;
+  /** Per-session reasoning effort override; null/undefined inherits the profile value. */
+  llmReasoningEffort?: ReasoningEffort | null;
   createdAt: string;
   updatedAt: string;
   /** The most recent command whose stderr looked like a sandbox denial. */

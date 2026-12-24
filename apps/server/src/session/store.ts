@@ -11,6 +11,7 @@ import type {
   ScheduleSession,
   Session,
   SessionKind,
+  SessionLlmUpdateInput,
 } from "@codefly/protocol";
 import { AppError, isNotFound } from "../http/errors.js";
 import { canonicalizeExisting } from "../fs/canonicalize.js";
@@ -25,6 +26,9 @@ interface StoredSession {
   paperIds?: unknown;
   mode?: unknown;
   approvalPolicy?: unknown;
+  llmProfileId?: unknown;
+  llmThinking?: unknown;
+  llmReasoningEffort?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
   lastDenial?: unknown;
@@ -57,6 +61,41 @@ function isTitleSource(
   value: unknown,
 ): value is "default" | "user" | "auto" {
   return value === "default" || value === "user" || value === "auto";
+}
+
+interface SessionLlmFields {
+  llmProfileId: string | null;
+  llmThinking: boolean | null;
+  llmReasoningEffort: string | null;
+}
+
+const DEFAULT_SESSION_LLM: SessionLlmFields = {
+  llmProfileId: null,
+  llmThinking: null,
+  llmReasoningEffort: null,
+};
+
+function asLlmProfileId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const id = value.trim();
+  return id === "" ? null : id;
+}
+
+function asLlmReasoningEffort(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const effort = value.trim();
+  return effort !== "" && effort.length <= 64 && /^[A-Za-z0-9._-]+$/.test(effort)
+    ? effort
+    : null;
+}
+
+function readSessionLlm(session: StoredSession): SessionLlmFields {
+  return {
+    llmProfileId: asLlmProfileId(session.llmProfileId),
+    llmThinking:
+      typeof session.llmThinking === "boolean" ? session.llmThinking : null,
+    llmReasoningEffort: asLlmReasoningEffort(session.llmReasoningEffort),
+  };
 }
 
 function asIso(value: unknown, fallback: string): string {
@@ -131,6 +170,7 @@ export class SessionStore {
             workspaceRoot: null,
             mode,
             approvalPolicy,
+            ...readSessionLlm(session),
             createdAt,
             updatedAt,
             lastDenial: null,
@@ -157,6 +197,7 @@ export class SessionStore {
             paperIds: asPaperIds(session.paperIds),
             mode: "read-only",
             approvalPolicy: "never",
+            ...readSessionLlm(session),
             createdAt,
             updatedAt,
             lastDenial: null,
@@ -182,6 +223,7 @@ export class SessionStore {
             workspaceRoot: null,
             mode: "read-only",
             approvalPolicy: "never",
+            ...readSessionLlm(session),
             createdAt,
             updatedAt,
             lastDenial: null,
@@ -211,6 +253,7 @@ export class SessionStore {
           workspaceRoot,
           mode,
           approvalPolicy,
+          ...readSessionLlm(session),
           createdAt,
           updatedAt,
           lastDenial: asDenial(session.lastDenial),
@@ -306,6 +349,7 @@ export class SessionStore {
         workspaceRoot: null,
         mode: "read-only",
         approvalPolicy: "never",
+        ...DEFAULT_SESSION_LLM,
         createdAt: now,
         updatedAt: now,
         lastDenial: null,
@@ -325,6 +369,7 @@ export class SessionStore {
         paperIds: [],
         mode: "read-only",
         approvalPolicy: "never",
+        ...DEFAULT_SESSION_LLM,
         createdAt: now,
         updatedAt: now,
         lastDenial: null,
@@ -343,6 +388,7 @@ export class SessionStore {
         workspaceRoot: null,
         mode: preset.mode,
         approvalPolicy: preset.approvalPolicy,
+        ...DEFAULT_SESSION_LLM,
         createdAt: now,
         updatedAt: now,
         lastDenial: null,
@@ -400,6 +446,7 @@ export class SessionStore {
       workspaceRoot,
       mode: preset.mode,
       approvalPolicy: preset.approvalPolicy,
+      ...DEFAULT_SESSION_LLM,
       createdAt: now,
       updatedAt: now,
       lastDenial: null,
@@ -446,6 +493,28 @@ export class SessionStore {
     const session = this.getPaperOrThrow(id);
     session.paperIds = asPaperIds(paperIds);
     session.updatedAt = new Date().toISOString();
+    await this.persist();
+    return session;
+  }
+
+  /** Updates only this session's model/thinking overrides. */
+  async updateLlm(
+    id: string,
+    input: SessionLlmUpdateInput,
+  ): Promise<Session> {
+    const session = this.getOrThrow(id);
+    if (input.llmProfileId !== undefined) {
+      session.llmProfileId = input.llmProfileId;
+      // A different profile starts with that profile's thinking defaults.
+      session.llmThinking = null;
+      session.llmReasoningEffort = null;
+    }
+    if (input.llmThinking !== undefined) {
+      session.llmThinking = input.llmThinking;
+    }
+    if (input.llmReasoningEffort !== undefined) {
+      session.llmReasoningEffort = input.llmReasoningEffort;
+    }
     await this.persist();
     return session;
   }

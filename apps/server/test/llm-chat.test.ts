@@ -264,6 +264,46 @@ describe("ChatService", () => {
     expect(second.messages.at(-1)).toEqual({ role: "user", content: "second" });
   });
 
+  it("uses the session profile without activating it globally", async () => {
+    const alpha = await configStore.update({
+      baseUrl: "https://alpha.example.com/v1",
+      model: "alpha",
+      apiKey: "alpha-key",
+      reasoningEfforts: ["default", "high"],
+    });
+    const alphaId = alpha.activeProfileId!;
+    await configStore.update({
+      baseUrl: "https://beta.example.com/v1",
+      model: "beta",
+      apiKey: "beta-key",
+    });
+    const selectedSession = {
+      ...session,
+      llmProfileId: alphaId,
+      llmThinking: false,
+      llmReasoningEffort: "high",
+    };
+
+    await service.chat(
+      selectedSession,
+      "hi",
+      new AbortController().signal,
+      () => undefined,
+    );
+
+    expect(client.calls[0]?.config).toMatchObject({
+      model: "alpha",
+      apiKey: "alpha-key",
+      thinking: false,
+      reasoningEffort: "high",
+    });
+    expect(configStore.getInternal()).toMatchObject({
+      model: "beta",
+      apiKey: "beta-key",
+      thinking: true,
+    });
+  });
+
   it("persists an error and emits chat.error", async () => {
     client.mode = "error";
     const events: ChatEvent[] = [];
@@ -462,9 +502,9 @@ describe("ChatService", () => {
       options: { testMaxTokens: 16 },
     });
 
-    expect(() => emptyService.assertReady(session.id)).toThrowError();
+    expect(() => emptyService.assertReady(session)).toThrowError();
     try {
-      emptyService.assertReady(session.id);
+      emptyService.assertReady(session);
     } catch (error) {
       expect(error).toMatchObject({ code: "LLM_NOT_CONFIGURED" });
     }

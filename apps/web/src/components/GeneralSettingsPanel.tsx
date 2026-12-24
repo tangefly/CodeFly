@@ -125,14 +125,14 @@ export function GeneralSettingsPanel() {
                   className={cn(
                     "flex min-h-14 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors",
                     active
-                      ? "border-primary/35 bg-primary/10"
+                      ? "border-link/35 bg-link/10"
                       : "border-border bg-background/60 hover:bg-muted/50",
                   )}
                 >
                   <Icon
                     className={cn(
                       "h-4 w-4 shrink-0",
-                      active ? "text-primary" : "text-muted-foreground",
+                      active ? "text-link" : "text-muted-foreground",
                     )}
                   />
                   <span className="min-w-0 flex-1">
@@ -143,7 +143,7 @@ export function GeneralSettingsPanel() {
                   <span
                     className={cn(
                       "h-3 w-3 shrink-0 rounded-full border",
-                      active ? "border-primary bg-primary" : "border-border",
+                      active ? "border-link bg-link" : "border-border",
                     )}
                   />
                 </button>
@@ -160,7 +160,7 @@ export function GeneralSettingsPanel() {
               className={cn(
                 "rounded-full border px-1.5 py-px text-[11px]",
                 searchSettings?.configured
-                  ? "border-primary/30 bg-primary/10 text-primary"
+                  ? "border-success/35 bg-success/10 text-success"
                   : "border-warning/30 bg-warning/10 text-warning",
               )}
             >
@@ -173,18 +173,23 @@ export function GeneralSettingsPanel() {
               <SearchSettingsForm onClose={() => setSearchEditing(false)} />
             </div>
           ) : (
-            <div className="flex items-start gap-2.5 px-4 py-3">
-              <Globe className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div
+              className={cn(
+                "flex gap-2.5 px-4 py-3",
+                searchSettings?.configured ? "items-center" : "items-start",
+              )}
+            >
+              <Globe
+                className={cn(
+                  "h-4 w-4 shrink-0 text-link",
+                  !searchSettings?.configured && "mt-0.5",
+                )}
+              />
               <div className="min-w-0 flex-1">
                 {searchSettings?.configured ? (
-                  <>
-                    <p className="truncate text-xs font-medium text-foreground">
-                      {searchSettings.endpoint}
-                    </p>
-                    <p className="mt-0.5 text-[10px] text-muted-foreground">
-                      独立搜索 Key：{searchSettings.hasApiKey ? "已保存" : "未设置"}
-                    </p>
-                  </>
+                  <p className="truncate text-xs font-medium text-foreground">
+                    {searchSettings.endpoint}
+                  </p>
                 ) : (
                   <p className="text-[11px] leading-5 text-muted-foreground">
                     Code 与论文助手的 web_search 共用此搜索 API，与聊天模型互不复用。
@@ -215,7 +220,7 @@ export function GeneralSettingsPanel() {
             </div>
           ) : (
             <div className="flex items-start gap-2.5 px-4 py-3">
-              <Bot className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <Bot className="mt-0.5 h-4 w-4 shrink-0 text-link" />
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] leading-5 text-muted-foreground">
                   tool-calling 循环：模型可调用命令与文件工具，不限制步数，直到模型自己停止；已启用{" "}
@@ -247,6 +252,7 @@ export function GeneralSettingsPanel() {
             {OPTIONS.map((option) => {
               const Icon = option.icon;
               const active = preset === option.mode;
+              const danger = option.mode === "danger-full-access";
               return (
                 <button
                   key={option.mode}
@@ -254,16 +260,20 @@ export function GeneralSettingsPanel() {
                   onClick={() => setPreset(option.mode)}
                   className={cn(
                     "flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors",
-                    active ? "bg-primary/10" : "hover:bg-muted/40",
+                    active
+                      ? danger
+                        ? "bg-danger/[0.07]"
+                        : "bg-link/[0.07]"
+                      : "hover:bg-muted/40",
                   )}
                 >
                   <Icon
                     className={cn(
                       "mt-0.5 h-4 w-4 shrink-0",
-                      option.mode === "danger-full-access"
-                        ? "text-danger/80"
+                      danger
+                        ? "text-danger/85"
                         : active
-                          ? "text-primary"
+                          ? "text-link"
                           : "text-muted-foreground",
                     )}
                   />
@@ -278,7 +288,11 @@ export function GeneralSettingsPanel() {
                   <span
                     className={cn(
                       "mt-1 h-3 w-3 shrink-0 rounded-full border",
-                      active ? "border-primary bg-primary" : "border-border",
+                      active
+                        ? danger
+                          ? "border-danger bg-danger"
+                          : "border-link bg-link"
+                        : "border-border",
                     )}
                   />
                 </button>
@@ -323,7 +337,7 @@ export function GeneralSettingsPanel() {
               <ShieldCheck
                 className={cn(
                   "h-4 w-4",
-                  sandbox?.available ? "text-primary" : "text-danger",
+                  sandbox?.available ? "text-success" : "text-danger",
                 )}
               />
               <span className="font-medium text-foreground">

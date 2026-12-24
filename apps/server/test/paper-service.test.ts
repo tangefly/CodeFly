@@ -49,6 +49,7 @@ const arxivPaper: ArxivPaper = {
 
 class FakePaperClient implements LlmClientLike {
   calls: LlmChatMessage[][] = [];
+  configs: LlmInternalConfig[] = [];
   toolSets: LlmToolDefinition[][] = [];
   private count = 0;
 
@@ -59,6 +60,7 @@ class FakePaperClient implements LlmClientLike {
     _signal: AbortSignal,
     options?: StreamChatOptions,
   ): Promise<LlmStreamResult> {
+    this.configs.push(_config);
     this.calls.push(messages);
     this.toolSets.push(options?.tools ?? []);
     if (this.count === 0) {
@@ -131,6 +133,7 @@ describe("PaperService", () => {
   let library: PaperLibraryStore;
   let messages: MessageStore;
   let client: FakePaperClient;
+  let llmConfig: LlmConfigStore;
   let service: PaperService;
   let session: PaperSession;
   let auditEvents: AuditEvent[];
@@ -146,7 +149,7 @@ describe("PaperService", () => {
       "paper",
     )) as PaperSession;
 
-    const llmConfig = new LlmConfigStore(path.join(dir, "llm.json"));
+    llmConfig = new LlmConfigStore(path.join(dir, "llm.json"));
     await llmConfig.init();
     await llmConfig.update({
       baseUrl: "https://api.example.com/v1",
@@ -189,6 +192,40 @@ describe("PaperService", () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("uses the session model without changing the global profile", async () => {
+    const alpha = await llmConfig.update({
+      baseUrl: "https://alpha.example.com/v1",
+      model: "alpha",
+      apiKey: "alpha-key",
+      reasoningEfforts: ["default", "high"],
+    });
+    await llmConfig.update({
+      baseUrl: "https://beta.example.com/v1",
+      model: "beta",
+      apiKey: "beta-key",
+    });
+
+    await service.run(
+      {
+        ...session,
+        llmProfileId: alpha.activeProfileId!,
+        llmThinking: false,
+        llmReasoningEffort: "high",
+      },
+      "add this paper",
+      new AbortController().signal,
+      () => undefined,
+    );
+
+    expect(client.configs[0]).toMatchObject({
+      model: "alpha",
+      apiKey: "alpha-key",
+      thinking: false,
+      reasoningEffort: "high",
+    });
+    expect(llmConfig.getInternal().model).toBe("beta");
   });
 
   it("runs a paper tool and persists the turn", async () => {
