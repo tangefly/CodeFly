@@ -48,6 +48,17 @@ export interface ToolLoopProfile {
    * one current snapshot per conversation.
    */
   contextMessages?: LlmChatMessage[];
+  /**
+   * Optional budget pass applied to the full model-facing conversation before
+   * every model request. The returned messages are only sent to the provider;
+   * persisted records remain untouched. `aggressive` is used once when the
+   * provider rejects a request as context-window exceeded, dropping recent
+   * tool results too before retrying the same step.
+   */
+  compactHistory?: (
+    messages: LlmChatMessage[],
+    options?: { aggressive?: boolean },
+  ) => LlmChatMessage[];
   /** Read-only tools may run concurrently; writes stay ordered. */
   isParallelTool: (name: string) => boolean;
   executeTool: (
@@ -102,7 +113,7 @@ export async function runToolLoop(
   profile.steerInbox?.open(profile.sessionId);
   const signal = AbortSignal.any([clientSignal, runSignal]);
   const startedAt = Date.now();
-  const conversation: LlmChatMessage[] = [
+  let conversation: LlmChatMessage[] = [
     { role: "system", content: profile.systemPrompt },
     ...(profile.contextMessages ?? []),
     ...profile.priorMessages,
@@ -166,6 +177,9 @@ export async function runToolLoop(
       // Messages steered in during the previous step or its tools join the
       // conversation before the next model request.
       deliverSteers();
+      if (profile.compactHistory) {
+        conversation = profile.compactHistory(conversation);
+      }
 
       const stepNow = new Date().toISOString();
       const assistantMessage: ChatMessageRecord = {
@@ -205,32 +219,62 @@ export async function runToolLoop(
       let result: LlmStreamResult;
 
       try {
-        result = await profile.client.streamChat(
-          profile.config,
-          conversation,
-          (delta) => {
-            contentSoFar += delta;
-            emit({
-              type: "agent.delta",
-              messageId: assistantMessage.id,
-              data: delta,
-            });
-          },
-          streamSignal,
-          {
-            tools: profile.toolDefinitions,
-            toolChoice: profile.toolDefinitions.length > 0 ? "auto" : "none",
-            onReasoningDelta: (delta) => {
-              reasoningSoFar += delta;
-              emit({
-                type: "agent.reasoning",
-                messageId: assistantMessage.id,
-                data: delta,
+        for (let requestAttempt = 0; ; requestAttempt += 1) {
+          contentSoFar = "";
+          reasoningSoFar = "";
+          armTimeout();
+          try {
+            result = await profile.client.streamChat(
+              profile.config,
+              conversation,
+              (delta) => {
+                contentSoFar += delta;
+                emit({
+                  type: "agent.delta",
+                  messageId: assistantMessage.id,
+                  data: delta,
+                });
+              },
+              streamSignal,
+              {
+                tools: profile.toolDefinitions,
+                toolChoice: profile.toolDefinitions.length > 0 ? "auto" : "none",
+                onReasoningDelta: (delta) => {
+                  reasoningSoFar += delta;
+                  emit({
+                    type: "agent.reasoning",
+                    messageId: assistantMessage.id,
+                    data: delta,
+                  });
+                },
+                onActivity: armTimeout,
+              },
+            );
+            break;
+          } catch (error) {
+            clearTimeout(timer);
+            const overflowed =
+              error instanceof LlmError && error.code === "LLM_CONTEXT_EXCEEDED";
+            if (
+              requestAttempt === 0 &&
+              overflowed &&
+              !timedOut &&
+              !signal.aborted &&
+              contentSoFar === "" &&
+              reasoningSoFar === "" &&
+              profile.compactHistory
+            ) {
+              const compacted = profile.compactHistory(conversation, {
+                aggressive: true,
               });
-            },
-            onActivity: armTimeout,
-          },
-        );
+              if (compacted !== conversation) {
+                conversation = compacted;
+                continue;
+              }
+            }
+            throw error;
+          }
+        }
       } catch (error) {
         clearTimeout(timer);
         // `!timedOut` keeps a timeout an error even though the combined

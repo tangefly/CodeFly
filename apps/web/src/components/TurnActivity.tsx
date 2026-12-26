@@ -139,6 +139,11 @@ export function TurnActivity({
         {messages.map((message) => (
           <MessageBubble key={message.id} message={message} actions={false} />
         ))}
+        {messages.length === 0 && live ? (
+          <p className="cf-shimmer-text text-xs leading-5 text-muted-foreground/70">
+            正在等待模型响应…
+          </p>
+        ) : null}
       </div>
     </ProcessRow>
   );

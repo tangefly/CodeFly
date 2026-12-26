@@ -278,6 +278,14 @@ function formatUpstreamError(value: unknown): string {
   }
 }
 
+/** Provider wording for a prompt that no longer fits the routed context window. */
+const CONTEXT_OVERFLOW_PATTERN =
+  /context[_\s-]*length|context[_\s-]*window|maximum context|too many tokens|prompt is too long|input is too long|reduce the length/i;
+
+export function isContextOverflowMessage(message: string): boolean {
+  return CONTEXT_OVERFLOW_PATTERN.test(message);
+}
+
 function statusMessage(status: number): string {
   if (status === 401 || status === 403) {
     return `模型 API 认证失败（HTTP ${status}），请检查 API Key。`;
@@ -430,7 +438,7 @@ async function postChat(
     const detail = await readLimited(response);
     const message = redactSecret(detail.trim(), config.apiKey).slice(0, 2000);
     throw new LlmError(
-      "LLM_HTTP_ERROR",
+      isContextOverflowMessage(message) ? "LLM_CONTEXT_EXCEEDED" : "LLM_HTTP_ERROR",
       `${statusMessage(response.status)}${message ? `\n\n${message}` : ""}`,
       502,
     );
@@ -683,6 +691,10 @@ export class LlmClient implements LlmClientLike {
   private throwIfUpstreamError(json: OpenAiResponse, config: LlmInternalConfig): void {
     if (json.error === undefined) return;
     const message = redactSecret(formatUpstreamError(json.error), config.apiKey);
-    throw new LlmError("LLM_UPSTREAM_ERROR", `模型 API 错误：${message}`, 502);
+    throw new LlmError(
+      isContextOverflowMessage(message) ? "LLM_CONTEXT_EXCEEDED" : "LLM_UPSTREAM_ERROR",
+      `模型 API 错误：${message}`,
+      502,
+    );
   }
 }

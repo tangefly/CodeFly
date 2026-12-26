@@ -11,7 +11,11 @@ import { AppError } from "../http/errors.js";
 import type { ExecService } from "../exec/service.js";
 import type { FileVersionStore } from "../fs/file-versions.js";
 import type { QuestionService } from "../interaction/questions.js";
-import type { LlmClientLike } from "../llm/client.js";
+import type { LlmChatMessage, LlmClientLike } from "../llm/client.js";
+import {
+  compactToolHistory,
+  resolveHistoryBudgetChars,
+} from "../llm/history-budget.js";
 import {
   recordsToLlmMessages,
   runToolLoop,
@@ -35,6 +39,30 @@ import type {
   ToolExecutionContext,
   ToolResult,
 } from "./tools.js";
+
+/** Bulky tool outputs that history compaction may prune or stub. */
+const AGENT_COMPACTABLE_TOOLS = new Set<string>([
+  "run_command",
+  "read_file",
+  "list_files",
+  "grep",
+  "glob",
+  "web_search",
+  "web_fetch",
+  "job_output",
+]);
+
+export function compactAgentHistory(
+  messages: LlmChatMessage[],
+  budgetChars: number,
+  aggressive = false,
+): LlmChatMessage[] {
+  return compactToolHistory(messages, {
+    budgetChars,
+    compactableTools: AGENT_COMPACTABLE_TOOLS,
+    ...(aggressive ? { keepRecent: 0, force: true } : {}),
+  });
+}
 
 /** Tools that only read state and can safely run concurrently. */
 const READ_ONLY_TOOL_NAMES = new Set<string>([
@@ -106,6 +134,10 @@ export class AgentService {
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
+    const historyBudgetChars = resolveHistoryBudgetChars({
+      contextWindow: config.contextWindow,
+      maxTokens: config.maxTokens,
+    });
     const settings = this.deps.agentConfig.getInternal();
     const toolDefinitions = this.deps.tools.definitions(settings.enabledTools, {
       session,
@@ -136,6 +168,12 @@ export class AgentService {
         audit: this.deps.audit,
         client: this.deps.client,
         priorMessages: recordsToLlmMessages(prior),
+        compactHistory: (messages, options) =>
+          compactAgentHistory(
+            messages,
+            historyBudgetChars,
+            options?.aggressive === true,
+          ),
         isParallelTool: (name) =>
           exposedToolSet.has(name) && READ_ONLY_TOOL_NAMES.has(name),
         executeTool: (call, context) =>

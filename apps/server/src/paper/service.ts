@@ -10,13 +10,16 @@ import { AppError } from "../http/errors.js";
 import type { LlmChatMessage, LlmClientLike } from "../llm/client.js";
 import type { LlmConfigStore } from "../llm/config-store.js";
 import type { MessageStore } from "../llm/messages.js";
+import {
+  compactToolHistory,
+  resolveHistoryBudgetChars,
+} from "../llm/history-budget.js";
 import { loadPromptFile } from "../prompt-file.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
 import type { SteerInboxLike } from "../llm/steer-inbox.js";
 import {
   recordsToLlmMessages,
   runToolLoop,
-  toolContentForModel,
   type ToolCallContext,
 } from "../llm/tool-loop.js";
 import type { SessionStore } from "../session/store.js";
@@ -62,6 +65,17 @@ const READ_ONLY_PAPER_TOOLS = new Set<string>([
 
 const MAX_CONTEXT_PAPERS = 20;
 
+/** Bulky tool outputs older than the immediate context can be replaced with stubs. */
+const PAPER_COMPACTABLE_TOOLS = new Set<string>([
+  "paper_read",
+  "paper_search",
+  "arxiv_search",
+  "scholar_search",
+  "scholar_get",
+  "web_search",
+  "library_search",
+]);
+
 export class PaperService {
   private readonly deps: PaperServiceDeps;
 
@@ -101,6 +115,11 @@ export class PaperService {
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
+    const historyBudgetChars = resolveHistoryBudgetChars({
+      configuredChars: this.deps.historyBudgetChars,
+      contextWindow: config.contextWindow,
+      maxTokens: config.maxTokens,
+    });
     const toolDefinitions = this.deps.tools.definitions();
     const prior = this.deps.messages.list(session.id);
     const contextMessages = [
@@ -125,7 +144,13 @@ export class PaperService {
         steerInbox: this.deps.steerInbox,
         audit: this.deps.audit,
         client: this.deps.client,
-        priorMessages: paperHistoryForModel(prior, this.deps.historyBudgetChars),
+        priorMessages: recordsToLlmMessages(prior),
+        compactHistory: (messages, options) =>
+          compactPaperHistory(
+            messages,
+            historyBudgetChars,
+            options?.aggressive === true,
+          ),
         isParallelTool: (name) => READ_ONLY_PAPER_TOOLS.has(name),
         executeTool: (call, context) =>
           this.executeToolCall(session, call, context, emit),
@@ -239,79 +264,43 @@ ${contextLines.length > 0 ? contextLines.join("\n") : "- (empty — add papers w
 }
 
 /**
- * Keeps the newest turns intact and replaces stale full-text reads with short
- * stubs once the history exceeds the paper budget. The UI records are untouched.
+ * Keeps the model-facing conversation within the paper history budget by
+ * replacing stale tool results with short stubs. Applied before every model
+ * request so long tool-calling turns stay bounded and crossing a turn boundary
+ * does not suddenly rewrite a whole turn's history. UI records are untouched.
+ */
+export function compactPaperHistory(
+  messages: LlmChatMessage[],
+  budgetChars: number,
+  aggressive = false,
+): LlmChatMessage[] {
+  return compactToolHistory(messages, {
+    budgetChars,
+    compactableTools: PAPER_COMPACTABLE_TOOLS,
+    ...(aggressive ? { keepRecent: 0, force: true } : {}),
+  });
+}
+
+/**
+ * Converts persisted records and applies the same budget, preserving the
+ * paper-specific stub text (title and page range) for older reads.
  */
 export function paperHistoryForModel(
   records: ChatMessageRecord[],
   budgetChars: number,
 ): ReturnType<typeof recordsToLlmMessages> {
-  const totalChars = records.reduce(
-    (total, record) => total + record.content.length,
-    0,
-  );
-  if (totalChars <= budgetChars) {
-    return recordsToLlmMessages(records);
-  }
-
-  const userIndices = records
-    .map((record, index) => (record.role === "user" ? index : -1))
-    .filter((index) => index >= 0);
-  // Keep the current (last) user turn verbatim and compact older reads first.
-  const protectedIndex =
-    userIndices.length > 0 ? userIndices[userIndices.length - 1]! : 0;
-
-  const compactable: ChatMessageRecord[] = [];
-  for (let index = 0; index < protectedIndex; index += 1) {
-    const record = records[index]!;
-    if (
-      record.role === "tool" &&
-      typeof record.toolName === "string" &&
-      (record.toolName === "paper_read" ||
-        record.toolName === "paper_search" ||
-        record.toolName === "arxiv_search" ||
-        record.toolName === "scholar_search" ||
-        record.toolName === "scholar_get" ||
-        record.toolName === "web_search" ||
-        record.toolName === "library_search")
-    ) {
-      compactable.push(record);
+  const stubsByCallId = new Map<string, string>();
+  for (const record of records) {
+    if (record.role === "tool" && record.toolCallId) {
+      stubsByCallId.set(record.toolCallId, stubFor(record));
     }
   }
-
-  const compacted = new Set<string>();
-  let remaining = totalChars;
-  // Oldest first. Full-text reads are the largest and should go first.
-  for (const record of compactable) {
-    if (remaining <= budgetChars) break;
-    if (record.content.length < 1000) continue;
-    compacted.add(record.id);
-    remaining -= record.content.length;
-    remaining += stubFor(record).length;
-  }
-
-  // A single very long reading turn can still exceed the budget. Keep the two
-  // most recent full-text reads and stub the earlier ones.
-  if (remaining > budgetChars) {
-    const reads = records.filter(
-      (record) => record.role === "tool" && record.toolName === "paper_read",
-    );
-    const keep = new Set(reads.slice(-2).map((record) => record.id));
-    for (const record of reads) {
-      if (remaining <= budgetChars) break;
-      if (keep.has(record.id) || compacted.has(record.id)) continue;
-      if (record.content.length < 1000) continue;
-      compacted.add(record.id);
-      remaining -= record.content.length;
-      remaining += stubFor(record).length;
-    }
-  }
-
-  return recordsToLlmMessages(records, {
-    toolContent: (record) =>
-      compacted.has(record.id)
-        ? stubFor(record)
-        : toolContentForModel(record.content, record.meta),
+  return compactToolHistory(recordsToLlmMessages(records), {
+    budgetChars,
+    compactableTools: PAPER_COMPACTABLE_TOOLS,
+    stub: (toolName, oldChars, toolCallId) =>
+      (toolCallId !== undefined ? stubsByCallId.get(toolCallId) : undefined) ??
+      `[Older tool output omitted from model context: ${toolName} · ${oldChars} chars. Call ${toolName} again if this content is needed.]`,
   });
 }
 

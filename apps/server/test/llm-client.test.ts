@@ -372,6 +372,29 @@ describe("LlmClient", () => {
     expect(result.content).toBe("JSON ok");
   });
 
+  it("classifies context-window rejections separately from generic HTTP errors", async () => {
+    const baseUrl = await startServer((_req, res) => {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: {
+            message: "This model's maximum context length is 128000 tokens.",
+          },
+        }),
+      );
+    });
+
+    const client = new LlmClient();
+    await expect(
+      client.streamChat(
+        makeConfig(baseUrl),
+        messages,
+        () => undefined,
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: "LLM_CONTEXT_EXCEEDED" });
+  });
+
   it("redacts the api key from HTTP errors", async () => {
     const baseUrl = await startServer((_req, res) => {
       res.writeHead(401, { "Content-Type": "application/json" });

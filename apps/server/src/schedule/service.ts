@@ -9,13 +9,16 @@ import type { AuditLog } from "../audit/log.js";
 import { AppError } from "../http/errors.js";
 import type { LlmChatMessage, LlmClientLike } from "../llm/client.js";
 import type { LlmConfigStore } from "../llm/config-store.js";
+import {
+  compactToolHistory,
+  resolveHistoryBudgetChars,
+} from "../llm/history-budget.js";
 import type { MessageStore } from "../llm/messages.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
 import type { SteerInboxLike } from "../llm/steer-inbox.js";
 import {
   recordsToLlmMessages,
   runToolLoop,
-  toolContentForModel,
   type ToolCallContext,
 } from "../llm/tool-loop.js";
 import { loadPromptFile } from "../prompt-file.js";
@@ -92,6 +95,11 @@ export class ScheduleService {
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
+    const historyBudgetChars = resolveHistoryBudgetChars({
+      configuredChars: this.deps.historyBudgetChars,
+      contextWindow: config.contextWindow,
+      maxTokens: config.maxTokens,
+    });
     const toolDefinitions = this.deps.tools.definitions();
     const prior = this.deps.messages.list(session.id);
 
@@ -115,10 +123,13 @@ export class ScheduleService {
         steerInbox: this.deps.steerInbox,
         audit: this.deps.audit,
         client: this.deps.client,
-        priorMessages: scheduleHistoryForModel(
-          prior,
-          this.deps.historyBudgetChars,
-        ),
+        priorMessages: recordsToLlmMessages(prior),
+        compactHistory: (messages, options) =>
+          compactScheduleHistory(
+            messages,
+            historyBudgetChars,
+            options?.aggressive === true,
+          ),
         isParallelTool: (name) => READ_ONLY_SCHEDULE_TOOLS.has(name),
         executeTool: (call, context) =>
           this.executeToolCall(session, call, context),
@@ -312,72 +323,44 @@ const STALE_DUMP_TOOLS = new Set<string>([
 ]);
 
 /**
- * Keeps the newest turns intact and replaces stale plan/task dumps with short
- * stubs once the history exceeds the schedule budget (same pattern as the
- * paper service). The UI records are untouched: only the model-facing content
- * of old tool results changes.
+ * Keeps the model-facing conversation within the schedule history budget by
+ * replacing stale plan/task dumps with short stubs. Applied before every model
+ * request (same pattern as the paper service), so the context stays bounded
+ * within a turn instead of dropping sharply at a turn boundary. UI records are
+ * untouched.
+ */
+export function compactScheduleHistory(
+  messages: LlmChatMessage[],
+  budgetChars: number,
+  aggressive = false,
+): LlmChatMessage[] {
+  return compactToolHistory(messages, {
+    budgetChars,
+    compactableTools: STALE_DUMP_TOOLS,
+    ...(aggressive ? { keepRecent: 0, force: true } : {}),
+  });
+}
+
+/**
+ * Converts persisted records and applies the same budget, preserving the
+ * schedule-specific stub text (date range) for older dumps.
  */
 export function scheduleHistoryForModel(
   records: ChatMessageRecord[],
   budgetChars: number,
 ): ReturnType<typeof recordsToLlmMessages> {
-  const totalChars = records.reduce(
-    (total, record) => total + record.content.length,
-    0,
-  );
-  if (totalChars <= budgetChars) {
-    return recordsToLlmMessages(records);
-  }
-
-  // Never compact the current turn: everything before the last user message.
-  const lastUserIndex = records.findLastIndex(
-    (record) => record.role === "user",
-  );
-  const protectedIndex = lastUserIndex >= 0 ? lastUserIndex : 0;
-
-  const compactable = records.slice(0, protectedIndex).filter(
-    (record) =>
-      record.role === "tool" &&
-      typeof record.toolName === "string" &&
-      STALE_DUMP_TOOLS.has(record.toolName),
-  );
-
-  const compacted = new Set<string>();
-  let remaining = totalChars;
-  // Oldest first: the earliest snapshots are the stalest.
-  for (const record of compactable) {
-    if (remaining <= budgetChars) break;
-    if (record.content.length < 1000) continue;
-    compacted.add(record.id);
-    remaining -= record.content.length;
-    remaining += stubFor(record).length;
-  }
-
-  // The most recent dump results carry the block/task ids the next turn is
-  // most likely to reference; keep the last two verbatim and only go older.
-  if (remaining > budgetChars) {
-    const dumps = records.filter(
-      (record) =>
-        record.role === "tool" &&
-        typeof record.toolName === "string" &&
-        STALE_DUMP_TOOLS.has(record.toolName),
-    );
-    const keep = new Set(dumps.slice(-2).map((record) => record.id));
-    for (const record of dumps) {
-      if (remaining <= budgetChars) break;
-      if (keep.has(record.id) || compacted.has(record.id)) continue;
-      if (record.content.length < 1000) continue;
-      compacted.add(record.id);
-      remaining -= record.content.length;
-      remaining += stubFor(record).length;
+  const stubsByCallId = new Map<string, string>();
+  for (const record of records) {
+    if (record.role === "tool" && record.toolCallId) {
+      stubsByCallId.set(record.toolCallId, stubFor(record));
     }
   }
-
-  return recordsToLlmMessages(records, {
-    toolContent: (record) =>
-      compacted.has(record.id)
-        ? stubFor(record)
-        : toolContentForModel(record.content, record.meta),
+  return compactToolHistory(recordsToLlmMessages(records), {
+    budgetChars,
+    compactableTools: STALE_DUMP_TOOLS,
+    stub: (toolName, oldChars, toolCallId) =>
+      (toolCallId !== undefined ? stubsByCallId.get(toolCallId) : undefined) ??
+      `[Older schedule output omitted from model context: ${toolName} · ${oldChars} chars. Call ${toolName} again if this content is still needed.]`,
   });
 }
 

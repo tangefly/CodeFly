@@ -22,7 +22,7 @@ import { Button } from "../ui.js";
 
 const EMPTY: ChatMessage[] = [];
 
-type TimelineItem =
+export type TimelineItem =
   | { kind: "message"; message: ChatMessage }
   | {
       kind: "turn";
@@ -32,12 +32,41 @@ type TimelineItem =
     };
 
 /**
+ * Whether the active run needs a standalone pending process row. This covers
+ * the gap between sending a message / starting a model request and the first
+ * visible event (for example, a long provider prefill with no deltas yet).
+ */
+export function shouldShowPendingProcess(input: {
+  busy: boolean;
+  last: TimelineItem | undefined;
+  anchoredLastTurnId: string | null;
+}): boolean {
+  if (!input.busy) return false;
+  const { last } = input;
+  if (
+    last?.kind === "turn" &&
+    last.id !== input.anchoredLastTurnId
+  ) {
+    return false;
+  }
+  if (
+    last?.kind === "message" &&
+    last.message.kind === "assistant" &&
+    last.message.streaming &&
+    last.message.text.trim() !== ""
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Splits the flat message list into turns. Everything the model did between
  * the user's question and its final answer (tool-call steps, tool results,
  * reasoning) becomes one foldable activity group; the final answer — the last
  * assistant message that requested no tools — stays visible.
  */
-function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
+export function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
   const items: TimelineItem[] = [];
   let index = 0;
 
@@ -80,7 +109,21 @@ function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
       );
 
     if (!hasTools && !hasReasoning) {
-      for (const entry of run) items.push({ kind: "message", message: entry });
+      for (const entry of run) {
+        // The server creates an empty streaming assistant record before the
+        // model request. Do not render it as an invisible bubble: the pending
+        // process row covers this prefill gap instead.
+        if (
+          entry.kind === "assistant" &&
+          entry.streaming &&
+          entry.text.trim() === "" &&
+          !entry.reasoning?.trim() &&
+          !entry.toolCalls?.length
+        ) {
+          continue;
+        }
+        items.push({ kind: "message", message: entry });
+      }
       continue;
     }
 
@@ -351,6 +394,15 @@ export function AgentTimeline({
               </div>
             ),
           )}
+          {shouldShowPendingProcess({
+            busy,
+            last: timeline[timeline.length - 1],
+            anchoredLastTurnId: busyAnchor.current?.lastTurnId ?? null,
+          }) ? (
+            <div key="pending-process" className="flex flex-col gap-2">
+              <TurnActivity messages={[]} busy />
+            </div>
+          ) : null}
         </div>
       )}
       </div>

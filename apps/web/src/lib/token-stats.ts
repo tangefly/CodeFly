@@ -87,11 +87,15 @@ export function computeSessionCost(messages: ChatMessage[]): SessionCost[] {
   }));
 }
 
-/** Session costs are shown in whole cents, e.g. `¥0.00`. */
+/**
+ * Session costs use cents, e.g. `¥3.14`; tiny non-zero totals keep four
+ * decimals instead of rounding down to a misleading `¥0.00`.
+ */
 export function formatCost(amount: number, currency: string): string {
   const symbol =
     currency === "CNY" ? "¥" : currency === "USD" ? "$" : `${currency} `;
-  return `${symbol}${amount.toFixed(2)}`;
+  const digits = amount > 0 && amount < 0.01 ? 4 : 2;
+  return `${symbol}${amount.toFixed(digits)}`;
 }
 
 /** Aggregates provider-reported usage across all assistant messages. */

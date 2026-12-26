@@ -9,13 +9,15 @@ import type {
   PaperSession,
 } from "@codefly/protocol";
 import type { AuditLog } from "../src/audit/log.js";
-import type {
-  LlmChatMessage,
-  LlmClientLike,
-  LlmCompleteResult,
-  LlmStreamResult,
-  LlmToolDefinition,
-  StreamChatOptions,
+import { PRUNE_MARKER } from "../src/llm/history-budget.js";
+import {
+  LlmError,
+  type LlmChatMessage,
+  type LlmClientLike,
+  type LlmCompleteResult,
+  type LlmStreamResult,
+  type LlmToolDefinition,
+  type StreamChatOptions,
 } from "../src/llm/client.js";
 import {
   LlmConfigStore,
@@ -51,6 +53,8 @@ class FakePaperClient implements LlmClientLike {
   calls: LlmChatMessage[][] = [];
   configs: LlmInternalConfig[] = [];
   toolSets: LlmToolDefinition[][] = [];
+  overflowOnce = false;
+  private overflowed = false;
   private count = 0;
 
   async streamChat(
@@ -63,6 +67,10 @@ class FakePaperClient implements LlmClientLike {
     this.configs.push(_config);
     this.calls.push(messages);
     this.toolSets.push(options?.tools ?? []);
+    if (this.overflowOnce && !this.overflowed) {
+      this.overflowed = true;
+      throw new LlmError("LLM_CONTEXT_EXCEEDED", "context length exceeded");
+    }
     if (this.count === 0) {
       this.count += 1;
       onDelta("adding");
@@ -289,5 +297,134 @@ describe("PaperService", () => {
     const toolResult = client.calls[1]?.find((message) => message.role === "tool");
     expect(String(toolResult?.content)).toContain("A Test Paper about Retrieval");
     expect(auditEvents.some((event) => event.type === "paper.run")).toBe(true);
+  });
+
+  it("compacts a stale tool result from the previous turn on the next request", async () => {
+    const long = "x".repeat(200_000);
+    await messages.appendMany(session.id, [
+      {
+        id: "m_u1",
+        sessionId: session.id,
+        role: "user",
+        content: "search first",
+        status: "complete",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: "m_a1",
+        sessionId: session.id,
+        role: "assistant",
+        content: "",
+        status: "complete",
+        model: "test-model",
+        toolCalls: [
+          { id: "c_prev", name: "web_search", arguments: '{"query":"x"}' },
+        ],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: "m_t1",
+        sessionId: session.id,
+        role: "tool",
+        content: long,
+        status: "complete",
+        toolCallId: "c_prev",
+        toolName: "web_search",
+        toolArguments: '{"query":"x"}',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: "m_a2",
+        sessionId: session.id,
+        role: "assistant",
+        content: "previous answer",
+        status: "complete",
+        model: "test-model",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+
+    await service.run(session, "next question", new AbortController().signal, () =>
+      undefined,
+    );
+
+    const firstCall = client.calls[0]!;
+    const tool = firstCall.find((message) => message.role === "tool");
+    // The 200K previous-turn result is no longer sent verbatim: middle-pruning
+    // alone already brings it under the 100K budget.
+    expect(String(tool?.content)).toContain(PRUNE_MARKER);
+    expect(tool?.content).not.toBe(long);
+    // The persisted UI record keeps the full original output.
+    expect(messages.list(session.id).find((record) => record.id === "m_t1")?.content).toBe(
+      long,
+    );
+  });
+
+  it("retries once with forced compaction after a context-window rejection", async () => {
+    const prev = "y".repeat(20_000);
+    await messages.appendMany(session.id, [
+      {
+        id: "m_u1",
+        sessionId: session.id,
+        role: "user",
+        content: "search",
+        status: "complete",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: "m_a1",
+        sessionId: session.id,
+        role: "assistant",
+        content: "",
+        status: "complete",
+        model: "test-model",
+        toolCalls: [
+          { id: "c_prev", name: "web_search", arguments: '{"query":"x"}' },
+        ],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: "m_t1",
+        sessionId: session.id,
+        role: "tool",
+        content: prev,
+        status: "complete",
+        toolCallId: "c_prev",
+        toolName: "web_search",
+        toolArguments: '{"query":"x"}',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: "m_a2",
+        sessionId: session.id,
+        role: "assistant",
+        content: "previous answer",
+        status: "complete",
+        model: "test-model",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    client.overflowOnce = true;
+    const events: AgentEvent[] = [];
+
+    await service.run(session, "continue", new AbortController().signal, (event) =>
+      events.push(event),
+    );
+
+    expect(client.calls.length).toBeGreaterThanOrEqual(2);
+    const firstTool = client.calls[0]!.find((message) => message.role === "tool");
+    expect(firstTool?.content).toBe(prev);
+    const retriedTool = client.calls[1]!.find((message) => message.role === "tool");
+    expect(String(retriedTool?.content)).toContain("Older tool output omitted");
+    expect(events.some((event) => event.type === "agent.error")).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: "agent.done" });
   });
 });

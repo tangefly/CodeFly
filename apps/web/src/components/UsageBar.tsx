@@ -238,19 +238,23 @@ export function UsageBar({
               <span
                 key={cost.currency}
                 className="text-foreground/70"
-                title="按每次请求完成时所用模型的定价累计；思考 token 已含在输出中，缓存与空闲时段折扣会自动应用"
+                title="按每次请求发起时的模型定价与空闲时段累计；思考 token 已含在输出中，缓存价自动应用"
               >
                 {formatCost(cost.amount, cost.currency)}
               </span>
             ))}
           </span>
         ) : null}
-        {conversationSize.messages > 0 ? (
+        {contextUsed > 0 ? (
           <span
             className="text-foreground/70"
-            title={`当前会话 ${conversationSize.messages} 条消息，共 ${conversationSize.chars} 字符；tokens 按字符数估算，仅供参考`}
+            title={
+              sessionUsage.contextTokens !== null
+                ? `${sessionUsage.contextTokens} tokens（最近一次请求实际发送的上下文，含系统提示词、工具定义、历史消息与缓存命中）`
+                : `当前会话 ${conversationSize.messages} 条消息，共 ${conversationSize.chars} 字符；尚无实际请求统计，tokens 按字符数估算`
+            }
           >
-            上下文 {formatTokens(conversationSize.tokens)} tok
+            上下文 {formatTokens(contextUsed)} tok
           </span>
         ) : null}
         {sessionUsage.promptTokens > 0 ? (

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DEEPSEEK_FLASH_PRICING } from "@codefly/protocol";
+import {
+  DEEPSEEK_FLASH_PRICING,
+  DEEPSEEK_V4_PRO_PRICING,
+} from "@codefly/protocol";
 import { computeMessageCost, isPeakTime } from "../src/llm/pricing.js";
 
 describe("isPeakTime", () => {
@@ -56,6 +59,22 @@ describe("computeMessageCost", () => {
     });
     expect(computeMessageCost(DEEPSEEK_FLASH_PRICING, usage, offPeak)).toEqual({
       amount: 4.02,
+      currency: "CNY",
+    });
+  });
+
+  it("prices DeepSeek V4 Pro with peak/off-peak and cache rates", () => {
+    const usage = {
+      promptTokens: 1_000_000,
+      cachedTokens: 1_000_000,
+      completionTokens: 1_000_000,
+    };
+    expect(computeMessageCost(DEEPSEEK_V4_PRO_PRICING, usage, peak)).toEqual({
+      amount: 27.3,
+      currency: "CNY",
+    });
+    expect(computeMessageCost(DEEPSEEK_V4_PRO_PRICING, usage, offPeak)).toEqual({
+      amount: 13.65,
       currency: "CNY",
     });
   });

@@ -398,6 +398,13 @@ describe("LlmConfigStore", () => {
     const reasoningStore = new LlmConfigStore(file);
     await reasoningStore.init();
     expect(reasoningStore.getInternal().model).toBe("deepseek-v4-pro");
+    expect(reasoningStore.getInternal().pricing).toMatchObject({
+      inputPerMillion: 9,
+      outputPerMillion: 27,
+      cachedInputPerMillion: 0.3,
+      offPeakMultiplier: 0.5,
+      schedule: "deepseek-cn",
+    });
   });
 
   it("migrates the legacy flat config into a saved profile", async () => {

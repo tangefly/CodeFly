@@ -86,6 +86,12 @@ describe("TurnActivity completed disclosure", () => {
     expect(html).not.toContain("工作过程");
   });
 
+  it("renders the running process row while waiting for the first model output", () => {
+    const html = renderActivity([], undefined, true);
+    expect(html).toContain("工作过程");
+    expect(html).toContain("正在等待模型响应");
+  });
+
   it("does not treat a recoverable tool error as a failed turn", () => {
     const html = renderActivity(
       [{ ...toolMessage, status: "error", content: "failed" }],

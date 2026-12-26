@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessageRecord } from "@codefly/protocol";
 import { toolContentForModel } from "../src/llm/tool-loop.js";
+import { PRUNE_MARKER } from "../src/llm/history-budget.js";
 import { scheduleHistoryForModel } from "../src/schedule/service.js";
 
 function record(
@@ -156,11 +157,11 @@ describe("scheduleHistoryForModel", () => {
     const tools = messages.filter((message) => message.role === "tool");
     expect(tools).toHaveLength(4);
     const stubbed = tools.filter((message) =>
-      String(message.content).includes("omitted from model context"),
+      String(message.content).includes("Older schedule output omitted"),
     );
     expect(stubbed).toHaveLength(2);
-    expect(tools[2]?.content).toBe(long);
-    expect(tools[3]?.content).toBe(long);
+    expect(String(tools[2]?.content)).toContain(PRUNE_MARKER);
+    expect(String(tools[3]?.content)).toContain(PRUNE_MARKER);
   });
 
   it("never stubs the current turn's dumps", () => {
@@ -189,8 +190,9 @@ describe("scheduleHistoryForModel", () => {
     const messages = scheduleHistoryForModel(records, 3_000);
     const tools = messages.filter((message) => message.role === "tool");
     expect(tools).toHaveLength(2);
-    // The prior turn's stale dump is stubbed; the current turn's stays.
-    expect(String(tools[0]?.content)).toContain("omitted from model context");
-    expect(tools[1]?.content).toBe(long);
+    // The prior turn's stale dump is stubbed; the current turn's stays
+    // available (middle-pruned because it exceeds the per-result threshold).
+    expect(String(tools[0]?.content)).toContain("Older schedule output omitted");
+    expect(String(tools[1]?.content)).toContain(PRUNE_MARKER);
   });
 });

@@ -1085,6 +1085,19 @@ export const DEEPSEEK_FLASH_PRICING: ModelPricing = {
   schedule: "deepseek-cn",
 };
 
+/**
+ * DeepSeek V4 Pro peak rates (CNY per million tokens); off-peak is half.
+ * Peak windows match {@link DEEPSEEK_FLASH_PRICING}.
+ */
+export const DEEPSEEK_V4_PRO_PRICING: ModelPricing = {
+  currency: "CNY",
+  inputPerMillion: 9,
+  outputPerMillion: 27,
+  cachedInputPerMillion: 0.3,
+  offPeakMultiplier: 0.5,
+  schedule: "deepseek-cn",
+};
+
 /** Pricing shipped with the provider catalog, keyed by provider and model. */
 export const PRESET_MODEL_PRICING: Record<
   string,
@@ -1092,6 +1105,7 @@ export const PRESET_MODEL_PRICING: Record<
 > = {
   deepseek: {
     "deepseek-flash": DEEPSEEK_FLASH_PRICING,
+    "deepseek-v4-pro": DEEPSEEK_V4_PRO_PRICING,
   },
 };
 

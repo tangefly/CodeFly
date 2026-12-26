@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessageRecord } from "@codefly/protocol";
+import { PRUNE_MARKER } from "../src/llm/history-budget.js";
 import { paperHistoryForModel } from "../src/paper/service.js";
 
 function record(
@@ -113,10 +114,12 @@ describe("paperHistoryForModel", () => {
     const tools = messages.filter((message) => message.role === "tool");
     expect(tools).toHaveLength(4);
     const stubbed = tools.filter((message) =>
-      String(message.content).includes("omitted from model context"),
+      String(message.content).includes("Older tool output omitted"),
     );
     expect(stubbed).toHaveLength(2);
-    expect(tools[2]?.content).toBe(long);
-    expect(tools[3]?.content).toBe(long);
+    // The two newest remain available, but oversized bodies were middle-pruned.
+    expect(String(tools[2]?.content)).toContain(PRUNE_MARKER);
+    expect(String(tools[3]?.content)).toContain(PRUNE_MARKER);
+    expect(String(tools[2]?.content).length).toBeLessThan(long.length);
   });
 });
