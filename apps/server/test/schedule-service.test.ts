@@ -150,7 +150,6 @@ describe("ScheduleService", () => {
         ask: async () => ({ answers: [], outcome: "skipped" as const }),
       },
       maxSteps: 10,
-      historyBudgetChars: 60_000,
     });
   });
 

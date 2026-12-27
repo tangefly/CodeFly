@@ -11,9 +11,10 @@ import type { LlmChatMessage, LlmClientLike } from "../llm/client.js";
 import type { LlmConfigStore } from "../llm/config-store.js";
 import type { MessageStore } from "../llm/messages.js";
 import {
-  compactToolHistory,
-  resolveHistoryBudgetChars,
+  compactHistory,
+  resolveHistoryBudgetTokens,
 } from "../llm/history-budget.js";
+import { estimateToolDefinitionsTokens } from "../llm/tokens.js";
 import { loadPromptFile } from "../prompt-file.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
 import type { SteerInboxLike } from "../llm/steer-inbox.js";
@@ -46,7 +47,6 @@ export interface PaperServiceDeps {
   steerInbox?: SteerInboxLike;
   maxSteps: number;
   maxReadChars: number;
-  historyBudgetChars: number;
 }
 
 /** Read-only paper tools may run concurrently; library writes stay ordered. */
@@ -115,12 +115,12 @@ export class PaperService {
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
-    const historyBudgetChars = resolveHistoryBudgetChars({
-      configuredChars: this.deps.historyBudgetChars,
+    const toolDefinitions = this.deps.tools.definitions();
+    const historyBudgetTokens = resolveHistoryBudgetTokens({
       contextWindow: config.contextWindow,
       maxTokens: config.maxTokens,
+      overheadTokens: estimateToolDefinitionsTokens(toolDefinitions),
     });
-    const toolDefinitions = this.deps.tools.definitions();
     const prior = this.deps.messages.list(session.id);
     const contextMessages = [
       runtimeContextMessage(
@@ -148,8 +148,9 @@ export class PaperService {
         compactHistory: (messages, options) =>
           compactPaperHistory(
             messages,
-            historyBudgetChars,
+            historyBudgetTokens,
             options?.aggressive === true,
+            options?.pinnedPrefix ?? 0,
           ),
         isParallelTool: (name) => READ_ONLY_PAPER_TOOLS.has(name),
         executeTool: (call, context) =>
@@ -264,30 +265,31 @@ ${contextLines.length > 0 ? contextLines.join("\n") : "- (empty — add papers w
 }
 
 /**
- * Keeps the model-facing conversation within the paper history budget by
- * replacing stale tool results with short stubs. Applied before every model
- * request so long tool-calling turns stay bounded and crossing a turn boundary
- * does not suddenly rewrite a whole turn's history. UI records are untouched.
+ * Keeps the model-facing paper conversation within the model-derived token
+ * budget using progressive compaction. UI records are untouched.
  */
 export function compactPaperHistory(
   messages: LlmChatMessage[],
-  budgetChars: number,
+  budgetTokens: number,
   aggressive = false,
+  pinnedPrefix = 0,
 ): LlmChatMessage[] {
-  return compactToolHistory(messages, {
-    budgetChars,
+  return compactHistory(messages, {
+    budgetTokens,
     compactableTools: PAPER_COMPACTABLE_TOOLS,
-    ...(aggressive ? { keepRecent: 0, force: true } : {}),
+    pinnedPrefix,
+    ...(aggressive ? { force: true } : {}),
   });
 }
 
 /**
  * Converts persisted records and applies the same budget, preserving the
- * paper-specific stub text (title and page range) for older reads.
+ * paper-specific stub text (title and page range) when a read is reduced to
+ * its minimal form.
  */
 export function paperHistoryForModel(
   records: ChatMessageRecord[],
-  budgetChars: number,
+  budgetTokens: number,
 ): ReturnType<typeof recordsToLlmMessages> {
   const stubsByCallId = new Map<string, string>();
   for (const record of records) {
@@ -295,8 +297,8 @@ export function paperHistoryForModel(
       stubsByCallId.set(record.toolCallId, stubFor(record));
     }
   }
-  return compactToolHistory(recordsToLlmMessages(records), {
-    budgetChars,
+  return compactHistory(recordsToLlmMessages(records), {
+    budgetTokens,
     compactableTools: PAPER_COMPACTABLE_TOOLS,
     stub: (toolName, oldChars, toolCallId) =>
       (toolCallId !== undefined ? stubsByCallId.get(toolCallId) : undefined) ??

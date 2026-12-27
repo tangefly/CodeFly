@@ -13,9 +13,10 @@ import type { FileVersionStore } from "../fs/file-versions.js";
 import type { QuestionService } from "../interaction/questions.js";
 import type { LlmChatMessage, LlmClientLike } from "../llm/client.js";
 import {
-  compactToolHistory,
-  resolveHistoryBudgetChars,
+  compactHistory,
+  resolveHistoryBudgetTokens,
 } from "../llm/history-budget.js";
+import { estimateToolDefinitionsTokens } from "../llm/tokens.js";
 import {
   recordsToLlmMessages,
   runToolLoop,
@@ -54,13 +55,15 @@ const AGENT_COMPACTABLE_TOOLS = new Set<string>([
 
 export function compactAgentHistory(
   messages: LlmChatMessage[],
-  budgetChars: number,
+  budgetTokens: number,
   aggressive = false,
+  pinnedPrefix = 0,
 ): LlmChatMessage[] {
-  return compactToolHistory(messages, {
-    budgetChars,
+  return compactHistory(messages, {
+    budgetTokens,
     compactableTools: AGENT_COMPACTABLE_TOOLS,
-    ...(aggressive ? { keepRecent: 0, force: true } : {}),
+    pinnedPrefix,
+    ...(aggressive ? { force: true } : {}),
   });
 }
 
@@ -134,13 +137,14 @@ export class AgentService {
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
-    const historyBudgetChars = resolveHistoryBudgetChars({
-      contextWindow: config.contextWindow,
-      maxTokens: config.maxTokens,
-    });
     const settings = this.deps.agentConfig.getInternal();
     const toolDefinitions = this.deps.tools.definitions(settings.enabledTools, {
       session,
+    });
+    const historyBudgetTokens = resolveHistoryBudgetTokens({
+      contextWindow: config.contextWindow,
+      maxTokens: config.maxTokens,
+      overheadTokens: estimateToolDefinitionsTokens(toolDefinitions),
     });
     const exposedTools = toolDefinitions
       .map((definition) => definition.function.name)
@@ -171,8 +175,9 @@ export class AgentService {
         compactHistory: (messages, options) =>
           compactAgentHistory(
             messages,
-            historyBudgetChars,
+            historyBudgetTokens,
             options?.aggressive === true,
+            options?.pinnedPrefix ?? 0,
           ),
         isParallelTool: (name) =>
           exposedToolSet.has(name) && READ_ONLY_TOOL_NAMES.has(name),

@@ -19,8 +19,10 @@ import {
 import { messageContent } from "./content.js";
 import { withContextBreakdown } from "./context-usage.js";
 import type { LlmInternalConfig } from "./config-store.js";
+import { resolveHistoryBudgetTokens } from "./history-budget.js";
 import type { MessageStore } from "./messages.js";
 import { computeMessageCost } from "./pricing.js";
+import { truncateTextToTokens } from "./tokens.js";
 import type { RunKind, SessionRunLock } from "./run-lock.js";
 import type { SteerInboxLike } from "./steer-inbox.js";
 import type { ToolResult } from "../agent/tools.js";
@@ -57,7 +59,7 @@ export interface ToolLoopProfile {
    */
   compactHistory?: (
     messages: LlmChatMessage[],
-    options?: { aggressive?: boolean },
+    options?: { aggressive?: boolean; pinnedPrefix?: number },
   ) => LlmChatMessage[];
   /** Read-only tools may run concurrently; writes stay ordered. */
   isParallelTool: (name: string) => boolean;
@@ -118,6 +120,8 @@ export async function runToolLoop(
     ...(profile.contextMessages ?? []),
     ...profile.priorMessages,
   ];
+  // System prompt plus ephemeral context messages stay untouched by compaction.
+  const pinnedPrefix = 1 + (profile.contextMessages?.length ?? 0);
 
   /**
    * Move steering messages queued since the last drain into the conversation.
@@ -177,9 +181,12 @@ export async function runToolLoop(
       // Messages steered in during the previous step or its tools join the
       // conversation before the next model request.
       deliverSteers();
-      if (profile.compactHistory) {
-        conversation = profile.compactHistory(conversation);
-      }
+      // Compaction returns a provider-facing copy; the full conversation is
+      // kept intact so later steps can re-compact from original content and
+      // earlier results never accumulate irreversible damage.
+      let requestConversation = profile.compactHistory
+        ? profile.compactHistory(conversation, { pinnedPrefix })
+        : conversation;
 
       const stepNow = new Date().toISOString();
       const assistantMessage: ChatMessageRecord = {
@@ -226,7 +233,7 @@ export async function runToolLoop(
           try {
             result = await profile.client.streamChat(
               profile.config,
-              conversation,
+              requestConversation,
               (delta) => {
                 contentSoFar += delta;
                 emit({
@@ -266,9 +273,10 @@ export async function runToolLoop(
             ) {
               const compacted = profile.compactHistory(conversation, {
                 aggressive: true,
+                pinnedPrefix,
               });
               if (compacted !== conversation) {
-                conversation = compacted;
+                requestConversation = compacted;
                 continue;
               }
             }
@@ -342,7 +350,7 @@ export async function runToolLoop(
 
       const usage = withContextBreakdown(
         result.usage,
-        conversation,
+        requestConversation,
         profile.toolDefinitions,
       );
       const cost = computeMessageCost(
@@ -575,11 +583,20 @@ async function runToolCalls(
     for (const entry of entries) executed.push(await execute(entry));
   }
 
+  const maxResultTokens = Math.max(
+    1,
+    Math.floor(
+      resolveHistoryBudgetTokens({
+        contextWindow: profile.config.contextWindow,
+        maxTokens: profile.config.maxTokens,
+      }) * SINGLE_RESULT_BUDGET_RATIO,
+    ),
+  );
   const outcomes: ToolRunOutcome[] = [];
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index]!;
     const outcome = executed[index]!;
-    const bounded = boundToolContent(outcome.result.content);
+    const bounded = boundToolContent(outcome.result.content, maxResultTokens);
     const meta = {
       ...outcome.result.meta,
       durationMs: outcome.durationMs,
@@ -764,20 +781,24 @@ export function toolContentForModel(
   return content;
 }
 
-/** Last-line bound applied to every tool result before it reaches the model. */
-const MAX_TOOL_RESULT_CHARS = 40_000;
+/** Single tool results may consume at most this share of the context budget. */
+const SINGLE_RESULT_BUDGET_RATIO = 0.1;
 
-function boundToolContent(content: string): {
-  content: string;
-  truncated: boolean;
-} {
-  if (content.length <= MAX_TOOL_RESULT_CHARS) {
-    return { content, truncated: false };
-  }
-  const head = content.slice(0, 8_000);
-  const tail = content.slice(-(MAX_TOOL_RESULT_CHARS - 8_000 - 200));
-  return {
-    content: `${head}\n\n[... ${content.length - head.length - tail.length} characters omitted; showing the beginning and end ...]\n\n${tail}`,
-    truncated: true,
-  };
+/**
+ * Last-line bound applied to every tool result before it is persisted. The
+ * allowed size scales with the routed model's context budget instead of a
+ * fixed character count, so small-window models stay safe while large-window
+ * models keep more output.
+ */
+function boundToolContent(
+  content: string,
+  maxTokens: number,
+): { content: string; truncated: boolean } {
+  const truncated = truncateTextToTokens(
+    content,
+    maxTokens,
+    "\n\n[... output omitted from model context; showing the beginning and end ...]\n\n",
+  );
+  if (truncated === null) return { content, truncated: false };
+  return { content: truncated.text, truncated: true };
 }

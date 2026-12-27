@@ -87,7 +87,6 @@ export const config = {
     maxWriteBytes: 5 * 1024 * 1024,
   },
   llm: {
-    maxHistoryMessages: 500,
     defaultTimeoutMs: 120_000,
     maxTimeoutMs: 600_000,
     testMaxTokens: 32,
@@ -112,11 +111,6 @@ export const config = {
       60_000,
     ),
     maxReadChars: num(process.env.CODEFLY_PAPER_MAX_READ_CHARS, 20_000),
-    /** Characters of paper text kept in the model context per request. */
-    historyBudgetChars: num(
-      process.env.CODEFLY_PAPER_HISTORY_BUDGET_CHARS,
-      160_000,
-    ),
     maxSteps: num(process.env.CODEFLY_PAPER_MAX_STEPS, 80),
     downloadTimeoutMs: num(
       process.env.CODEFLY_PAPER_DOWNLOAD_TIMEOUT_MS,
@@ -125,11 +119,6 @@ export const config = {
   },
   schedule: {
     maxSteps: num(process.env.CODEFLY_SCHEDULE_MAX_STEPS, 80),
-    /** Characters of schedule tool output kept in the model context per request. */
-    historyBudgetChars: num(
-      process.env.CODEFLY_SCHEDULE_HISTORY_BUDGET_CHARS,
-      60_000,
-    ),
   },
 } as const;
 

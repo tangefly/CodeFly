@@ -87,7 +87,7 @@ describe("scheduleHistoryForModel", () => {
     ).toBe("已生成计划");
   });
 
-  it("compacts older plan dumps once over budget", () => {
+  it("compresses older plan dumps once over budget", () => {
     const long = "x".repeat(10_000);
     const records = [
       record("u1", "user", "排一下这周"),
@@ -127,13 +127,40 @@ describe("scheduleHistoryForModel", () => {
     const messages = scheduleHistoryForModel(records, 2_000);
     const tools = messages.filter((message) => message.role === "tool");
     expect(tools).toHaveLength(2);
-    expect(String(tools[0]?.content)).toContain("omitted from model context");
-    expect(String(tools[0]?.content)).toContain("plan_schedule");
-    expect(String(tools[0]?.content)).toContain("2026-11-16~2026-11-22");
+    expect(String(tools[0]?.content)).toContain(PRUNE_MARKER);
+    expect(String(tools[0]?.content).length).toBeLessThan(long.length);
     expect(tools[1]?.content).toBe("最新计划");
   });
 
-  it("keeps the two most recent dumps within a single long turn", () => {
+  it("uses the schedule-specific stub when a dump must be minimized", () => {
+    const long = "x".repeat(10_000);
+    const records = [
+      record("u1", "user", "排一下这周"),
+      record("a1", "assistant", "", {
+        toolCalls: [
+          { id: "c1", name: "plan_schedule", arguments: "{}" },
+        ],
+      }),
+      record("t1", "tool", long, {
+        toolCallId: "c1",
+        toolName: "plan_schedule",
+        meta: {
+          kind: "schedule",
+          rangeStart: "2026-11-16",
+          rangeEnd: "2026-11-22",
+        },
+      }),
+      record("a2", "assistant", "总结"),
+    ];
+
+    const messages = scheduleHistoryForModel(records, 40);
+    const tool = messages.find((message) => message.role === "tool");
+    expect(String(tool?.content)).toContain("omitted from model context");
+    expect(String(tool?.content)).toContain("plan_schedule");
+    expect(String(tool?.content)).toContain("2026-11-16~2026-11-22");
+  });
+
+  it("compresses oldest dumps most within a single long turn", () => {
     const long = "y".repeat(10_000);
     const records: ChatMessageRecord[] = [
       record("u1", "user", "连续排期"),
@@ -153,18 +180,18 @@ describe("scheduleHistoryForModel", () => {
     }
     records.push(record("final", "assistant", "done"));
 
-    const messages = scheduleHistoryForModel(records, 3_000);
+    const messages = scheduleHistoryForModel(records, 6_000);
     const tools = messages.filter((message) => message.role === "tool");
     expect(tools).toHaveLength(4);
-    const stubbed = tools.filter((message) =>
-      String(message.content).includes("Older schedule output omitted"),
+    const lengths = tools.map((tool) =>
+      Array.from(String(tool.content)).length,
     );
-    expect(stubbed).toHaveLength(2);
-    expect(String(tools[2]?.content)).toContain(PRUNE_MARKER);
-    expect(String(tools[3]?.content)).toContain(PRUNE_MARKER);
+    expect(lengths[0]).toBeLessThan(lengths[3]!);
+    expect(String(tools[0]?.content)).toContain(PRUNE_MARKER);
+    expect(tools[3]?.content).toBe(long);
   });
 
-  it("never stubs the current turn's dumps", () => {
+  it("keeps current-turn dumps at least as detailed as prior-turn dumps", () => {
     const long = "z".repeat(10_000);
     const records = [
       record("u1", "user", "排期"),
@@ -187,12 +214,13 @@ describe("scheduleHistoryForModel", () => {
       record("a4", "assistant", "done"),
     ];
 
-    const messages = scheduleHistoryForModel(records, 3_000);
+    const messages = scheduleHistoryForModel(records, 2_000);
     const tools = messages.filter((message) => message.role === "tool");
     expect(tools).toHaveLength(2);
-    // The prior turn's stale dump is stubbed; the current turn's stays
-    // available (middle-pruned because it exceeds the per-result threshold).
-    expect(String(tools[0]?.content)).toContain("Older schedule output omitted");
-    expect(String(tools[1]?.content)).toContain(PRUNE_MARKER);
+    const prior = String(tools[0]?.content);
+    const current = String(tools[1]?.content);
+    expect(prior.length).toBeLessThanOrEqual(current.length);
+    expect(prior).toContain("omitted from model context");
+    expect(current).toContain(PRUNE_MARKER);
   });
 });

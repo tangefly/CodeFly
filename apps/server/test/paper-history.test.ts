@@ -43,7 +43,7 @@ describe("paperHistoryForModel", () => {
     expect(tool?.content).toBe("full paper text");
   });
 
-  it("compacts older paper reads once over budget", () => {
+  it("compresses older paper reads once over budget", () => {
     const long = "x".repeat(10_000);
     const records = [
       record("u1", "user", "read paper one"),
@@ -80,12 +80,41 @@ describe("paperHistoryForModel", () => {
     const messages = paperHistoryForModel(records, 2_000);
     const tools = messages.filter((message) => message.role === "tool");
     expect(tools).toHaveLength(2);
-    expect(String(tools[0]?.content)).toContain("omitted from model context");
-    expect(String(tools[0]?.content)).toContain("Paper One");
+    expect(String(tools[0]?.content)).toContain(PRUNE_MARKER);
+    expect(String(tools[0]?.content).length).toBeLessThan(long.length);
     expect(tools[1]?.content).toBe("recent text");
   });
 
-  it("keeps the two most recent reads within a single long turn", () => {
+  it("uses the paper-specific stub when a read must be minimized", () => {
+    const long = "x".repeat(10_000);
+    const records = [
+      record("u1", "user", "read paper one"),
+      record("a1", "assistant", "", {
+        toolCalls: [
+          { id: "c1", name: "paper_read", arguments: '{"paper_id":"p_1"}' },
+        ],
+      }),
+      record("t1", "tool", long, {
+        toolCallId: "c1",
+        toolName: "paper_read",
+        meta: {
+          kind: "paper",
+          paperId: "p_1",
+          paperTitle: "Paper One",
+          pageRange: "1-5",
+        },
+      }),
+      record("a2", "assistant", "done"),
+    ];
+
+    const messages = paperHistoryForModel(records, 40);
+    const tool = messages.find((message) => message.role === "tool");
+    expect(String(tool?.content)).toContain("omitted from model context");
+    expect(String(tool?.content)).toContain("Paper One");
+    expect(String(tool?.content)).toContain("pages 1-5");
+  });
+
+  it("compresses oldest reads most within a single long turn", () => {
     const long = "y".repeat(10_000);
     const records: ChatMessageRecord[] = [
       record("u1", "user", "read several papers"),
@@ -110,16 +139,16 @@ describe("paperHistoryForModel", () => {
     }
     records.push(record("final", "assistant", "done"));
 
-    const messages = paperHistoryForModel(records, 3_000);
+    const messages = paperHistoryForModel(records, 6_000);
     const tools = messages.filter((message) => message.role === "tool");
     expect(tools).toHaveLength(4);
-    const stubbed = tools.filter((message) =>
-      String(message.content).includes("Older tool output omitted"),
+    const lengths = tools.map((tool) =>
+      Array.from(String(tool.content)).length,
     );
-    expect(stubbed).toHaveLength(2);
-    // The two newest remain available, but oversized bodies were middle-pruned.
-    expect(String(tools[2]?.content)).toContain(PRUNE_MARKER);
-    expect(String(tools[3]?.content)).toContain(PRUNE_MARKER);
-    expect(String(tools[2]?.content).length).toBeLessThan(long.length);
+    expect(lengths[0]).toBeLessThan(lengths[3]!);
+    expect(String(tools[0]?.content)).toContain(PRUNE_MARKER);
+    // The newest read stays in the protected working tail when older reads
+    // can absorb the reduction.
+    expect(tools[3]?.content).toBe(long);
   });
 });

@@ -57,6 +57,8 @@ import { MODE_LABEL, uid } from "./utils.js";
 interface BaseMessage {
   id: string;
   createdAt: number;
+  /** Last server update; for finished steps this is the completion time. */
+  updatedAt?: number;
 }
 
 export interface UserMessage extends BaseMessage {
@@ -525,6 +527,8 @@ function systemMessage(text: string): SystemMessage {
 function storedToUi(record: ChatMessageRecord, live = false): ChatMessage | null {
   const parsed = Date.parse(record.createdAt);
   const createdAt = Number.isNaN(parsed) ? Date.now() : parsed;
+  const parsedUpdated = Date.parse(record.updatedAt);
+  const updatedAt = Number.isNaN(parsedUpdated) ? createdAt : parsedUpdated;
   if (record.role === "user") {
     return {
       id: record.id,
@@ -532,6 +536,7 @@ function storedToUi(record: ChatMessageRecord, live = false): ChatMessage | null
       text: record.content,
       images: record.images,
       createdAt,
+      updatedAt,
     };
   }
   if (record.role === "assistant") {
@@ -551,6 +556,7 @@ function storedToUi(record: ChatMessageRecord, live = false): ChatMessage | null
       firstTokenMs: record.firstTokenMs,
       toolCalls: record.toolCalls,
       createdAt,
+      updatedAt,
     };
   }
   if (record.role === "tool") {
@@ -572,6 +578,7 @@ function storedToUi(record: ChatMessageRecord, live = false): ChatMessage | null
       status,
       meta: record.meta,
       createdAt,
+      updatedAt,
     };
   }
   return null;

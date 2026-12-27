@@ -1,241 +1,366 @@
+import { DEFAULT_CONTEXT_WINDOW } from "@codefly/protocol";
 import type { LlmChatMessage } from "./client.js";
+import { estimateMessageTokens } from "./tokens.js";
 
 /** Marker inserted where a tool result's middle is removed. */
-export const PRUNE_MARKER = "\n\n[... tool output middle omitted from model context ...]\n\n";
+export const PRUNE_MARKER =
+  "\n\n[... tool output middle omitted from model context ...]\n\n";
+const TEXT_PRUNE_MARKER =
+  "\n\n[... earlier message omitted from model context ...]\n\n";
+const TEXT_MINIMAL = "[Earlier message omitted from model context.]";
 
-/** Defaults follow the deepseek-harness tool-result pruner. */
-export const DEFAULT_PRUNE_THRESHOLD_CHARS = 8_192;
-export const DEFAULT_PRUNE_HEAD_CHARS = 4_096;
-export const DEFAULT_PRUNE_TAIL_CHARS = 1_024;
-
-/** Reserves modelled after dsh / ZCode auto-compaction policies. */
-export const DEFAULT_OUTPUT_RESERVE_TOKENS = 32_000;
-export const MIN_OUTPUT_RESERVE_TOKENS = 21_000;
-export const OUTPUT_RESERVE_WINDOW_RATIO = 0.08;
-export const DEFAULT_HEADROOM_TOKENS = 13_000;
-export const DEFAULT_THRESHOLD_RATIO = 0.8;
-/**
- * Conservative conversion for the model-derived hard ceiling: Chinese text
- * can be close to one token per character, so assuming 3 chars/token (the
- * UI estimate) would let the derived limit overshoot the real window.
- */
-export const CONSERVATIVE_CHARS_PER_TOKEN = 2;
-export const FALLBACK_HISTORY_BUDGET_CHARS = 160_000;
-
-export interface ToolResultPruneOptions {
-  /** Results with more Unicode code points than this are middle-pruned. */
-  thresholdChars: number;
-  /** Leading code points kept verbatim. */
-  headChars: number;
-  /** Trailing code points kept verbatim. */
-  tailChars: number;
-}
+/** Proportional head/tail split for every compacted message. */
+const HEAD_RATIO = 0.8;
+/** Share of the budget kept untouched as the most recent working tail. */
+const DEFAULT_RETAIN_TAIL_RATIO = 0.16;
+const DEFAULT_THRESHOLD_RATIO = 0.8;
+const DEFAULT_OUTPUT_WINDOW_RATIO = 0.1;
+const DEFAULT_MAX_OUTPUT_WINDOW_RATIO = 0.25;
 
 export interface HistoryBudgetPolicyInput {
-  /** Explicit per-service character budget; clamped to the model ceiling. */
-  configuredChars?: number;
+  /** Model context window in tokens. */
   contextWindow?: number | null;
+  /** Model output limit in tokens, when configured. */
   maxTokens?: number | null;
-  /** Window fraction cap, defaults to 0.8 like dsh. */
+  /** Tokens consumed by request scaffolding outside the message list. */
+  overheadTokens?: number;
+  /** Fraction of the context window that may be filled before compaction. */
   thresholdRatio?: number;
-  /** Extra prompt headroom in tokens beyond the reserved output. */
-  headroomTokens?: number;
+  /** Maximum share of the window reserved for the model's output. */
+  maxOutputWindowRatio?: number;
 }
 
-export interface ToolHistoryCompaction {
-  /** Character budget for the model-facing history (system prompt excluded). */
-  budgetChars: number;
-  /** Tool names whose outputs may be pruned or replaced with stubs. */
-  compactableTools: ReadonlySet<string>;
+export interface HistoryCompactionOptions {
+  /** Estimated token budget for the complete provider request. */
+  budgetTokens: number;
+  /** Tool names whose results may be compacted. */
+  compactableTools?: ReadonlySet<string>;
   /**
-   * Builds the replacement content for an omitted tool result. Defaults to a
-   * generic stub that tells the model the tool name and original size.
+   * Builds the minimal replacement for a fully compacted tool result. Defaults
+   * to a generic stub naming the tool and its original size.
    */
   stub?: (
     toolName: string,
     oldChars: number,
     toolCallId: string | undefined,
   ) => string;
-  /** Tool results shorter than this are never stubbed. Defaults to 1000. */
-  minChars?: number;
+  /** Leading messages (system prompt, ephemeral context) kept untouched. */
+  pinnedPrefix?: number;
   /**
-   * Most recent eligible tool results kept verbatim in the last-resort pass.
-   * Defaults to 2; overflow recovery passes 0.
+   * Fraction of the budget held back as the recent working tail. Messages in
+   * this tail are compressed only after older history reaches its minimal
+   * form. Pass 0 to disable. Defaults to 0.16.
    */
-  keepRecent?: number;
+  retainTailRatio?: number;
   /**
-   * Middle-prune oversized tool results before stubbing older ones. Pass
-   * `null` to disable. Defaults to the dsh-style 8192/4096/1024 budget.
-   */
-  prune?: Partial<ToolResultPruneOptions> | null;
-  /**
-   * Ignore the local budget and reduce every compactable tool result. Used by
-   * overflow recovery after the provider rejected the request, when local
-   * estimation proved unreliable.
+   * Provider rejected the request as context-window exceeded: strip every
+   * optional message down to its minimal form and drop stale turns.
    */
   force?: boolean;
 }
 
-const DEFAULT_MIN_CHARS = 1000;
-const DEFAULT_KEEP_RECENT = 2;
-
-function positiveInt(value: number | undefined): number | undefined {
-  if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined;
+function positiveInt(value: number | null | undefined): number | undefined {
+  if (value === undefined || value === null || !Number.isFinite(value) || value <= 0) {
+    return undefined;
+  }
   return Math.floor(value);
 }
 
-function contentChars(content: LlmChatMessage["content"]): number {
-  if (typeof content === "string") return content.length;
-  if (!Array.isArray(content)) return 0;
-  let chars = 0;
-  for (const part of content) {
-    if (part.type === "text") chars += part.text.length;
+function ratio(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value) || value <= 0 || value >= 1) {
+    return fallback;
   }
-  return chars;
+  return value;
 }
 
-/** Everything the provider receives for one non-system message, in chars. */
-function messageChars(message: LlmChatMessage): number {
-  let chars = contentChars(message.content);
-  chars += message.reasoning_content?.length ?? 0;
-  for (const call of message.tool_calls ?? []) {
-    chars += call.function.name.length + call.function.arguments.length;
-  }
-  return chars;
-}
-
-function hasMediaContent(message: LlmChatMessage): boolean {
-  return (
-    Array.isArray(message.content) &&
-    message.content.some((part) => part.type === "image_url")
+/**
+ * Derives the usable token budget for a request from the routed model's
+ * context window, reserving room for the response and for scaffolding such as
+ * tool definitions. There is no per-mode character limit: the same formula
+ * scales from small local models to 1M-token windows.
+ */
+export function resolveHistoryBudgetTokens(
+  input: HistoryBudgetPolicyInput,
+): number {
+  const window = positiveInt(input.contextWindow) ?? DEFAULT_CONTEXT_WINDOW;
+  const maxOutput =
+    positiveInt(input.maxTokens) ??
+    Math.max(1, Math.floor(window * DEFAULT_OUTPUT_WINDOW_RATIO));
+  const outputReserve = Math.min(
+    maxOutput,
+    Math.max(
+      1,
+      Math.floor(
+        window * ratio(input.maxOutputWindowRatio, DEFAULT_MAX_OUTPUT_WINDOW_RATIO),
+      ),
+    ),
   );
+  const threshold = Math.max(
+    1,
+    Math.floor(window * ratio(input.thresholdRatio, DEFAULT_THRESHOLD_RATIO)),
+  );
+  const overhead = Math.max(0, Math.floor(input.overheadTokens ?? 0));
+  const usable = Math.max(1, window - outputReserve - overhead);
+  return Math.min(threshold, usable);
 }
 
 function defaultStub(toolName: string, oldChars: number): string {
   return `[Older tool output omitted from model context: ${toolName} · ${oldChars} chars. Call ${toolName} again if this content is needed.]`;
 }
 
-function resolvePruneOptions(
-  input: Partial<ToolResultPruneOptions> | null | undefined,
-): ToolResultPruneOptions | null {
-  if (input === null) return null;
-  const thresholdChars =
-    positiveInt(input?.thresholdChars) ?? DEFAULT_PRUNE_THRESHOLD_CHARS;
-  const markerChars = Array.from(PRUNE_MARKER).length;
-  const maxSides = Math.max(0, thresholdChars - markerChars);
-  const headChars = Math.min(
-    Math.max(0, Math.floor(input?.headChars ?? DEFAULT_PRUNE_HEAD_CHARS)),
-    maxSides,
-  );
-  const tailChars = Math.min(
-    Math.max(0, Math.floor(input?.tailChars ?? DEFAULT_PRUNE_TAIL_CHARS)),
-    maxSides - headChars,
-  );
-  if (headChars === 0 && tailChars === 0) return null;
-  return { thresholdChars, headChars, tailChars };
+interface WorkItem {
+  message: LlmChatMessage;
+  tokens: number;
+}
+
+interface MutableState {
+  total: number;
+  changed: boolean;
+}
+
+type CandidateKind = "tool" | "assistant" | "user";
+
+interface Candidate {
+  item: WorkItem;
+  index: number;
+  kind: CandidateKind;
+  original: string;
+  points: string[];
+  targetChars: number;
+  minimized: boolean;
+  toolName: string;
+  toolCallId: string | undefined;
+}
+
+function replaceMessage(
+  item: WorkItem,
+  next: LlmChatMessage,
+  state: MutableState,
+): boolean {
+  const nextTokens = estimateMessageTokens(next);
+  if (nextTokens >= item.tokens) return false;
+  state.total -= item.tokens - nextTokens;
+  item.message = next;
+  item.tokens = nextTokens;
+  state.changed = true;
+  return true;
 }
 
 /**
- * Keep the head and tail of an oversized tool result while replacing its
- * middle with a marker. Slices by Unicode code point so surrogate pairs are
- * never split (matches dsh's deterministic pruner).
+ * Builds a head + marker + tail excerpt of the requested code-point size from
+ * the original content, so repeated compaction steps never stack markers.
  */
-export function pruneToolText(
-  text: string,
-  options: ToolResultPruneOptions = {
-    thresholdChars: DEFAULT_PRUNE_THRESHOLD_CHARS,
-    headChars: DEFAULT_PRUNE_HEAD_CHARS,
-    tailChars: DEFAULT_PRUNE_TAIL_CHARS,
-  },
+function buildPartial(
+  points: string[],
+  targetChars: number,
+  marker: string,
 ): string | null {
-  const points = Array.from(text);
-  if (points.length <= options.thresholdChars) return null;
-  const head = points.slice(0, options.headChars).join("");
-  const tail =
-    options.tailChars > 0
-      ? points.slice(points.length - options.tailChars).join("")
-      : "";
-  return `${head}${PRUNE_MARKER}${tail}`;
+  const markerPoints = Array.from(marker);
+  const available = targetChars - markerPoints.length;
+  if (available <= 0) return null;
+  const headChars = Math.max(1, Math.ceil(available * HEAD_RATIO));
+  const tailChars = Math.max(0, available - headChars);
+  return (
+    points.slice(0, headChars).join("") +
+    marker +
+    (tailChars > 0 ? points.slice(points.length - tailChars).join("") : "")
+  );
+}
+
+function minimalContent(
+  candidate: Candidate,
+  options: HistoryCompactionOptions,
+): string {
+  if (candidate.kind !== "tool") return TEXT_MINIMAL;
+  const oldChars = candidate.original.length;
+  return (
+    options.stub?.(candidate.toolName, oldChars, candidate.toolCallId) ??
+    defaultStub(candidate.toolName, oldChars)
+  );
+}
+
+function minimizeCandidate(
+  candidate: Candidate,
+  state: MutableState,
+  options: HistoryCompactionOptions,
+): void {
+  candidate.minimized = true;
+  replaceMessage(
+    candidate.item,
+    { ...candidate.item.message, content: minimalContent(candidate, options) },
+    state,
+  );
 }
 
 /**
- * Resolve the model-aware character budget for a run. ZCode/dsh both derive
- * the pressure threshold from the routed model's context window and output
- * reservation instead of a fixed number; an explicit per-mode budget still
- * wins when it is tighter.
+ * Halves every active candidate in priority order per round until the budget
+ * is met. Older messages therefore pass through more compression rounds than
+ * newer ones, retaining progressively less head/tail content instead of being
+ * replaced by a one-shot stub.
  */
-export function resolveHistoryBudgetChars(
-  input: HistoryBudgetPolicyInput,
-): number {
-  const configured = positiveInt(input.configuredChars);
-  const contextWindow = positiveInt(input.contextWindow ?? undefined);
-  if (contextWindow === undefined) {
-    return configured ?? FALLBACK_HISTORY_BUDGET_CHARS;
+function compressCandidates(
+  candidates: Candidate[],
+  state: MutableState,
+  options: HistoryCompactionOptions,
+  marker: string,
+): void {
+  if (candidates.length === 0) return;
+  if (options.force) {
+    for (const candidate of candidates) {
+      if (!candidate.minimized) minimizeCandidate(candidate, state, options);
+    }
+    return;
   }
+  while (state.total > options.budgetTokens) {
+    let worked = false;
+    for (const candidate of candidates) {
+      if (state.total <= options.budgetTokens) break;
+      if (candidate.minimized) continue;
+      worked = true;
+      const nextTarget = Math.floor(candidate.targetChars / 2);
+      if (nextTarget <= 0) {
+        minimizeCandidate(candidate, state, options);
+        continue;
+      }
+      const partial = buildPartial(candidate.points, nextTarget, marker);
+      if (partial === null) {
+        minimizeCandidate(candidate, state, options);
+        continue;
+      }
+      // The minimal stub is the floor of compression. Jump straight to it
+      // instead of producing a near-empty excerpt that loses metadata and is
+      // not meaningfully smaller.
+      const minimalTokens = estimateMessageTokens({
+        ...candidate.item.message,
+        content: minimalContent(candidate, options),
+      });
+      const partialTokens = estimateMessageTokens({
+        ...candidate.item.message,
+        content: partial,
+      });
+      if (partialTokens <= minimalTokens) {
+        minimizeCandidate(candidate, state, options);
+        continue;
+      }
+      candidate.targetChars = nextTarget;
+      const replaced = replaceMessage(
+        candidate.item,
+        { ...candidate.item.message, content: partial },
+        state,
+      );
+      if (!replaced) {
+        // The marker overhead outweighed the saved text; go minimal.
+        minimizeCandidate(candidate, state, options);
+      }
+    }
+    if (!worked) break;
+  }
+}
 
-  const maxOutput = positiveInt(input.maxTokens ?? undefined) ?? DEFAULT_OUTPUT_RESERVE_TOKENS;
-  const outputReserve = Math.min(
-    maxOutput,
-    Math.max(
-      MIN_OUTPUT_RESERVE_TOKENS,
-      Math.floor(contextWindow * OUTPUT_RESERVE_WINDOW_RATIO),
-    ),
-    Math.floor(contextWindow * 0.5),
-  );
-  const headroom = Math.min(
-    Math.max(0, Math.floor(input.headroomTokens ?? DEFAULT_HEADROOM_TOKENS)),
-    Math.floor(contextWindow * 0.1),
-  );
-  const available = Math.max(0, contextWindow - outputReserve - headroom);
-  const rawRatio = input.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO;
-  const thresholdRatio = Number.isFinite(rawRatio)
-    ? Math.min(1, Math.max(0.1, rawRatio))
-    : DEFAULT_THRESHOLD_RATIO;
-  const thresholdTokens = Math.floor(
-    Math.min(contextWindow * thresholdRatio, available),
-  );
-  const derivedChars = Math.max(
-    4_000,
-    thresholdTokens * CONSERVATIVE_CHARS_PER_TOKEN,
-  );
-  return configured === undefined ? derivedChars : Math.min(configured, derivedChars);
+function candidateFor(
+  item: WorkItem,
+  index: number,
+  kind: CandidateKind,
+  toolName = "",
+  toolCallId: string | undefined = undefined,
+): Candidate | null {
+  if (typeof item.message.content !== "string") return null;
+  const original = item.message.content;
+  if (original === "") return null;
+  const points = Array.from(original);
+  return {
+    item,
+    index,
+    kind,
+    original,
+    points,
+    targetChars: points.length,
+    minimized: false,
+    toolName,
+    toolCallId,
+  };
 }
 
 /**
- * Compacts a model-facing conversation in three deterministic stages once the
- * budget is exceeded:
+ * Compacts a model-facing conversation within the model-derived token budget.
  *
- * 1. Middle-prune every oversized tool result (head + marker + tail), so a
- *    few huge current-turn outputs keep both their beginning and end.
- * 2. Stub tool results from earlier turns (before the latest user message),
- *    oldest first.
- * 3. If the current turn is still over budget, stub older tool results from
- *    it as well, keeping the newest few verbatim for continuity.
+ * Stages, applied only while the conversation exceeds the budget:
+ * 1. Drop stale `reasoning_content` from oldest assistant messages.
+ * 2. Progressively middle-compress compactable tool results, oldest first.
+ * 3. Progressively middle-compress older assistant and user text.
+ * 4. Drop completely stale turns before the latest user message.
  *
- * Persisted UI records stay untouched; only the array sent to the provider
- * changes. The input order must keep assistant tool_calls before results.
+ * Compression is deterministic and progressively halves the retained content
+ * (head + tail), so a message is only reduced to a stub when even a tiny
+ * excerpt would not fit. The input array is never mutated; persisted UI
+ * records stay untouched. Image-bearing and pinned messages are preserved.
  */
-export function compactToolHistory(
+export function compactHistory(
   messages: LlmChatMessage[],
-  options: ToolHistoryCompaction,
+  options: HistoryCompactionOptions,
 ): LlmChatMessage[] {
-  const {
-    budgetChars,
-    compactableTools,
-    stub,
-    minChars = DEFAULT_MIN_CHARS,
-    keepRecent = DEFAULT_KEEP_RECENT,
-    force = false,
-  } = options;
+  const pinnedPrefix = Math.min(
+    messages.length,
+    Math.max(0, Math.floor(options.pinnedPrefix ?? 0)),
+  );
+  const items: WorkItem[] = messages.map((message) => ({
+    message,
+    tokens: estimateMessageTokens(message),
+  }));
+  const state: MutableState = {
+    total: items.reduce((sum, item) => sum + item.tokens, 0),
+    changed: false,
+  };
+  if (!options.force && state.total <= options.budgetTokens) return messages;
 
-  const chars: number[] = [];
-  let remaining = 0;
-  for (const message of messages) {
-    const size = message.role === "system" ? 0 : messageChars(message);
-    chars.push(size);
-    remaining += size;
+  const lastUserIndex = messages.findLastIndex(
+    (message) => message.role === "user",
+  );
+  const unprotectedStart = Math.max(pinnedPrefix, 0);
+
+  // 1. Stale reasoning is the cheapest thing to discard before any content.
+  for (let index = unprotectedStart; index < items.length; index += 1) {
+    if (!options.force && state.total <= options.budgetTokens) break;
+    const item = items[index]!;
+    if (item.message.role !== "assistant" || !item.message.reasoning_content) {
+      continue;
+    }
+    const { reasoning_content: _removed, ...rest } = item.message;
+    replaceMessage(item, rest, state);
   }
-  if (!force && remaining <= budgetChars) return messages;
+
+  // Recent working tail: scan backwards until its token budget is filled,
+  // keeping parallel tool-result batches together with their assistant call.
+  const retainTailRatio =
+    options.retainTailRatio !== undefined &&
+    Number.isFinite(options.retainTailRatio)
+      ? Math.min(1, Math.max(0, options.retainTailRatio))
+      : DEFAULT_RETAIN_TAIL_RATIO;
+  const retainTokens = Math.floor(options.budgetTokens * retainTailRatio);
+  let tailStart = items.length;
+  if (retainTokens > 0) {
+    let accumulated = 0;
+    while (tailStart > unprotectedStart && accumulated < retainTokens) {
+      tailStart -= 1;
+      accumulated += items[tailStart]!.tokens;
+    }
+    if (tailStart < items.length && items[tailStart]!.message.role === "tool") {
+      while (
+        tailStart > unprotectedStart &&
+        items[tailStart - 1]!.message.role === "tool"
+      ) {
+        tailStart -= 1;
+      }
+      const previous =
+        tailStart > unprotectedStart ? items[tailStart - 1]!.message : null;
+      if (
+        previous?.role === "assistant" &&
+        (previous.tool_calls?.length ?? 0) > 0
+      ) {
+        tailStart -= 1;
+      }
+    }
+  }
 
   const toolNames = new Map<string, string>();
   for (const message of messages) {
@@ -244,88 +369,88 @@ export function compactToolHistory(
       toolNames.set(call.id, call.function.name);
     }
   }
-  const toolNameAt = (index: number): string | undefined => {
-    const message = messages[index]!;
-    return toolNames.get(message.tool_call_id ?? "");
-  };
-  const eligible = (index: number): boolean => {
-    const message = messages[index]!;
-    if (message.role !== "tool" || hasMediaContent(message)) return false;
-    if (contentChars(message.content) === 0) return false;
-    const name = toolNameAt(index);
-    return name !== undefined && compactableTools.has(name);
-  };
-
-  const replacements = new Map<number, string>();
-  const stubbed = new Set<number>();
-  const currentChars = chars.slice();
-  const replaceContent = (index: number, content: string): void => {
-    const nextChars = content.length;
-    if (nextChars >= currentChars[index]!) return;
-    replacements.set(index, content);
-    remaining -= currentChars[index]! - nextChars;
-    currentChars[index] = nextChars;
-  };
-
-  // 1. Middle-prune oversized tool results anywhere in the conversation.
-  const prune = resolvePruneOptions(options.prune);
-  if (prune !== null) {
-    for (let index = 0; index < messages.length; index += 1) {
-      if (!eligible(index)) continue;
-      const message = messages[index]!;
-      if (typeof message.content !== "string") continue;
-      const pruned = pruneToolText(message.content, prune);
-      if (pruned !== null) replaceContent(index, pruned);
+  const compactableTools = options.compactableTools ?? new Set<string>();
+  const toolCandidates: Candidate[] = [];
+  const assistantCandidates: Candidate[] = [];
+  const userCandidates: Candidate[] = [];
+  for (let index = unprotectedStart; index < items.length; index += 1) {
+    const item = items[index]!;
+    const message = item.message;
+    if (message.role === "tool" && message.tool_call_id) {
+      const name = toolNames.get(message.tool_call_id);
+      if (name === undefined || !compactableTools.has(name)) continue;
+      const candidate = candidateFor(
+        item,
+        index,
+        "tool",
+        name,
+        message.tool_call_id,
+      );
+      if (candidate !== null) toolCandidates.push(candidate);
+      continue;
+    }
+    if (message.role === "assistant") {
+      const candidate = candidateFor(item, index, "assistant");
+      if (candidate !== null) assistantCandidates.push(candidate);
+      continue;
+    }
+    if (message.role === "user" && index < lastUserIndex) {
+      const candidate = candidateFor(item, index, "user");
+      if (candidate !== null) userCandidates.push(candidate);
     }
   }
 
-  const stubText = (index: number): string => {
-    const message = messages[index]!;
-    const oldChars = contentChars(message.content);
-    const toolName = toolNameAt(index) ?? "tool";
-    return (
-      stub?.(toolName, oldChars, message.tool_call_id) ??
-      defaultStub(toolName, oldChars)
-    );
-  };
-  const stubAt = (index: number): void => {
-    if (currentChars[index]! < minChars) return;
-    replaceContent(index, stubText(index));
-    stubbed.add(index);
-  };
-
-  // 2. Stub earlier turns first (before the latest user message), oldest first.
-  const lastUserIndex = messages.findLastIndex(
-    (message) => message.role === "user",
-  );
-  const protectedIndex = lastUserIndex >= 0 ? lastUserIndex : 0;
-  for (let index = 0; index < protectedIndex; index += 1) {
-    if (!force && remaining <= budgetChars) break;
-    if (!eligible(index)) continue;
-    stubAt(index);
+  // 2-3. Progressive compression, oldest history first, while keeping the
+  // recent working tail intact until everything older is minimal.
+  const phases: Array<{ candidates: Candidate[]; marker: string }> = [
+    { candidates: toolCandidates.filter((c) => c.index < tailStart), marker: PRUNE_MARKER },
+    { candidates: assistantCandidates.filter((c) => c.index < tailStart), marker: TEXT_PRUNE_MARKER },
+    { candidates: userCandidates.filter((c) => c.index < tailStart), marker: TEXT_PRUNE_MARKER },
+    { candidates: toolCandidates.filter((c) => c.index >= tailStart), marker: PRUNE_MARKER },
+    { candidates: assistantCandidates.filter((c) => c.index >= tailStart), marker: TEXT_PRUNE_MARKER },
+    { candidates: userCandidates.filter((c) => c.index >= tailStart), marker: TEXT_PRUNE_MARKER },
+  ];
+  for (const phase of phases) {
+    compressCandidates(phase.candidates, state, options, phase.marker);
   }
 
-  // 3. Still over budget: stub older results in the current turn too, keeping
-  // the newest few eligible results (zero during overflow recovery).
-  if (force || remaining > budgetChars) {
-    const eligibleIndices: number[] = [];
-    for (let index = 0; index < messages.length; index += 1) {
-      if (eligible(index)) eligibleIndices.push(index);
+  // 4. Still over budget: drop the oldest complete turns before the latest
+  // user message (never pinned context, the recent tail, or the current turn).
+  const dropped = new Set<number>();
+  const dropBoundary =
+    lastUserIndex < 0 ? -1 : Math.min(lastUserIndex, tailStart);
+  if (state.total > options.budgetTokens && dropBoundary > unprotectedStart) {
+    const segments: Array<{ start: number; end: number }> = [];
+    let segmentStart = unprotectedStart;
+    for (let index = unprotectedStart; index < dropBoundary; index += 1) {
+      if (items[index]!.message.role === "user") {
+        if (index > segmentStart) {
+          segments.push({ start: segmentStart, end: index });
+        }
+        segmentStart = index;
+      }
     }
-    const keep =
-      keepRecent > 0 ? new Set(eligibleIndices.slice(-keepRecent)) : new Set<number>();
-    for (const index of eligibleIndices) {
-      if (!force && remaining <= budgetChars) break;
-      if (keep.has(index) || stubbed.has(index)) continue;
-      stubAt(index);
+    if (segmentStart < dropBoundary) {
+      segments.push({ start: segmentStart, end: dropBoundary });
+    }
+    for (const segment of segments) {
+      if (state.total <= options.budgetTokens) break;
+      let saved = 0;
+      for (let index = segment.start; index < segment.end; index += 1) {
+        if (dropped.has(index)) continue;
+        dropped.add(index);
+        saved += items[index]!.tokens;
+      }
+      if (saved > 0) {
+        state.total -= saved;
+        state.changed = true;
+      }
     }
   }
 
-  if (replacements.size === 0) return messages;
-  return messages.map((message, index) => {
-    const replacement = replacements.get(index);
-    return replacement === undefined
-      ? message
-      : { ...message, content: replacement };
-  });
+  if (!state.changed) return messages;
+  return items
+    .map((item, index) => ({ item, index }))
+    .filter(({ index }) => !dropped.has(index))
+    .map(({ item }) => item.message);
 }

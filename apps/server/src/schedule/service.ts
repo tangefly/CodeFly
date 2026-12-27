@@ -10,9 +10,10 @@ import { AppError } from "../http/errors.js";
 import type { LlmChatMessage, LlmClientLike } from "../llm/client.js";
 import type { LlmConfigStore } from "../llm/config-store.js";
 import {
-  compactToolHistory,
-  resolveHistoryBudgetChars,
+  compactHistory,
+  resolveHistoryBudgetTokens,
 } from "../llm/history-budget.js";
+import { estimateToolDefinitionsTokens } from "../llm/tokens.js";
 import type { MessageStore } from "../llm/messages.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
 import type { SteerInboxLike } from "../llm/steer-inbox.js";
@@ -46,7 +47,6 @@ export interface ScheduleServiceDeps {
   /** Steering queue; omitted in unit tests that never steer. */
   steerInbox?: SteerInboxLike;
   maxSteps: number;
-  historyBudgetChars: number;
 }
 
 const READ_ONLY_SCHEDULE_TOOLS = new Set<string>([
@@ -95,12 +95,12 @@ export class ScheduleService {
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
-    const historyBudgetChars = resolveHistoryBudgetChars({
-      configuredChars: this.deps.historyBudgetChars,
+    const toolDefinitions = this.deps.tools.definitions();
+    const historyBudgetTokens = resolveHistoryBudgetTokens({
       contextWindow: config.contextWindow,
       maxTokens: config.maxTokens,
+      overheadTokens: estimateToolDefinitionsTokens(toolDefinitions),
     });
-    const toolDefinitions = this.deps.tools.definitions();
     const prior = this.deps.messages.list(session.id);
 
     await runToolLoop(
@@ -127,8 +127,9 @@ export class ScheduleService {
         compactHistory: (messages, options) =>
           compactScheduleHistory(
             messages,
-            historyBudgetChars,
+            historyBudgetTokens,
             options?.aggressive === true,
+            options?.pinnedPrefix ?? 0,
           ),
         isParallelTool: (name) => READ_ONLY_SCHEDULE_TOOLS.has(name),
         executeTool: (call, context) =>
@@ -323,31 +324,30 @@ const STALE_DUMP_TOOLS = new Set<string>([
 ]);
 
 /**
- * Keeps the model-facing conversation within the schedule history budget by
- * replacing stale plan/task dumps with short stubs. Applied before every model
- * request (same pattern as the paper service), so the context stays bounded
- * within a turn instead of dropping sharply at a turn boundary. UI records are
- * untouched.
+ * Keeps the model-facing schedule conversation within the model-derived token
+ * budget using the shared progressive compaction algorithm.
  */
 export function compactScheduleHistory(
   messages: LlmChatMessage[],
-  budgetChars: number,
+  budgetTokens: number,
   aggressive = false,
+  pinnedPrefix = 0,
 ): LlmChatMessage[] {
-  return compactToolHistory(messages, {
-    budgetChars,
+  return compactHistory(messages, {
+    budgetTokens,
     compactableTools: STALE_DUMP_TOOLS,
-    ...(aggressive ? { keepRecent: 0, force: true } : {}),
+    pinnedPrefix,
+    ...(aggressive ? { force: true } : {}),
   });
 }
 
 /**
  * Converts persisted records and applies the same budget, preserving the
- * schedule-specific stub text (date range) for older dumps.
+ * schedule-specific stub text (date range) when a dump is fully compacted.
  */
 export function scheduleHistoryForModel(
   records: ChatMessageRecord[],
-  budgetChars: number,
+  budgetTokens: number,
 ): ReturnType<typeof recordsToLlmMessages> {
   const stubsByCallId = new Map<string, string>();
   for (const record of records) {
@@ -355,8 +355,8 @@ export function scheduleHistoryForModel(
       stubsByCallId.set(record.toolCallId, stubFor(record));
     }
   }
-  return compactToolHistory(recordsToLlmMessages(records), {
-    budgetChars,
+  return compactHistory(recordsToLlmMessages(records), {
+    budgetTokens,
     compactableTools: STALE_DUMP_TOOLS,
     stub: (toolName, oldChars, toolCallId) =>
       (toolCallId !== undefined ? stubsByCallId.get(toolCallId) : undefined) ??

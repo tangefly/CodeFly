@@ -37,17 +37,16 @@ function copy(record: ChatMessageRecord): ChatMessageRecord {
 
 /**
  * Persisted chat history per session. Only chat messages live here; exec
- * cards are UI-only for now. Writes are serialized and the file is
- * rewritten atomically.
+ * cards are UI-only for now. History is never truncated by a fixed message
+ * count: model-facing compaction handles context limits, while the persisted
+ * transcript stays complete. Writes are serialized and the file is rewritten
+ * atomically.
  */
 export class MessageStore {
   private readonly bySession = new Map<string, ChatMessageRecord[]>();
   private persistQueue: Promise<void> = Promise.resolve();
 
-  constructor(
-    private readonly file: string,
-    private readonly maxPerSession = 500,
-  ) {}
+  constructor(private readonly file: string) {}
 
   async init(): Promise<void> {
     await mkdir(path.dirname(this.file), { recursive: true });
@@ -80,7 +79,7 @@ export class MessageStore {
           }
         }
         if (valid.length > 0) {
-          this.bySession.set(sessionId, valid.slice(-this.maxPerSession));
+          this.bySession.set(sessionId, valid);
         }
       }
     } catch {
@@ -98,8 +97,7 @@ export class MessageStore {
   async appendMany(sessionId: string, records: ChatMessageRecord[]): Promise<void> {
     if (records.length === 0) return;
     const existing = this.bySession.get(sessionId) ?? [];
-    const next = [...existing, ...records.map(copy)];
-    this.bySession.set(sessionId, next.slice(-this.maxPerSession));
+    this.bySession.set(sessionId, [...existing, ...records.map(copy)]);
     await this.persist();
   }
 

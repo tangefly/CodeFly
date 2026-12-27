@@ -72,11 +72,20 @@ export function TurnActivity({
     0,
   );
   // Wall-clock time of the whole turn reads better than the sum of tool calls
-  // ("87 ms" next to a 2-minute run). Fall back to the tool total when the
-  // timestamps are unusable.
-  const startedAt = messages[0]?.createdAt;
+  // ("87 ms" next to a 2-minute run). Assistant records are stamped when the
+  // request starts, so use each message's completion time (`updatedAt`) for the
+  // turn end; `createdAt` would omit the final answer's streaming duration.
+  const timestamps = messages.map(
+    (message) => message.updatedAt ?? message.createdAt,
+  );
+  if (final !== undefined) {
+    timestamps.push(
+      final.updatedAt ?? final.createdAt + (final.durationMs ?? 0),
+    );
+  }
+  const startedAt = messages[0]?.createdAt ?? final?.createdAt;
   const endedAt =
-    final?.createdAt ?? messages[messages.length - 1]?.createdAt;
+    timestamps.length > 0 ? Math.max(...timestamps) : undefined;
   const wallClockMs =
     startedAt !== undefined && endedAt !== undefined
       ? Math.max(0, endedAt - startedAt)

@@ -163,6 +163,7 @@ describe("PaperService", () => {
       baseUrl: "https://api.example.com/v1",
       model: "test-model",
       apiKey: "key",
+      contextWindow: 64_000,
     });
     messages = new MessageStore(path.join(dir, "messages.json"));
     await messages.init();
@@ -194,7 +195,6 @@ describe("PaperService", () => {
       }),
       maxSteps: 10,
       maxReadChars: 20_000,
-      historyBudgetChars: 100_000,
     });
   });
 

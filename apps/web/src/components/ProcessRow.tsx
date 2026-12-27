@@ -61,7 +61,7 @@ export function ProcessRow({
         <span
           className={cn(
             "flex items-center justify-center transition-opacity",
-            canToggle && "group-hover/process:opacity-0",
+            canToggle && "group-hover/process:opacity-0 group-focus-within/process:opacity-0",
             canToggle && open && "opacity-0",
           )}
         >
@@ -70,7 +70,7 @@ export function ProcessRow({
         {canToggle ? (
           <ChevronRight
             className={cn(
-              "absolute h-3.5 w-3.5 opacity-0 transition-[opacity,transform] group-hover/process:opacity-100 group-focus-visible/process:opacity-100",
+              "absolute h-3.5 w-3.5 opacity-0 transition-[opacity,transform] group-hover/process:opacity-100 group-focus-within/process:opacity-100",
               open && "rotate-90 opacity-100",
             )}
           />
@@ -115,11 +115,15 @@ export function ProcessRow({
     </>
   );
 
+  // The hover/focus group belongs to the header only. Nested ProcessRows (for
+  // example tool cards inside a turn's work-process body) share the same group
+  // name, so putting it on the wrapper would make hovering the outer row turn
+  // every inner row's icon into a chevron as well.
   return (
-    <div className={cn("group/process min-w-0", className)}>
+    <div className={cn("min-w-0", className)}>
       <div
         className={cn(
-          "flex min-h-7 min-w-0 items-center gap-1.5",
+          "group/process flex min-h-7 min-w-0 items-center gap-1.5",
           separated && "border-b border-border/60 pb-2",
         )}
       >

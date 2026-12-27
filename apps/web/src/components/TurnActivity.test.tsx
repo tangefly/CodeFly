@@ -44,6 +44,41 @@ describe("TurnActivity completed disclosure", () => {
     expect(html).not.toContain("1m 5s");
   });
 
+  it("measures duration to the completion time, including the final answer", () => {
+    const html = renderActivity(
+      [
+        {
+          ...toolMessage,
+          createdAt: 1_000,
+          updatedAt: 2_000,
+          meta: { durationMs: 1_000 },
+        },
+      ],
+      {
+        ...finalMessage,
+        createdAt: 2_000,
+        updatedAt: 5_000,
+        durationMs: 3_000,
+      },
+    );
+
+    expect(html).toContain("已完成，用时 4秒");
+    expect(html).not.toContain("用时 1秒");
+  });
+
+  it("falls back to the reported request duration when completion time is missing", () => {
+    const html = renderActivity(
+      [{ ...toolMessage, createdAt: 0, updatedAt: 0, meta: undefined }],
+      {
+        ...finalMessage,
+        createdAt: 0,
+        durationMs: 4_000,
+      },
+    );
+
+    expect(html).toContain("已完成，用时 4秒");
+  });
+
   it("keeps the running title while the turn is active", () => {
     const html = renderActivity(
       [{ ...toolMessage, status: "running", meta: undefined }],

@@ -170,10 +170,7 @@ async function main(): Promise<void> {
   await scheduleEmailConfig.init();
   const scheduleEmail = new ScheduleEmailService(scheduleEmailConfig);
 
-  const messageStore = new MessageStore(
-    paths.messages,
-    config.llm.maxHistoryMessages,
-  );
+  const messageStore = new MessageStore(paths.messages);
   await messageStore.init();
 
   const runLock = new SessionRunLock();
@@ -274,7 +271,6 @@ async function main(): Promise<void> {
     steerInbox,
     maxSteps: config.papers.maxSteps,
     maxReadChars: config.papers.maxReadChars,
-    historyBudgetChars: config.papers.historyBudgetChars,
   });
 
   const scheduleTools = new ScheduleToolExecutor({
@@ -295,7 +291,6 @@ async function main(): Promise<void> {
     questions,
     steerInbox,
     maxSteps: config.schedule.maxSteps,
-    historyBudgetChars: config.schedule.historyBudgetChars,
   });
 
   const app = Fastify({

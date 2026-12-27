@@ -11,9 +11,19 @@ import type {
 } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
 import { AppError } from "../http/errors.js";
-import { LlmError, redactSecret, type LlmChatMessage, type LlmClientLike } from "./client.js";
+import {
+  LlmError,
+  redactSecret,
+  type LlmChatMessage,
+  type LlmClientLike,
+  type LlmStreamResult,
+} from "./client.js";
 import { messageContent } from "./content.js";
 import { withContextBreakdown } from "./context-usage.js";
+import {
+  compactHistory,
+  resolveHistoryBudgetTokens,
+} from "./history-budget.js";
 import {
   DEFAULT_SYSTEM_PROMPT,
   normalizeBaseUrl,
@@ -54,8 +64,8 @@ function loadChatSystemPrompt(): string {
 }
 
 /**
- * Builds the outgoing chat context with the full session history. The model
- * server enforces its own context window; there is no local character budget.
+ * Builds the full chat context; the model-derived token budget is applied by
+ * the shared compaction pass before the request is sent.
  */
 function buildContext(
   systemPrompt: string,
@@ -176,12 +186,20 @@ export class ChatService {
       await this.deps.messages.appendMany(session.id, [userMessage, assistantMessage]);
       emit({ type: "chat.started", userMessage, assistantMessage });
 
-      const context = buildContext(
+      const historyBudgetTokens = resolveHistoryBudgetTokens({
+        contextWindow: config.contextWindow,
+        maxTokens: config.maxTokens,
+      });
+      const fullContext = buildContext(
         loadChatSystemPrompt(),
         prior,
         content,
         images,
       );
+      let requestContext = compactHistory(fullContext, {
+        budgetTokens: historyBudgetTokens,
+        pinnedPrefix: 1,
+      });
 
       // Inactivity timeout: re-arm whenever the provider produces output, so
       // a long thinking phase that keeps streaming is never cut off.
@@ -203,35 +221,67 @@ export class ChatService {
       let usage: ChatUsage | undefined;
 
       try {
-        const result = await this.deps.client.streamChat(
-          config,
-          context,
-          (delta) => {
-            assistantContent += delta;
-            emit({
-              type: "chat.delta",
-              messageId: assistantMessage.id,
-              data: delta,
-            });
-          },
-          streamSignal,
-          {
-            onReasoningDelta: (delta) => {
-              assistantReasoning += delta;
-              emit({
-                type: "chat.reasoning",
-                messageId: assistantMessage.id,
-                data: delta,
+        let result: LlmStreamResult;
+        for (let requestAttempt = 0; ; requestAttempt += 1) {
+          assistantContent = "";
+          assistantReasoning = "";
+          armTimeout();
+          try {
+            result = await this.deps.client.streamChat(
+              config,
+              requestContext,
+              (delta) => {
+                assistantContent += delta;
+                emit({
+                  type: "chat.delta",
+                  messageId: assistantMessage.id,
+                  data: delta,
+                });
+              },
+              streamSignal,
+              {
+                onReasoningDelta: (delta) => {
+                  assistantReasoning += delta;
+                  emit({
+                    type: "chat.reasoning",
+                    messageId: assistantMessage.id,
+                    data: delta,
+                  });
+                },
+                onActivity: armTimeout,
+              },
+            );
+            break;
+          } catch (error) {
+            clearTimeout(timer);
+            const overflowed =
+              error instanceof LlmError && error.code === "LLM_CONTEXT_EXCEEDED";
+            if (
+              requestAttempt === 0 &&
+              overflowed &&
+              !timedOut &&
+              !signal.aborted &&
+              assistantContent === "" &&
+              assistantReasoning === ""
+            ) {
+              const compacted = compactHistory(fullContext, {
+                budgetTokens: historyBudgetTokens,
+                pinnedPrefix: 1,
+                force: true,
               });
-            },
-            onActivity: armTimeout,
-          },
-        );
+              if (compacted !== requestContext) {
+                requestContext = compacted;
+                continue;
+              }
+            }
+            throw error;
+          }
+        }
 
         if (result.content !== "" && result.content.length >= assistantContent.length) {
           assistantContent = result.content;
         }
-        usage = withContextBreakdown(result.usage, context);
+        usage = withContextBreakdown(result.usage, requestContext);
         const cost = computeMessageCost(
           config.pricing,
           usage,
@@ -276,7 +326,7 @@ export class ChatService {
           model: config.model,
           outcome: "complete",
           durationMs: Date.now() - startedAt,
-          promptChars: context.reduce(
+          promptChars: requestContext.reduce(
             (total, message) => total + (message.content?.length ?? 0),
             0,
           ),
@@ -329,7 +379,7 @@ export class ChatService {
           outcome: aborted ? "cancelled" : "error",
           code,
           durationMs: Date.now() - startedAt,
-          promptChars: context.reduce(
+          promptChars: requestContext.reduce(
             (total, message) => total + (message.content?.length ?? 0),
             0,
           ),

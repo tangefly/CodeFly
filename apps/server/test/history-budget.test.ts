@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { LlmChatMessage } from "../src/llm/client.js";
 import {
   PRUNE_MARKER,
-  compactToolHistory,
-  pruneToolText,
-  resolveHistoryBudgetChars,
+  compactHistory,
+  resolveHistoryBudgetTokens,
 } from "../src/llm/history-budget.js";
+import { estimateMessageTokens } from "../src/llm/tokens.js";
 
 const TOOLS = new Set(["web_search", "paper_read"]);
 
@@ -23,124 +23,123 @@ function toolResult(id: string, content: string): LlmChatMessage {
   return { role: "tool", tool_call_id: id, content };
 }
 
-describe("resolveHistoryBudgetChars", () => {
-  it("derives a window-aware ceiling that reserves output and headroom", () => {
-    // 1M window, 256K output: reserve is capped at 8% (80K), headroom 13K.
-    // threshold = min(1M * 0.8, 1M - 80K - 13K) = 800K tokens.
-    // Conservative 2 chars/token => 1.6M chars.
+function totalTokens(messages: readonly LlmChatMessage[]): number {
+  return messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
+}
+
+describe("resolveHistoryBudgetTokens", () => {
+  it("derives the budget from the model window, output reserve and overhead", () => {
     expect(
-      resolveHistoryBudgetChars({
+      resolveHistoryBudgetTokens({
         contextWindow: 1_000_000,
         maxTokens: 256_000,
       }),
-    ).toBe(1_600_000);
+    ).toBe(750_000);
+    expect(
+      resolveHistoryBudgetTokens({
+        contextWindow: 1_000_000,
+        maxTokens: 256_000,
+        overheadTokens: 5_000,
+      }),
+    ).toBe(745_000);
   });
 
-  it("clamps an explicit budget to the model ceiling", () => {
+  it("scales across small and large context windows", () => {
     expect(
-      resolveHistoryBudgetChars({
-        configuredChars: 160_000,
-        contextWindow: 1_000_000,
-        maxTokens: 256_000,
-      }),
-    ).toBe(160_000);
-    expect(
-      resolveHistoryBudgetChars({
-        configuredChars: 300_000,
+      resolveHistoryBudgetTokens({
         contextWindow: 128_000,
         maxTokens: 64_000,
       }),
-    ).toBe(188_400);
-  });
-
-  it("keeps a usable budget for very small windows", () => {
-    const budget = resolveHistoryBudgetChars({
-      contextWindow: 8_000,
-      maxTokens: 8_000,
+    ).toBe(96_000);
+    expect(
+      resolveHistoryBudgetTokens({
+        contextWindow: 8_000,
+        maxTokens: 8_000,
+      }),
+    ).toBe(6_000);
+    const small = resolveHistoryBudgetTokens({
+      contextWindow: 32_000,
+      maxTokens: null,
     });
-    expect(budget).toBeGreaterThan(0);
-    expect(budget).toBeLessThan(8_000);
+    expect(small).toBeGreaterThan(0);
+    expect(small).toBeLessThan(32_000);
   });
 });
 
-describe("pruneToolText", () => {
-  it("keeps the head and tail around a marker", () => {
-    const text = "a".repeat(4_000) + "b".repeat(4_000) + "c".repeat(4_000);
-    const pruned = pruneToolText(text, {
-      thresholdChars: 8_192,
-      headChars: 4_096,
-      tailChars: 1_024,
-    });
-    expect(pruned).not.toBeNull();
-    expect(pruned).toContain(PRUNE_MARKER);
-    expect(Array.from(pruned!).length).toBe(4_096 + Array.from(PRUNE_MARKER).length + 1_024);
-    expect(pruned!.startsWith("a")).toBe(true);
-    expect(pruned!.endsWith("c".repeat(1_024))).toBe(true);
-  });
-
-  it("leaves short results untouched", () => {
-    expect(pruneToolText("short")).toBeNull();
-  });
-});
-
-describe("compactToolHistory", () => {
+describe("compactHistory", () => {
   it("does not touch history below the budget", () => {
     const messages: LlmChatMessage[] = [
       { role: "user", content: "hi" },
       toolCall("c1", "paper_read"),
       toolResult("c1", "x".repeat(10_000)),
     ];
-    expect(compactToolHistory(messages, { budgetChars: 20_000, compactableTools: TOOLS })).toBe(
-      messages,
-    );
+    expect(
+      compactHistory(messages, {
+        budgetTokens: totalTokens(messages) + 100,
+        compactableTools: TOOLS,
+      }),
+    ).toBe(messages);
   });
 
-  it("middle-prunes oversized current-turn results before stubbing", () => {
+  it("compresses older results while protecting the recent working tail", () => {
+    const long = "x".repeat(30_000);
     const messages: LlmChatMessage[] = [
       { role: "user", content: "search" },
       toolCall("c1", "web_search"),
-      toolResult("c1", "x".repeat(10_000)),
+      toolResult("c1", long),
       toolCall("c2", "web_search"),
-      toolResult("c2", "y".repeat(10_000)),
+      toolResult("c2", long),
+      toolCall("c3", "web_search"),
+      toolResult("c3", long),
     ];
-    const compacted = compactToolHistory(messages, {
-      budgetChars: 12_000,
+    const budgetTokens = Math.floor(totalTokens(messages) * 0.5);
+    const compacted = compactHistory(messages, {
+      budgetTokens,
       compactableTools: TOOLS,
     });
+    expect(compacted).not.toBe(messages);
+    expect(totalTokens(compacted)).toBeLessThanOrEqual(budgetTokens);
     const tools = compacted.filter((message) => message.role === "tool");
+    // Older results are progressively compressed...
     expect(String(tools[0]?.content)).toContain(PRUNE_MARKER);
     expect(String(tools[1]?.content)).toContain(PRUNE_MARKER);
-    expect(String(tools[0]?.content)).not.toContain("Older tool output omitted");
+    const lengths = tools.map((tool) => String(tool.content).length);
+    expect(lengths[0]).toBeLessThanOrEqual(lengths[1]!);
+    // ...while the newest tail stays verbatim when older compression suffices.
+    expect(tools[2]?.content).toBe(long);
+    // Original messages are never mutated: compaction is provider-facing only.
+    expect(messages[2]?.content).toBe(long);
   });
 
-  it("stubs older turns and keeps the newest two current-turn results", () => {
+  it("drops stale reasoning before touching tool results", () => {
     const messages: LlmChatMessage[] = [
-      { role: "user", content: "turn one" },
-      toolCall("old", "web_search"),
-      toolResult("old", "a".repeat(10_000)),
-      { role: "assistant", content: "answer one" },
-      { role: "user", content: "turn two" },
-      toolCall("c1", "web_search"),
-      toolResult("c1", "b".repeat(10_000)),
-      toolCall("c2", "web_search"),
-      toolResult("c2", "c".repeat(10_000)),
-      toolCall("c3", "web_search"),
-      toolResult("c3", "d".repeat(10_000)),
+      { role: "user", content: "hi" },
+      {
+        role: "assistant",
+        content: null,
+        reasoning_content: "r".repeat(3_000),
+        tool_calls: [
+          {
+            id: "c1",
+            type: "function",
+            function: { name: "web_search", arguments: "{}" },
+          },
+        ],
+      },
+      toolResult("c1", "short output"),
     ];
-    const compacted = compactToolHistory(messages, {
-      budgetChars: 2_000,
+    const compacted = compactHistory(messages, {
+      budgetTokens: 100,
       compactableTools: TOOLS,
     });
-    const tools = compacted.filter((message) => message.role === "tool");
-    // Older turn is fully stubbed; of the current turn only the newest two stay
-    // (middle-pruned), while the third-oldest is stubbed.
-    expect(String(tools[0]?.content)).toContain("Older tool output omitted");
-    expect(String(tools[1]?.content)).toContain("Older tool output omitted");
-    expect(String(tools[2]?.content)).toContain(PRUNE_MARKER);
-    expect(String(tools[3]?.content)).toContain(PRUNE_MARKER);
+    const assistant = compacted.find((message) => message.role === "assistant");
+    expect(assistant?.reasoning_content).toBeUndefined();
+    expect(compacted.find((message) => message.role === "tool")?.content).toBe(
+      "short output",
+    );
   });
 
-  it("force mode stubs every compactable result for overflow recovery", () => {
+  it("force mode minimizes every compactable result even under a huge budget", () => {
     const messages: LlmChatMessage[] = [
       { role: "user", content: "turn" },
       toolCall("c1", "web_search"),
@@ -148,43 +147,77 @@ describe("compactToolHistory", () => {
       toolCall("c2", "web_search"),
       toolResult("c2", "b".repeat(10_000)),
     ];
-    const compacted = compactToolHistory(messages, {
-      budgetChars: 1_000_000,
+    const compacted = compactHistory(messages, {
+      budgetTokens: 1_000_000,
       compactableTools: TOOLS,
-      keepRecent: 0,
       force: true,
     });
     const tools = compacted.filter((message) => message.role === "tool");
+    expect(tools).toHaveLength(2);
     for (const tool of tools) {
       expect(String(tool.content)).toContain("Older tool output omitted");
+      expect(String(tool.content)).not.toContain("aaaa");
     }
   });
 
-  it("counts reasoning and tool arguments against the budget", () => {
+  it("keeps pinned context and the latest user while dropping stale turns", () => {
     const messages: LlmChatMessage[] = [
-      { role: "user", content: "hi" },
-      {
-        role: "assistant",
-        content: "ok",
-        reasoning_content: "r".repeat(5_000),
-      },
-      toolCall("c1", "web_search"),
-      toolResult("c1", "x".repeat(5_000)),
-      toolCall("c2", "web_search"),
-      toolResult("c2", "y".repeat(5_000)),
-      toolCall("c3", "web_search"),
-      toolResult("c3", "z".repeat(5_000)),
+      { role: "system", content: "SYS" },
+      { role: "user", content: "<runtime_context> pinned" },
+      { role: "user", content: "old question" },
+      toolCall("c_old", "web_search"),
+      toolResult("c_old", "x".repeat(5_000)),
+      { role: "assistant", content: "old answer" },
+      { role: "user", content: "current question" },
+      toolCall("c_new", "web_search"),
+      toolResult("c_new", "new result"),
     ];
-    // Without the 5K reasoning block the content alone is under 16K, so the
-    // oldest result would stay untouched. Counting reasoning pushes over the
-    // budget and stubs it while the newest two stay intact.
-    const compacted = compactToolHistory(messages, {
-      budgetChars: 16_000,
+    const pinned = [messages[0]!, messages[1]!, messages[6]!];
+    const compacted = compactHistory(messages, {
+      budgetTokens: totalTokens(pinned),
       compactableTools: TOOLS,
+      pinnedPrefix: 2,
     });
-    const tools = compacted.filter((message) => message.role === "tool");
-    expect(String(tools[0]?.content)).toContain("Older tool output omitted");
-    expect(tools[1]?.content).toBe("y".repeat(5_000));
-    expect(tools[2]?.content).toBe("z".repeat(5_000));
+    expect(compacted[0]).toBe(messages[0]);
+    expect(compacted[1]).toBe(messages[1]);
+    expect(
+      compacted.some(
+        (message) => message.role === "user" && message.content === "current question",
+      ),
+    ).toBe(true);
+    expect(
+      compacted.some(
+        (message) => message.role === "user" && message.content === "old question",
+      ),
+    ).toBe(false);
+    expect(
+      compacted.some((message) => message.content === "old answer"),
+    ).toBe(false);
+  });
+
+  it("compacts older chat text while preserving the latest user message", () => {
+    const oldQuestion = `old question ${"q".repeat(3_000)}`;
+    const oldAnswer = `old answer ${"a".repeat(3_000)}`;
+    const messages: LlmChatMessage[] = [
+      { role: "system", content: "sys" },
+      { role: "user", content: oldQuestion },
+      { role: "assistant", content: oldAnswer },
+      { role: "user", content: "new question" },
+    ];
+    const budgetTokens = Math.floor(totalTokens(messages) * 0.5);
+    const compacted = compactHistory(messages, {
+      budgetTokens,
+      pinnedPrefix: 1,
+    });
+    expect(
+      compacted.at(-1)?.role === "user" &&
+        compacted.at(-1)?.content === "new question",
+    ).toBe(true);
+    const compactedText = compacted
+      .filter((message) => message.role !== "system")
+      .map((message) => String(message.content ?? ""))
+      .join("\n");
+    expect(compactedText).toContain("omitted from model context");
+    expect(totalTokens(compacted)).toBeLessThanOrEqual(budgetTokens);
   });
 });
