@@ -3,16 +3,16 @@ import {
   chatSchema,
   llmSettingsUpdateSchema,
   llmTestSchema,
-  type ChatEvent,
 } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
 import { AppError } from "../http/errors.js";
-import { SSE_HEADERS, sseComment, sseFrame } from "../exec/sse.js";
 import type { LlmConfigStore } from "../llm/config-store.js";
 import type { MessageStore } from "../llm/messages.js";
+import type { RunHub } from "../llm/run-hub.js";
 import type { ChatService } from "../llm/service.js";
 import { waitForTitle, type SessionTitler } from "../llm/title.js";
 import type { SessionStore } from "../session/store.js";
+import { attachRunStream } from "./run-stream.js";
 
 export interface LlmRouteDeps {
   sessions: SessionStore;
@@ -21,9 +21,8 @@ export interface LlmRouteDeps {
   chat: ChatService;
   titler: SessionTitler;
   audit: AuditLog;
+  runHub: RunHub;
 }
-
-const CHAT_HEARTBEAT_MS = 15_000;
 
 export function registerLlmRoutes(app: FastifyInstance, deps: LlmRouteDeps): void {
   app.get("/api/llm/settings", async () => {
@@ -99,7 +98,10 @@ export function registerLlmRoutes(app: FastifyInstance, deps: LlmRouteDeps): voi
   app.get("/api/sessions/:id/messages", async (request) => {
     const { id } = request.params as { id: string };
     deps.sessions.getOrThrow(id);
-    return { messages: deps.messages.list(id) };
+    return {
+      messages: deps.messages.list(id),
+      activeRun: deps.runHub.kind(id),
+    };
   });
 
   app.post("/api/sessions/:id/chat", async (request, reply) => {
@@ -109,38 +111,9 @@ export function registerLlmRoutes(app: FastifyInstance, deps: LlmRouteDeps): voi
     // Fail before hijacking so configuration/lock errors still use the
     // normal JSON error shape.
     deps.chat.assertReady(session);
-
-    reply.hijack();
-    reply.raw.writeHead(200, SSE_HEADERS);
-    reply.raw.setTimeout(0);
-
-    let seq = 0;
-    let finished = false;
     const abort = new AbortController();
-
-    const write = (chunk: string): void => {
-      if (finished || reply.raw.writableEnded) return;
-      try {
-        reply.raw.write(chunk);
-      } catch {
-        // Client went away; the close handler aborts the upstream request.
-      }
-    };
-
-    const emit = (event: ChatEvent): void => {
-      seq += 1;
-      write(sseFrame(String(seq), event));
-    };
-
-    const heartbeat = setInterval(() => {
-      write(sseComment("ping"));
-    }, CHAT_HEARTBEAT_MS);
-    heartbeat.unref?.();
-
-    const onClose = (): void => {
-      if (!finished) abort.abort();
-    };
-    reply.raw.on("close", onClose);
+    const channel = deps.runHub.begin(id, "chat", () => abort.abort());
+    attachRunStream(reply, channel);
 
     try {
       if (!abort.signal.aborted) {
@@ -148,7 +121,7 @@ export function registerLlmRoutes(app: FastifyInstance, deps: LlmRouteDeps): voi
           session,
           body.message,
           abort.signal,
-          emit,
+          (event) => channel.emit(event),
           body.images,
         );
         // Name the session after its first exchange once the turn is done.
@@ -157,12 +130,12 @@ export function registerLlmRoutes(app: FastifyInstance, deps: LlmRouteDeps): voi
           deps.titler.maybeTitle(id, body.message),
         );
         if (titled !== null) {
-          emit({ type: "session.updated", session: titled });
+          channel.emit({ type: "session.updated", session: titled });
         }
       }
     } catch (error) {
       const appError = error instanceof AppError ? error : null;
-      emit({
+      channel.emit({
         type: "chat.error",
         messageId: "",
         code: appError?.code ?? "CHAT_ERROR",
@@ -171,16 +144,7 @@ export function registerLlmRoutes(app: FastifyInstance, deps: LlmRouteDeps): voi
           (error instanceof Error ? error.message : String(error)),
       });
     } finally {
-      finished = true;
-      clearInterval(heartbeat);
-      reply.raw.removeListener("close", onClose);
-      if (!reply.raw.writableEnded) {
-        try {
-          reply.raw.end();
-        } catch {
-          // Socket already closed.
-        }
-      }
+      channel.finish();
     }
 
     return reply;

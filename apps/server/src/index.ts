@@ -33,6 +33,7 @@ import { LlmClient } from "./llm/client.js";
 import { ChatService } from "./llm/service.js";
 import { SessionTitler } from "./llm/title.js";
 import { SessionRunLock } from "./llm/run-lock.js";
+import { RunHub } from "./llm/run-hub.js";
 import { SteerInbox } from "./llm/steer-inbox.js";
 import { AgentConfigStore } from "./agent/config-store.js";
 import { AgentToolExecutor } from "./agent/tools.js";
@@ -174,6 +175,7 @@ async function main(): Promise<void> {
   await messageStore.init();
 
   const runLock = new SessionRunLock();
+  const runHub = new RunHub();
   const steerInbox = new SteerInbox(messageStore);
   const chat = new ChatService({
     messages: messageStore,
@@ -380,6 +382,7 @@ async function main(): Promise<void> {
     audit,
     messages: messageStore,
     lock: runLock,
+    runHub,
     steerInbox,
     exec,
   });
@@ -400,6 +403,7 @@ async function main(): Promise<void> {
     chat,
     titler,
     audit,
+    runHub,
   });
   registerTranslateRoutes(app, { llmConfig });
   registerSearchRoutes(app, { searchConfig, audit });
@@ -411,6 +415,7 @@ async function main(): Promise<void> {
     questions,
     titler,
     audit,
+    runHub,
   });
   registerPaperRoutes(app, {
     sessions,
@@ -426,6 +431,7 @@ async function main(): Promise<void> {
     paper,
     titler,
     audit,
+    runHub,
   });
   const scheduleRouteDeps = {
     sessions,
@@ -435,6 +441,7 @@ async function main(): Promise<void> {
     schedule,
     titler,
     audit,
+    runHub,
   };
   registerScheduleRoutes(app, scheduleRouteDeps);
   registerScheduleRunRoutes(app, scheduleRouteDeps);

@@ -13,9 +13,11 @@ import { AppError } from "../http/errors.js";
 import type { LlmConfigStore } from "../llm/config-store.js";
 import type { MessageStore } from "../llm/messages.js";
 import type { SessionRunLock } from "../llm/run-lock.js";
+import type { RunHub } from "../llm/run-hub.js";
 import type { SteerInbox } from "../llm/steer-inbox.js";
 import type { SessionStore } from "../session/store.js";
 import type { SettingsStore } from "../settings/store.js";
+import { attachRunStream } from "./run-stream.js";
 
 export interface SessionRouteDeps {
   sessions: SessionStore;
@@ -24,6 +26,7 @@ export interface SessionRouteDeps {
   audit: AuditLog;
   messages: MessageStore;
   lock: SessionRunLock;
+  runHub: RunHub;
   steerInbox: SteerInbox;
   exec: ExecService;
 }
@@ -63,6 +66,25 @@ export function registerSessionRoutes(
   app.get("/api/sessions/:id", async (request) => {
     const { id } = request.params as { id: string };
     return { session: deps.sessions.getOrThrow(id) };
+  });
+
+  /** Sessions with an LLM turn still executing on the server. */
+  app.get("/api/runs/active", async () => {
+    return { runs: deps.runHub.list() };
+  });
+
+  /**
+   * Reattach to a running turn. Replays buffered events so a refreshed page
+   * can rebuild the live transcript, then continues with live events. Returns
+   * 204 when the run has already finished.
+   */
+  app.get("/api/sessions/:id/run", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    deps.sessions.getOrThrow(id);
+    const channel = deps.runHub.get(id);
+    if (channel === null) return reply.code(204).send();
+    attachRunStream(reply, channel);
+    return reply;
   });
 
   app.post("/api/sessions/:id/cancel", async (request) => {

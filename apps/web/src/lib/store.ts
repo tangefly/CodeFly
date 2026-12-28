@@ -394,6 +394,42 @@ const paperAborters = new Map<string, AbortController>();
 const scheduleAborters = new Map<string, AbortController>();
 const loadedSessionIds = new Set<string>();
 
+function abortersForKind(kind: SessionKind): Map<string, AbortController> {
+  if (kind === "chat") return chatAborters;
+  if (kind === "agent") return agentAborters;
+  if (kind === "paper") return paperAborters;
+  return scheduleAborters;
+}
+
+function isSessionBusy(
+  state: AppState,
+  sessionId: string,
+  kind: SessionKind,
+): boolean {
+  if (kind === "chat") return state.chatBusy[sessionId] === true;
+  if (kind === "agent") return state.agentBusy[sessionId] === true;
+  if (kind === "paper") return state.paperBusy[sessionId] === true;
+  return state.scheduleBusy[sessionId] === true;
+}
+
+function withBusyFlag(
+  state: AppState,
+  kind: SessionKind,
+  sessionId: string,
+  busy: boolean,
+): Partial<AppState> {
+  if (kind === "chat") {
+    return { chatBusy: { ...state.chatBusy, [sessionId]: busy } };
+  }
+  if (kind === "agent") {
+    return { agentBusy: { ...state.agentBusy, [sessionId]: busy } };
+  }
+  if (kind === "paper") {
+    return { paperBusy: { ...state.paperBusy, [sessionId]: busy } };
+  }
+  return { scheduleBusy: { ...state.scheduleBusy, [sessionId]: busy } };
+}
+
 function readStoredSessionId(kind: SessionKind): string | null {
   try {
     const stored = localStorage.getItem(CURRENT_SESSION_KEYS[kind]);
@@ -584,17 +620,6 @@ function storedToUi(record: ChatMessageRecord, live = false): ChatMessage | null
   return null;
 }
 
-function appendStoredMessages(
-  state: AppState,
-  sessionId: string,
-  records: ChatMessageRecord[],
-): Partial<AppState> {
-  const ui = records
-    .map((record) => storedToUi(record, true))
-    .filter((message): message is ChatMessage => message !== null);
-  return withMessages(state, sessionId, (list) => [...list, ...ui]);
-}
-
 function settleStreaming(
   state: AppState,
   sessionId: string,
@@ -647,15 +672,32 @@ function upsertStoredMessage(
   record: ChatMessageRecord,
   live = true,
 ): Partial<AppState> {
-  const message = storedToUi(record, live);
-  if (!message) return {};
+  return upsertStoredMessages(state, sessionId, [record], live);
+}
+
+function upsertStoredMessages(
+  state: AppState,
+  sessionId: string,
+  records: ChatMessageRecord[],
+  live = true,
+): Partial<AppState> {
   return withMessages(state, sessionId, (list) => {
-    const index = list.findIndex((candidate) => candidate.id === message.id);
-    if (index < 0) return [...list, message];
     const next = [...list];
-    next[index] = { ...list[index], ...message } as ChatMessage;
+    for (const record of records) {
+      const message = storedToUi(record, live);
+      if (!message) continue;
+      const index = next.findIndex((candidate) => candidate.id === message.id);
+      if (index < 0) next.push(message);
+      else next[index] = { ...next[index], ...message } as ChatMessage;
+    }
     return next;
   });
+}
+
+interface RunStreamContext {
+  finished: boolean;
+  holdQueue: boolean;
+  approvalsAdded: Set<string>;
 }
 
 export const useAppStore = create<AppState>()((set, get) => {
@@ -683,6 +725,390 @@ export const useAppStore = create<AppState>()((set, get) => {
     if (session.kind === "agent") void get().sendAgent(next.text, next.images);
     else if (session.kind === "paper") void get().sendPaper(next.text, next.images);
     else void get().sendSchedule(next.text, next.images);
+  };
+
+  const applyChatEvent = (
+    sessionId: string,
+    event: ChatEvent,
+    ctx: RunStreamContext,
+  ): void => {
+    if (event.type === "chat.started") {
+      set((current) =>
+        upsertStoredMessages(current, sessionId, [
+          event.userMessage,
+          event.assistantMessage,
+        ]),
+      );
+    } else if (event.type === "chat.delta") {
+      set((current) =>
+        patchAssistant(current, sessionId, event.messageId, (message) => ({
+          ...message,
+          text: message.text + event.data,
+        })),
+      );
+    } else if (event.type === "chat.reasoning") {
+      set((current) =>
+        patchAssistant(current, sessionId, event.messageId, (message) => ({
+          ...message,
+          reasoning: (message.reasoning ?? "") + event.data,
+        })),
+      );
+    } else if (event.type === "chat.done") {
+      ctx.finished = true;
+      set((current) =>
+        patchAssistant(current, sessionId, event.message.id, (message) => ({
+          ...message,
+          text: event.message.content || message.text,
+          streaming: false,
+          error: undefined,
+          cancelled: false,
+          model: event.message.model,
+          usage: event.message.usage ?? event.usage ?? message.usage,
+          cost: event.message.cost ?? message.cost,
+          durationMs: event.message.durationMs ?? message.durationMs,
+          firstTokenMs: event.message.firstTokenMs ?? message.firstTokenMs,
+        })),
+      );
+      dingWhenAway();
+    } else if (event.type === "chat.error") {
+      ctx.finished = true;
+      if (event.messageId === "") {
+        get().notify("error", event.message);
+      } else {
+        set((current) =>
+          patchAssistant(current, sessionId, event.messageId, (message) => ({
+            ...message,
+            streaming: false,
+            error: event.message,
+            cancelled: false,
+          })),
+        );
+      }
+      dingWhenAway();
+    } else if (event.type === "session.updated") {
+      set((current) => ({
+        sessions: current.sessions.map((session) =>
+          session.id === event.session.id ? event.session : session,
+        ),
+      }));
+    }
+  };
+
+  const applyAgentEvent = (
+    sessionId: string,
+    event: AgentEvent,
+    ctx: RunStreamContext,
+  ): void => {
+    switch (event.type) {
+      case "agent.started":
+        set((current) =>
+          upsertStoredMessage(current, sessionId, event.userMessage),
+        );
+        break;
+      case "agent.steered":
+        // The model reached a step boundary and picked up the steered
+        // message; the transcript already shows it from the steer call.
+        set((current) =>
+          upsertStoredMessage(current, sessionId, event.message),
+        );
+        break;
+      case "agent.step":
+        set((current) =>
+          upsertStoredMessage(current, sessionId, event.message, true),
+        );
+        break;
+      case "agent.delta":
+        set((current) =>
+          patchAssistant(current, sessionId, event.messageId, (message) => ({
+            ...message,
+            text: message.text + event.data,
+          })),
+        );
+        break;
+      case "agent.reasoning":
+        set((current) =>
+          patchAssistant(current, sessionId, event.messageId, (message) => ({
+            ...message,
+            reasoning: (message.reasoning ?? "") + event.data,
+          })),
+        );
+        break;
+      case "agent.message":
+        set((current) =>
+          upsertStoredMessage(current, sessionId, event.message),
+        );
+        break;
+      case "agent.tool.started":
+      case "agent.tool.finished":
+        set((current) =>
+          upsertStoredMessage(current, sessionId, event.message),
+        );
+        break;
+      case "agent.tool.progress":
+        set((current) =>
+          withMessages(current, sessionId, (list) =>
+            list.map((message) =>
+              message.kind === "tool" && message.id === event.messageId
+                ? { ...message, progress: event.data }
+                : message,
+            ),
+          ),
+        );
+        break;
+      case "agent.approval_required": {
+        const approval: ApprovalRequest = {
+          id: event.approvalId,
+          kind: event.kind,
+          toolName: event.kind === "fs" ? "write_file" : "run_command",
+          sessionId,
+          execId: event.execId,
+          currentMode: event.currentMode,
+          requestedMode: event.requestedMode,
+          command: event.command,
+          path: event.path,
+          justification: event.justification,
+          createdAt: new Date().toISOString(),
+          expiresAt: event.expiresAt,
+        };
+        ctx.approvalsAdded.add(approval.id);
+        set((current) => ({
+          approvals: [
+            ...current.approvals.filter(
+              (candidate) => candidate.id !== approval.id,
+            ),
+            approval,
+          ].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+        }));
+        // The run is blocked on the user's approval decision.
+        dingWhenAway();
+        break;
+      }
+      case "agent.approval_decided":
+        set((current) => ({
+          approvals: current.approvals.filter(
+            (candidate) => candidate.id !== event.approvalId,
+          ),
+        }));
+        break;
+      case "agent.todo.updated":
+        set((current) =>
+          withMessages(current, sessionId, (list) =>
+            list.map((message) =>
+              message.kind === "tool" && message.id === event.messageId
+                ? {
+                    ...message,
+                    meta: {
+                      ...message.meta,
+                      kind: "todo",
+                      todos: event.todos as TodoItem[],
+                    },
+                  }
+                : message,
+            ),
+          ),
+        );
+        break;
+      case "agent.question_required": {
+        const pending: PendingQuestion = {
+          id: event.questionId,
+          sessionId,
+          toolCallId: event.toolCallId,
+          messageId: event.messageId,
+          questions: event.questions,
+          expiresAt: event.expiresAt,
+        };
+        set((current) => ({
+          questions: [
+            ...current.questions.filter(
+              (candidate) => candidate.id !== pending.id,
+            ),
+            pending,
+          ],
+        }));
+        // The run is paused waiting for the user's answers.
+        dingWhenAway();
+        break;
+      }
+      case "agent.question_answered":
+        set((current) => ({
+          questions: current.questions.filter(
+            (candidate) => candidate.id !== event.questionId,
+          ),
+        }));
+        break;
+      case "agent.done":
+        ctx.finished = true;
+        set((current) =>
+          upsertStoredMessage(current, sessionId, event.message),
+        );
+        dingWhenAway();
+        break;
+      case "agent.error": {
+        ctx.finished = true;
+        const messageId = event.messageId;
+        if (messageId) {
+          set((current) =>
+            patchAssistant(current, sessionId, messageId, (message) => ({
+              ...message,
+              streaming: false,
+              error: event.message,
+            })),
+          );
+        } else {
+          get().notify("error", event.message);
+        }
+        dingWhenAway();
+        break;
+      }
+      case "session.updated":
+        set((current) => ({
+          sessions: current.sessions.map((candidate) =>
+            candidate.id === event.session.id ? event.session : candidate,
+          ),
+        }));
+        break;
+    }
+  };
+
+  const finalizeChatRun = (sessionId: string): void => {
+    chatAborters.delete(sessionId);
+    set((current) => withBusyFlag(current, "chat", sessionId, false));
+  };
+
+  const finalizeToolRun = (
+    sessionId: string,
+    kind: "agent" | "paper" | "schedule",
+    ctx: RunStreamContext,
+  ): void => {
+    abortersForKind(kind).delete(sessionId);
+    if (kind === "agent") {
+      set((current) => ({
+        ...withBusyFlag(current, kind, sessionId, false),
+        questions: current.questions.filter(
+          (question) => question.sessionId !== sessionId,
+        ),
+        ...(ctx.approvalsAdded.size > 0
+          ? {
+              approvals: current.approvals.filter(
+                (approval) => !ctx.approvalsAdded.has(approval.id),
+              ),
+            }
+          : {}),
+      }));
+    } else if (kind === "paper") {
+      set((current) => withBusyFlag(current, kind, sessionId, false));
+    } else {
+      set((current) => ({
+        ...withBusyFlag(current, kind, sessionId, false),
+        questions: current.questions.filter(
+          (question) => question.sessionId !== sessionId,
+        ),
+      }));
+      void get().loadScheduleOverview();
+    }
+    if (ctx.finished && !ctx.holdQueue) flushQueued(sessionId);
+  };
+
+  const refreshSessionMessages = async (sessionId: string): Promise<void> => {
+    try {
+      const { messages: records, activeRun } = await api.messages(sessionId);
+      const ui = records
+        .map((record) => storedToUi(record, activeRun !== null))
+        .filter((message): message is ChatMessage => message !== null);
+      set((state) => ({
+        messages: { ...state.messages, [sessionId]: ui },
+        ...(activeRun !== null
+          ? withBusyFlag(state, activeRun, sessionId, true)
+          : {}),
+      }));
+    } catch {
+      // Keep the transcript already built from replayed events.
+    }
+  };
+
+  /**
+   * Reattach to a turn still running on the server (for example after a
+   * browser refresh). The server replays buffered events from the start of
+   * the run, rebuilding the same transcript the original stream produced,
+   * and then keeps streaming live updates.
+   */
+  const attachActiveRun = async (
+    sessionId: string,
+    kind: SessionKind,
+  ): Promise<void> => {
+    const aborters = abortersForKind(kind);
+    if (aborters.has(sessionId)) return;
+    const controller = new AbortController();
+    aborters.set(sessionId, controller);
+    if (!isSessionBusy(get(), sessionId, kind)) {
+      set((current) => withBusyFlag(current, kind, sessionId, true));
+    }
+    const ctx: RunStreamContext = {
+      finished: false,
+      holdQueue: false,
+      approvalsAdded: new Set(),
+    };
+    try {
+      const streamed = await streamSse<AgentEvent | ChatEvent>({
+        url: `/api/sessions/${sessionId}/run`,
+        method: "GET",
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (kind === "chat") {
+            applyChatEvent(sessionId, event as ChatEvent, ctx);
+          } else {
+            applyAgentEvent(sessionId, event as AgentEvent, ctx);
+          }
+        },
+      });
+      if (!streamed) {
+        // The run finished between loading messages and attaching.
+        await refreshSessionMessages(sessionId);
+      } else if (!ctx.finished) {
+        ctx.holdQueue = true;
+        if (kind === "chat") {
+          set((current) =>
+            settleStreaming(current, sessionId, { cancelled: true }),
+          );
+        } else {
+          set((current) =>
+            settleAgentStreaming(current, sessionId, { cancelled: true }),
+          );
+        }
+        dingWhenAway();
+      }
+    } catch (error) {
+      if (isAbortError(error)) {
+        ctx.holdQueue = true;
+        if (!ctx.finished) {
+          if (kind === "chat") {
+            set((current) =>
+              settleStreaming(current, sessionId, { cancelled: true }),
+            );
+          } else {
+            set((current) =>
+              settleAgentStreaming(current, sessionId, { cancelled: true }),
+            );
+          }
+        }
+      } else {
+        const message = asApiError(error).message;
+        if (kind === "chat") {
+          set((current) =>
+            settleStreaming(current, sessionId, { error: message }),
+          );
+        } else {
+          set((current) =>
+            settleAgentStreaming(current, sessionId, { error: message }),
+          );
+        }
+        get().notify("error", message);
+        dingWhenAway();
+      }
+    } finally {
+      if (kind === "chat") finalizeChatRun(sessionId);
+      else finalizeToolRun(sessionId, kind, ctx);
+    }
   };
 
   /**
@@ -729,32 +1155,14 @@ export const useAppStore = create<AppState>()((set, get) => {
     }
 
     const controller = new AbortController();
-    const aborters =
-      kind === "agent"
-        ? agentAborters
-        : kind === "paper"
-          ? paperAborters
-          : scheduleAborters;
-    aborters.set(sessionId, controller);
-    if (kind === "agent") {
-      set((current) => ({
-        agentBusy: { ...current.agentBusy, [sessionId]: true },
-      }));
-    } else if (kind === "paper") {
-      set((current) => ({
-        paperBusy: { ...current.paperBusy, [sessionId]: true },
-      }));
-    } else {
-      set((current) => ({
-        scheduleBusy: { ...current.scheduleBusy, [sessionId]: true },
-      }));
-    }
+    abortersForKind(kind).set(sessionId, controller);
+    set((current) => withBusyFlag(current, kind, sessionId, true));
 
-    let finished = false;
-    // A user stop or a broken stream keeps queued messages waiting instead of
-    // starting the next turn by itself.
-    let holdQueue = false;
-    const approvalsAdded = new Set<string>();
+    const ctx: RunStreamContext = {
+      finished: false,
+      holdQueue: false,
+      approvalsAdded: new Set(),
+    };
     try {
       await streamSse<AgentEvent>({
         url: `/api/sessions/${sessionId}/${kind}`,
@@ -764,198 +1172,25 @@ export const useAppStore = create<AppState>()((set, get) => {
           ...(images.length > 0 ? { images: [...images] } : {}),
         },
         signal: controller.signal,
-        onEvent: (event) => {
-          switch (event.type) {
-            case "agent.started":
-              set((current) =>
-                upsertStoredMessage(current, sessionId, event.userMessage),
-              );
-              break;
-            case "agent.steered":
-              // The model reached a step boundary and picked up the steered
-              // message; the transcript already shows it from the steer call.
-              set((current) =>
-                upsertStoredMessage(current, sessionId, event.message),
-              );
-              break;
-            case "agent.step":
-              set((current) =>
-                upsertStoredMessage(current, sessionId, event.message, true),
-              );
-              break;
-            case "agent.delta":
-              set((current) =>
-                patchAssistant(current, sessionId, event.messageId, (message) => ({
-                  ...message,
-                  text: message.text + event.data,
-                })),
-              );
-              break;
-            case "agent.reasoning":
-              set((current) =>
-                patchAssistant(current, sessionId, event.messageId, (message) => ({
-                  ...message,
-                  reasoning: (message.reasoning ?? "") + event.data,
-                })),
-              );
-              break;
-            case "agent.message":
-              set((current) =>
-                upsertStoredMessage(current, sessionId, event.message),
-              );
-              break;
-            case "agent.tool.started":
-            case "agent.tool.finished":
-              set((current) =>
-                upsertStoredMessage(current, sessionId, event.message),
-              );
-              break;
-            case "agent.tool.progress":
-              set((current) =>
-                withMessages(current, sessionId, (list) =>
-                  list.map((message) =>
-                    message.kind === "tool" && message.id === event.messageId
-                      ? { ...message, progress: event.data }
-                      : message,
-                  ),
-                ),
-              );
-              break;
-            case "agent.approval_required": {
-              const approval: ApprovalRequest = {
-                id: event.approvalId,
-                kind: event.kind,
-                toolName: event.kind === "fs" ? "write_file" : "run_command",
-                sessionId,
-                execId: event.execId,
-                currentMode: event.currentMode,
-                requestedMode: event.requestedMode,
-                command: event.command,
-                path: event.path,
-                justification: event.justification,
-                createdAt: new Date().toISOString(),
-                expiresAt: event.expiresAt,
-              };
-              approvalsAdded.add(approval.id);
-              set((current) => ({
-                approvals: [
-                  ...current.approvals.filter(
-                    (candidate) => candidate.id !== approval.id,
-                  ),
-                  approval,
-                ].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-              }));
-              // The run is blocked on the user's approval decision.
-              dingWhenAway();
-              break;
-            }
-            case "agent.approval_decided":
-              set((current) => ({
-                approvals: current.approvals.filter(
-                  (candidate) => candidate.id !== event.approvalId,
-                ),
-              }));
-              break;
-            case "agent.todo.updated":
-              set((current) =>
-                withMessages(current, sessionId, (list) =>
-                  list.map((message) =>
-                    message.kind === "tool" && message.id === event.messageId
-                      ? {
-                          ...message,
-                          meta: {
-                            ...message.meta,
-                            kind: "todo",
-                            todos: event.todos as TodoItem[],
-                          },
-                        }
-                      : message,
-                  ),
-                ),
-              );
-              break;
-            case "agent.question_required": {
-              const pending: PendingQuestion = {
-                id: event.questionId,
-                sessionId,
-                toolCallId: event.toolCallId,
-                messageId: event.messageId,
-                questions: event.questions,
-                expiresAt: event.expiresAt,
-              };
-              set((current) => ({
-                questions: [
-                  ...current.questions.filter(
-                    (candidate) => candidate.id !== pending.id,
-                  ),
-                  pending,
-                ],
-              }));
-              // The run is paused waiting for the user's answers.
-              dingWhenAway();
-              break;
-            }
-            case "agent.question_answered":
-              set((current) => ({
-                questions: current.questions.filter(
-                  (candidate) => candidate.id !== event.questionId,
-                ),
-              }));
-              break;
-            case "agent.done":
-              finished = true;
-              set((current) =>
-                upsertStoredMessage(current, sessionId, event.message),
-              );
-              dingWhenAway();
-              break;
-            case "agent.error": {
-              finished = true;
-              const messageId = event.messageId;
-              if (messageId) {
-                set((current) =>
-                  patchAssistant(
-                    current,
-                    sessionId,
-                    messageId,
-                    (message) => ({
-                      ...message,
-                      streaming: false,
-                      error: event.message,
-                    }),
-                  ),
-                );
-              } else {
-                get().notify("error", event.message);
-              }
-              dingWhenAway();
-              break;
-            }
-            case "session.updated":
-              set((current) => ({
-                sessions: current.sessions.map((candidate) =>
-                  candidate.id === event.session.id ? event.session : candidate,
-                ),
-              }));
-              break;
-          }
-        },
+        onEvent: (event) => applyAgentEvent(sessionId, event, ctx),
       });
 
-      if (!finished) {
+      if (!ctx.finished) {
+        ctx.holdQueue = true;
         set((current) =>
           settleAgentStreaming(current, sessionId, { cancelled: true }),
         );
         // The stream ended without agent.done/agent.error — abnormal stop.
-        holdQueue = true;
         dingWhenAway();
       }
     } catch (error) {
       if (isAbortError(error)) {
-        holdQueue = true;
-        set((current) =>
-          settleAgentStreaming(current, sessionId, { cancelled: true }),
-        );
+        ctx.holdQueue = true;
+        if (!ctx.finished) {
+          set((current) =>
+            settleAgentStreaming(current, sessionId, { cancelled: true }),
+          );
+        }
       } else {
         const message = asApiError(error).message;
         set((current) =>
@@ -965,37 +1200,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         dingWhenAway();
       }
     } finally {
-      aborters.delete(sessionId);
-      if (kind === "agent") {
-        set((current) => ({
-          agentBusy: { ...current.agentBusy, [sessionId]: false },
-          questions: current.questions.filter(
-            (question) => question.sessionId !== sessionId,
-          ),
-          ...(approvalsAdded.size > 0
-            ? {
-                approvals: current.approvals.filter(
-                  (approval) => !approvalsAdded.has(approval.id),
-                ),
-              }
-            : {}),
-        }));
-      } else if (kind === "paper") {
-        set((current) => ({
-          paperBusy: { ...current.paperBusy, [sessionId]: false },
-        }));
-      } else {
-        set((current) => ({
-          scheduleBusy: { ...current.scheduleBusy, [sessionId]: false },
-          // A schedule run can end (or be aborted) while its blocking
-          // ask_user_question is still open; drop the stale dialog.
-          questions: current.questions.filter(
-            (question) => question.sessionId !== sessionId,
-          ),
-        }));
-        void get().loadScheduleOverview();
-      }
-      if (finished && !holdQueue) flushQueued(sessionId);
+      finalizeToolRun(sessionId, kind, ctx);
     }
   };
 
@@ -1087,6 +1292,7 @@ export const useAppStore = create<AppState>()((set, get) => {
       const [
         health,
         sessionsResponse,
+        activeRunsResponse,
         settingsResponse,
         llmResponse,
         searchResponse,
@@ -1098,6 +1304,7 @@ export const useAppStore = create<AppState>()((set, get) => {
       ] = await Promise.all([
         api.health(),
         api.listSessions(),
+        api.listActiveRuns(),
         api.getSettings(),
         api.getLlmSettings(),
         api.getSearchSettings(),
@@ -1109,6 +1316,21 @@ export const useAppStore = create<AppState>()((set, get) => {
       ]);
 
       const sessions = sessionsResponse.sessions;
+      const chatBusy: Record<string, boolean> = {};
+      const agentBusy: Record<string, boolean> = {};
+      const paperBusy: Record<string, boolean> = {};
+      const scheduleBusy: Record<string, boolean> = {};
+      for (const run of activeRunsResponse.runs) {
+        const target =
+          run.kind === "chat"
+            ? chatBusy
+            : run.kind === "agent"
+              ? agentBusy
+              : run.kind === "paper"
+                ? paperBusy
+                : scheduleBusy;
+        target[run.sessionId] = true;
+      }
       const mode = readStoredMode();
       const remembered = readStoredSessionId(mode);
       const candidates = sessions.filter((session) =>
@@ -1145,6 +1367,10 @@ export const useAppStore = create<AppState>()((set, get) => {
         scheduleEmailSettings: scheduleEmailResponse.settings,
         sandbox: health.sandbox,
         dev: health.dev,
+        chatBusy,
+        agentBusy,
+        paperBusy,
+        scheduleBusy,
       });
       writeStoredMode(mode);
 
@@ -1214,29 +1440,45 @@ export const useAppStore = create<AppState>()((set, get) => {
   },
 
   ensureMessagesLoaded: async (sessionId: string) => {
-    if (loadedSessionIds.has(sessionId)) return;
+    if (!loadedSessionIds.has(sessionId)) {
+      loadedSessionIds.add(sessionId);
+      try {
+        const { messages: records, activeRun } = await api.messages(sessionId);
+        const ui = records
+          .map((record) => storedToUi(record, activeRun !== null))
+          .filter((message): message is ChatMessage => message !== null);
 
-    loadedSessionIds.add(sessionId);
-    try {
-      const { messages } = await api.messages(sessionId);
-      const ui = messages
-        .map((record) => storedToUi(record))
-        .filter((message): message is ChatMessage => message !== null);
+        set((state) => {
+          const existing = state.messages[sessionId] ?? [];
+          const existingIds = new Set(existing.map((message) => message.id));
+          const older = ui.filter((message) => !existingIds.has(message.id));
+          return {
+            messages: { ...state.messages, [sessionId]: [...older, ...existing] },
+            ...(activeRun !== null
+              ? withBusyFlag(state, activeRun, sessionId, true)
+              : {}),
+          };
+        });
+      } catch (error) {
+        loadedSessionIds.delete(sessionId);
+        get().notify(
+          "error",
+          `加载聊天记录失败：${asApiError(error).message}`,
+        );
+        return;
+      }
+    }
 
-      set((state) => {
-        const existing = state.messages[sessionId] ?? [];
-        const existingIds = new Set(existing.map((message) => message.id));
-        const older = ui.filter((message) => !existingIds.has(message.id));
-        return {
-          messages: { ...state.messages, [sessionId]: [...older, ...existing] },
-        };
-      });
-    } catch (error) {
-      loadedSessionIds.delete(sessionId);
-      get().notify(
-        "error",
-        `加载聊天记录失败：${asApiError(error).message}`,
-      );
+    const state = get();
+    const session = state.sessions.find(
+      (candidate) => candidate.id === sessionId,
+    );
+    if (!session) return;
+    if (
+      isSessionBusy(state, sessionId, session.kind) &&
+      !abortersForKind(session.kind).has(sessionId)
+    ) {
+      void attachActiveRun(sessionId, session.kind);
     }
   },
 
@@ -1530,11 +1772,13 @@ export const useAppStore = create<AppState>()((set, get) => {
 
     const controller = new AbortController();
     chatAborters.set(sessionId, controller);
-    set((current) => ({
-      chatBusy: { ...current.chatBusy, [sessionId]: true },
-    }));
+    set((current) => withBusyFlag(current, "chat", sessionId, true));
 
-    let finished = false;
+    const ctx: RunStreamContext = {
+      finished: false,
+      holdQueue: false,
+      approvalsAdded: new Set(),
+    };
     try {
       await streamSse<ChatEvent>({
         url: `/api/sessions/${sessionId}/chat`,
@@ -1544,71 +1788,10 @@ export const useAppStore = create<AppState>()((set, get) => {
           ...(images.length > 0 ? { images: [...images] } : {}),
         },
         signal: controller.signal,
-        onEvent: (event) => {
-          if (event.type === "chat.started") {
-            set((current) =>
-              appendStoredMessages(current, sessionId, [
-                event.userMessage,
-                event.assistantMessage,
-              ]),
-            );
-          } else if (event.type === "chat.delta") {
-            set((current) =>
-              patchAssistant(current, sessionId, event.messageId, (message) => ({
-                ...message,
-                text: message.text + event.data,
-              })),
-            );
-          } else if (event.type === "chat.reasoning") {
-            set((current) =>
-              patchAssistant(current, sessionId, event.messageId, (message) => ({
-                ...message,
-                reasoning: (message.reasoning ?? "") + event.data,
-              })),
-            );
-          } else if (event.type === "chat.done") {
-            finished = true;
-            set((current) =>
-              patchAssistant(current, sessionId, event.message.id, (message) => ({
-                ...message,
-                text: event.message.content || message.text,
-                streaming: false,
-                error: undefined,
-                cancelled: false,
-                model: event.message.model,
-                usage: event.message.usage ?? event.usage ?? message.usage,
-                cost: event.message.cost ?? message.cost,
-                durationMs: event.message.durationMs ?? message.durationMs,
-                firstTokenMs: event.message.firstTokenMs ?? message.firstTokenMs,
-              })),
-            );
-            dingWhenAway();
-          } else if (event.type === "chat.error") {
-            finished = true;
-            if (event.messageId === "") {
-              get().notify("error", event.message);
-            } else {
-              set((current) =>
-                patchAssistant(current, sessionId, event.messageId, (message) => ({
-                  ...message,
-                  streaming: false,
-                  error: event.message,
-                  cancelled: false,
-                })),
-              );
-            }
-            dingWhenAway();
-          } else if (event.type === "session.updated") {
-            set((current) => ({
-              sessions: current.sessions.map((session) =>
-                session.id === event.session.id ? event.session : session,
-              ),
-            }));
-          }
-        },
+        onEvent: (event) => applyChatEvent(sessionId, event, ctx),
       });
 
-      if (!finished) {
+      if (!ctx.finished) {
         set((current) =>
           settleStreaming(current, sessionId, { cancelled: true }),
         );
@@ -1617,9 +1800,11 @@ export const useAppStore = create<AppState>()((set, get) => {
       }
     } catch (error) {
       if (isAbortError(error)) {
-        set((current) =>
-          settleStreaming(current, sessionId, { cancelled: true }),
-        );
+        if (!ctx.finished) {
+          set((current) =>
+            settleStreaming(current, sessionId, { cancelled: true }),
+          );
+        }
       } else {
         const message = asApiError(error).message;
         set((current) => settleStreaming(current, sessionId, { error: message }));
@@ -1627,10 +1812,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         dingWhenAway();
       }
     } finally {
-      chatAborters.delete(sessionId);
-      set((current) => ({
-        chatBusy: { ...current.chatBusy, [sessionId]: false },
-      }));
+      finalizeChatRun(sessionId);
     }
   },
 

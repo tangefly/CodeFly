@@ -13,7 +13,7 @@ export interface StreamSseOptions<T> {
  * Consumes an SSE response with fetch + ReadableStream. EventSource cannot
  * POST, and we need the Authorization header anyway.
  */
-export async function streamSse<T>(options: StreamSseOptions<T>): Promise<void> {
+export async function streamSse<T>(options: StreamSseOptions<T>): Promise<boolean> {
   const headers = new Headers();
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -36,6 +36,8 @@ export async function streamSse<T>(options: StreamSseOptions<T>): Promise<void> 
       payload?.error?.message ?? response.statusText,
     );
   }
+  // 204 means there is no stream to read (e.g. the run already finished).
+  if (response.status === 204) return false;
   if (!response.body) throw new Error("response has no body");
 
   const parser = createParser({
@@ -60,6 +62,7 @@ export async function streamSse<T>(options: StreamSseOptions<T>): Promise<void> 
   } finally {
     reader.releaseLock();
   }
+  return true;
 }
 
 export function isAbortError(error: unknown): boolean {

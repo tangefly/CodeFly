@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import type { AuditEvent } from "@codefly/protocol";
 import { AppError } from "../src/http/errors.js";
+import { RunHub } from "../src/llm/run-hub.js";
 import { registerScheduleRoutes } from "../src/routes/schedule.js";
 import {
   ScheduleEmailConfigStore,
@@ -55,6 +56,7 @@ describe("schedule management routes", () => {
       email: new ScheduleEmailService(emailConfig),
       schedule: {} as never,
       titler: {} as never,
+      runHub: new RunHub(),
       audit: {
         append: async (event: AuditEvent) => {
           auditEvents.push({ ...event, ts: new Date().toISOString() });

@@ -9,6 +9,7 @@ import { AppError } from "../src/http/errors.js";
 import { LlmConfigStore } from "../src/llm/config-store.js";
 import { MessageStore } from "../src/llm/messages.js";
 import { SessionRunLock } from "../src/llm/run-lock.js";
+import { RunHub } from "../src/llm/run-hub.js";
 import { SteerInbox } from "../src/llm/steer-inbox.js";
 import { registerSessionRoutes } from "../src/routes/sessions.js";
 import { SessionStore } from "../src/session/store.js";
@@ -69,6 +70,7 @@ describe("PATCH /api/sessions/:id/llm", () => {
       audit,
       messages,
       lock: new SessionRunLock(),
+      runHub: new RunHub(),
       steerInbox: new SteerInbox(messages),
       exec: {} as ExecService,
     });

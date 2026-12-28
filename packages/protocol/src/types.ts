@@ -76,6 +76,12 @@ export interface ScheduleSession extends SessionBase {
 
 export type Session = ChatSession | AgentSession | PaperSession | ScheduleSession;
 
+/** An LLM turn currently executing on the server. */
+export interface ActiveRun {
+  sessionId: string;
+  kind: SessionKind;
+}
+
 export interface DenialRecord {
   command: string;
   mode: SandboxMode;

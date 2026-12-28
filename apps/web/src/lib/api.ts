@@ -1,4 +1,5 @@
 import type {
+  ActiveRun,
   AgentQuestionAnswer,
   AgentSettingsInput,
   AgentSettingsPublic,
@@ -114,6 +115,10 @@ export const api = {
 
   listSessions(): Promise<{ sessions: Session[] }> {
     return request("/api/sessions");
+  },
+
+  listActiveRuns(): Promise<{ runs: ActiveRun[] }> {
+    return request("/api/runs/active");
   },
 
   createSession(input: {
@@ -517,7 +522,9 @@ export const api = {
     });
   },
 
-  messages(sessionId: string): Promise<{ messages: ChatMessageRecord[] }> {
+  messages(
+    sessionId: string,
+  ): Promise<{ messages: ChatMessageRecord[]; activeRun: SessionKind | null }> {
     return request(`/api/sessions/${sessionId}/messages`);
   },
 
