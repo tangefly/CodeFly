@@ -481,21 +481,25 @@ describe("AgentService", () => {
     expect(system).not.toContain("Workspace root");
 
     const userMessages = firstCall.filter((message) => message.role === "user");
-    expect(userMessages[0]!.content).toContain("<runtime_context>");
-    expect(userMessages[0]!.content).toContain(dir);
-    expect(userMessages[0]!.content).toContain("workspace-write");
-    expect(userMessages[0]!.content).toContain("run_command");
-
-    expect(userMessages[1]!.content).toContain("<project_instructions");
-    expect(userMessages[1]!.content).toContain("AGENTS.md");
-    expect(userMessages[1]!.content).toContain("回答前先跑 pnpm test");
+    // Stable workspace instructions stay in the pinned prefix; the volatile
+    // runtime snapshot is placed right before the current user turn.
+    expect(userMessages[0]!.content).toContain("<project_instructions");
+    expect(userMessages[0]!.content).toContain("AGENTS.md");
+    expect(userMessages[0]!.content).toContain("回答前先跑 pnpm test");
+    expect(userMessages[1]!.content).toContain("<runtime_context>");
+    expect(userMessages[1]!.content).toContain(dir);
+    expect(userMessages[1]!.content).toContain("workspace-write");
+    expect(userMessages[1]!.content).toContain("run_command");
     expect(userMessages[2]!.content).toBe("please check");
 
-    // Ephemeral by design: nothing context-shaped is persisted.
+    // Hidden from the transcript but snapshotted on the user record so the
+    // next request replays the same prompt prefix instead of rewriting it.
     const records = messageStore.list(session.id);
     expect(
       records.some((record) => record.content.includes("runtime_context")),
     ).toBe(false);
+    expect(records[0]).toMatchObject({ role: "user", content: "please check" });
+    expect(records[0]!.contextMessages?.[0]).toContain("<runtime_context>");
   });
 
   it("streams reasoning and echoes it back when tools are present", async () => {

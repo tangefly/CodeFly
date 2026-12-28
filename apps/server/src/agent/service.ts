@@ -154,7 +154,10 @@ export class AgentService {
     const exposedToolSet = new Set<string>(exposedTools);
     const prior = this.deps.messages.list(session.id);
     const system = buildSystemPrompt(settings, exposedTools);
-    const contextMessages = await agentContextMessages(session, exposedTools);
+    const { prefixMessages, contextMessages } = await agentContextMessages(
+      session,
+      exposedTools,
+    );
 
     await runToolLoop(
       {
@@ -165,6 +168,7 @@ export class AgentService {
         // calling tools, errors, or the user cancels.
         systemPrompt: system,
         toolDefinitions,
+        prefixMessages,
         contextMessages,
         messages: this.deps.messages,
         lock: this.deps.lock,

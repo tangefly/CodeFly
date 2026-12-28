@@ -44,7 +44,7 @@ export interface HistoryCompactionOptions {
     oldChars: number,
     toolCallId: string | undefined,
   ) => string;
-  /** Leading messages (system prompt, ephemeral context) kept untouched. */
+  /** Leading messages (system prompt, stable prefix) kept untouched. */
   pinnedPrefix?: number;
   /**
    * Fraction of the budget held back as the recent working tail. Messages in

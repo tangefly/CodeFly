@@ -289,6 +289,13 @@ export interface ChatMessageRecord {
   content: string;
   /** User messages can carry raster images alongside their text. */
   images?: ChatImage[];
+  /**
+   * User messages: ephemeral model context (runtime snapshot, etc.) that
+   * preceded this turn in the provider request. Persisted only so later
+   * requests replay the exact same prompt prefix for KV-cache reuse; the UI
+   * keeps hiding it from the visible transcript.
+   */
+  contextMessages?: string[];
   status: ChatMessageStatus;
   error?: string;
   model?: string;

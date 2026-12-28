@@ -1,7 +1,12 @@
 import type { LlmChatMessage, LlmToolDefinition } from "./client.js";
 
-/** Rough ASCII characters per token; CJK/wide characters count as one token. */
-const ASCII_CHARS_PER_TOKEN = 3;
+/**
+ * Rough ASCII characters per token; CJK/wide characters count as one token.
+ * Common BPE tokenizers average ~4 ASCII characters per token (especially for
+ * prose/tool output); using 3 overestimated long sessions by ~25-30% and made
+ * history compaction trigger far below the model's real context budget.
+ */
+const ASCII_CHARS_PER_TOKEN = 4;
 const MESSAGE_OVERHEAD_TOKENS = 4;
 const IMAGE_PART_TOKENS = 1024;
 /** Head/tail split used by every deterministic truncation helper. */
@@ -22,7 +27,7 @@ function isWideCodePoint(cp: number): boolean {
 /**
  * Cheap language-aware token estimate used for context budgeting. Wide
  * characters are counted as one token each while ASCII text uses a
- * three-characters-per-token heuristic, so budgets track the actual model
+ * four-characters-per-token heuristic, so budgets track the actual model
  * window instead of a fixed character constant.
  */
 export function estimateTokens(text: string): number {

@@ -44,10 +44,17 @@ export interface ToolLoopProfile {
   /** Prior records converted to provider messages, excluding the system prompt. */
   priorMessages: LlmChatMessage[];
   /**
-   * Ephemeral user-role context messages (runtime snapshot, project
-   * instructions) inserted between the system prompt and the persisted
-   * history. Recomputed every run and never stored, the model sees exactly
-   * one current snapshot per conversation.
+   * Stable user-role messages (e.g. workspace project instructions) placed
+   * right after the system prompt and protected from compaction. They are
+   * recomputed per run but stay identical across turns, so the prompt prefix
+   * remains cache-friendly.
+   */
+  prefixMessages?: LlmChatMessage[];
+  /**
+   * Ephemeral user-role context messages (runtime snapshot) placed right
+   * before the current user message. They are snapshotted onto that user
+   * message record so later requests replay the same historical prompt prefix
+   * instead of rewriting an early message and invalidating the KV cache.
    */
   contextMessages?: LlmChatMessage[];
   /**
@@ -115,13 +122,15 @@ export async function runToolLoop(
   profile.steerInbox?.open(profile.sessionId);
   const signal = AbortSignal.any([clientSignal, runSignal]);
   const startedAt = Date.now();
+  const prefixMessages = profile.prefixMessages ?? [];
+  const currentContextMessages = profile.contextMessages ?? [];
   let conversation: LlmChatMessage[] = [
     { role: "system", content: profile.systemPrompt },
-    ...(profile.contextMessages ?? []),
+    ...prefixMessages,
     ...profile.priorMessages,
   ];
-  // System prompt plus ephemeral context messages stay untouched by compaction.
-  const pinnedPrefix = 1 + (profile.contextMessages?.length ?? 0);
+  // System prompt plus stable prefix messages stay untouched by compaction.
+  const pinnedPrefix = 1 + prefixMessages.length;
 
   /**
    * Move steering messages queued since the last drain into the conversation.
@@ -142,6 +151,7 @@ export async function runToolLoop(
   };
 
   const now = new Date().toISOString();
+  const contextSnapshot = textContextContents(currentContextMessages);
   const userMessage: ChatMessageRecord = {
     id: `m_${randomUUID()}`,
     sessionId: profile.sessionId,
@@ -150,6 +160,7 @@ export async function runToolLoop(
     ...(images.length > 0
       ? { images: images.map((image) => ({ ...image })) }
       : {}),
+    ...(contextSnapshot.length > 0 ? { contextMessages: contextSnapshot } : {}),
     status: "complete",
     createdAt: now,
     updatedAt: now,
@@ -163,6 +174,9 @@ export async function runToolLoop(
   try {
     await profile.messages.appendMany(profile.sessionId, [userMessage]);
     emit({ type: "agent.started", userMessage });
+    for (const contextMessage of currentContextMessages) {
+      conversation.push(contextMessage);
+    }
     conversation.push({
       role: "user",
       content: messageContent(content, images),
@@ -648,6 +662,21 @@ async function runToolCalls(
   return outcomes;
 }
 
+/** Context snapshots are plain text user messages; ignore empty entries. */
+function textContextContents(messages: readonly LlmChatMessage[]): string[] {
+  const contents: string[] = [];
+  for (const message of messages) {
+    if (
+      message.role === "user" &&
+      typeof message.content === "string" &&
+      message.content.trim() !== ""
+    ) {
+      contents.push(message.content);
+    }
+  }
+  return contents;
+}
+
 export interface HistoryOptions {
   /**
    * Rewrites the model-facing content of one tool result. Paper sessions use
@@ -701,6 +730,16 @@ export function recordsToLlmMessages(
   const messages: LlmChatMessage[] = [];
   for (const record of records) {
     if (record.role === "user") {
+      if (Array.isArray(record.contextMessages)) {
+        for (const contextContent of record.contextMessages) {
+          if (
+            typeof contextContent === "string" &&
+            contextContent.trim() !== ""
+          ) {
+            messages.push({ role: "user", content: contextContent });
+          }
+        }
+      }
       if (record.content.trim() !== "" || (record.images?.length ?? 0) > 0) {
         messages.push({
           role: "user",

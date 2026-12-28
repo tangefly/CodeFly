@@ -65,7 +65,9 @@ class FakePaperClient implements LlmClientLike {
     options?: StreamChatOptions,
   ): Promise<LlmStreamResult> {
     this.configs.push(_config);
-    this.calls.push(messages);
+    // Snapshot the conversation: the loop keeps mutating its array, and a
+    // test comparing turns must see what the provider actually got.
+    this.calls.push([...messages]);
     this.toolSets.push(options?.tools ?? []);
     if (this.overflowOnce && !this.overflowed) {
       this.overflowed = true;
@@ -297,6 +299,42 @@ describe("PaperService", () => {
     const toolResult = client.calls[1]?.find((message) => message.role === "tool");
     expect(String(toolResult?.content)).toContain("A Test Paper about Retrieval");
     expect(auditEvents.some((event) => event.type === "paper.run")).toBe(true);
+  });
+
+  it("keeps the historical prompt prefix stable across turns", async () => {
+    await service.run(session, "add this paper", new AbortController().signal, () =>
+      undefined,
+    );
+    const firstTurnLastPrompt = client.calls.at(-1)!;
+
+    await service.run(session, "follow up", new AbortController().signal, () =>
+      undefined,
+    );
+    const secondTurnFirstPrompt = client.calls.at(-1)!;
+
+    // The next request replays the exact prompt prefix from the previous
+    // turn; only the fresh runtime snapshot and new user message are new.
+    expect(
+      secondTurnFirstPrompt.slice(0, firstTurnLastPrompt.length),
+    ).toEqual(firstTurnLastPrompt);
+    expect(secondTurnFirstPrompt.at(-1)!.content).toBe("follow up");
+    const latestContext = secondTurnFirstPrompt.at(-2)!;
+    expect(String(latestContext.content)).toContain("<runtime_context>");
+    expect(String(latestContext.content)).toContain(
+      "A Test Paper about Retrieval",
+    );
+    expect(String(secondTurnFirstPrompt[1]!.content)).not.toContain(
+      "A Test Paper about Retrieval",
+    );
+
+    const userRecords = messages
+      .list(session.id)
+      .filter((record) => record.role === "user");
+    expect(userRecords).toHaveLength(2);
+    expect(userRecords[0]!.contextMessages?.[0]).toContain("Library:");
+    expect(userRecords[1]!.contextMessages?.[0]).toContain(
+      "A Test Paper about Retrieval",
+    );
   });
 
   it("compacts a stale tool result from the previous turn on the next request", async () => {

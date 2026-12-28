@@ -4,23 +4,36 @@ import type { AgentSession } from "@codefly/protocol";
 import type { LlmChatMessage } from "../llm/client.js";
 import { collectProjectInstructions } from "./project-instructions.js";
 
+export interface AgentContextMessages {
+  /**
+   * Stable per-workspace instructions pinned after the system prompt. They
+   * stay identical across turns so the prompt prefix remains cacheable.
+   */
+  prefixMessages: LlmChatMessage[];
+  /**
+   * Per-turn runtime snapshot placed immediately before the current user
+   * message. The loop snapshots this onto the user record so later requests
+   * replay the same history instead of rewriting an early prompt message.
+   */
+  contextMessages: LlmChatMessage[];
+}
+
 /**
- * Ephemeral context messages for one agent run: a runtime snapshot plus any
- * workspace project instructions. They sit between the stable system prompt
- * and the persisted history, are recomputed every run, and are never stored —
- * so the model always sees exactly one current snapshot per conversation and
- * the system prompt stays cache-friendly.
+ * Context messages for one agent run: workspace project instructions as a
+ * stable prefix plus a volatile runtime snapshot for the current turn.
  */
 export async function agentContextMessages(
   session: AgentSession,
   enabledTools: readonly string[],
-): Promise<LlmChatMessage[]> {
-  const messages: LlmChatMessage[] = [runtimeContextMessage(session, enabledTools)];
+): Promise<AgentContextMessages> {
   const projectInstructions = await collectProjectInstructions(session.workspaceRoot);
-  if (projectInstructions !== null) {
-    messages.push({ role: "user", content: projectInstructions });
-  }
-  return messages;
+  return {
+    prefixMessages:
+      projectInstructions === null
+        ? []
+        : [{ role: "user", content: projectInstructions }],
+    contextMessages: [runtimeContextMessage(session, enabledTools)],
+  };
 }
 
 function runtimeContextMessage(
