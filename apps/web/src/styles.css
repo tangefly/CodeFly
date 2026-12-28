@@ -882,6 +882,29 @@ body {
   font-family: var(--font-mono);
 }
 
+/* A file is a document surface, not a chat message. Let its code surface fill
+   the available panel height while the outer scrollport handles long files. */
+.cf-file-code,
+.cf-file-code .sd-prose {
+  height: 100%;
+  min-height: 0;
+}
+
+.cf-file-code .sd-prose > * {
+  height: 100%;
+}
+
+.cf-file-code [data-streamdown="code-block"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  margin: 0;
+}
+
+.cf-file-code [data-streamdown="code-block-body"] {
+  flex: 1 1 auto;
+}
+
 /* Translator dock: a floating ball that expands into the panel and folds back
    when the pointer leaves. */
 @keyframes cf-ball-in {

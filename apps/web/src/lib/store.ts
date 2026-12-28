@@ -176,6 +176,11 @@ export interface LlmProviderSaveInput {
   restoreActiveProfileId?: string;
 }
 
+export interface FileViewerTarget {
+  path: string;
+  type: "file" | "directory";
+}
+
 interface UiState {
   sidebarOpen: boolean;
   settingsOpen: boolean;
@@ -184,6 +189,8 @@ interface UiState {
   paperLibraryOpen: boolean;
   schedulePanelOpen: boolean;
   scheduleEmailSettingsOpen: boolean;
+  fileViewerOpen: boolean;
+  fileViewerTarget: FileViewerTarget | null;
 }
 
 interface Notification {
@@ -376,6 +383,9 @@ export interface AppState {
   openLlmSettings(): void;
   openAudit(): void;
   closeAudit(): void;
+  openFileViewer(target?: FileViewerTarget): void;
+  closeFileViewer(): void;
+  toggleFileViewer(): void;
 }
 
 const MODE_KEY = "codefly.mode";
@@ -1281,6 +1291,8 @@ export const useAppStore = create<AppState>()((set, get) => {
     paperLibraryOpen: false,
     schedulePanelOpen: false,
     scheduleEmailSettingsOpen: false,
+    fileViewerOpen: false,
+    fileViewerTarget: null,
   },
   workspaceMenuRequest: 0,
 
@@ -1352,6 +1364,11 @@ export const useAppStore = create<AppState>()((set, get) => {
         error: null,
         sessions,
         currentSessionId: current,
+        ui: {
+          ...get().ui,
+          fileViewerOpen: false,
+          fileViewerTarget: null,
+        },
         settings: settingsResponse.settings,
         llmSettings: llmResponse.settings,
         searchSettings: searchResponse.settings,
@@ -1422,6 +1439,8 @@ export const useAppStore = create<AppState>()((set, get) => {
       ui: {
         ...state.ui,
         sidebarOpen: false,
+        fileViewerOpen: false,
+        fileViewerTarget: null,
       },
     });
     if (current) {
@@ -1435,7 +1454,15 @@ export const useAppStore = create<AppState>()((set, get) => {
     const session = get().sessions.find((candidate) => candidate.id === id);
     if (!session || session.kind !== get().mode) return;
     storeCurrentSessionId(session.kind, id);
-    set({ currentSessionId: id, ui: { ...get().ui, sidebarOpen: false } });
+    set({
+      currentSessionId: id,
+      ui: {
+        ...get().ui,
+        sidebarOpen: false,
+        fileViewerOpen: false,
+        fileViewerTarget: null,
+      },
+    });
     void get().ensureMessagesLoaded(id);
   },
 
@@ -1494,7 +1521,12 @@ export const useAppStore = create<AppState>()((set, get) => {
         sessions: [session, ...state.sessions],
         currentSessionId: session.id,
         messages: { ...state.messages, [session.id]: [] },
-        ui: { ...state.ui, sidebarOpen: false },
+        ui: {
+          ...state.ui,
+          sidebarOpen: false,
+          fileViewerOpen: false,
+          fileViewerTarget: null,
+        },
       }));
       storeCurrentSessionId("agent", session.id);
       return true;
@@ -1515,7 +1547,12 @@ export const useAppStore = create<AppState>()((set, get) => {
         currentSessionId: session.id,
         chatCreating: false,
         messages: { ...state.messages, [session.id]: [] },
-        ui: { ...state.ui, sidebarOpen: false },
+        ui: {
+          ...state.ui,
+          sidebarOpen: false,
+          fileViewerOpen: false,
+          fileViewerTarget: null,
+        },
       }));
       storeCurrentSessionId("chat", session.id);
       return true;
@@ -1537,7 +1574,12 @@ export const useAppStore = create<AppState>()((set, get) => {
         currentSessionId: session.id,
         paperCreating: false,
         messages: { ...state.messages, [session.id]: [] },
-        ui: { ...state.ui, sidebarOpen: false },
+        ui: {
+          ...state.ui,
+          sidebarOpen: false,
+          fileViewerOpen: false,
+          fileViewerTarget: null,
+        },
       }));
       storeCurrentSessionId("paper", session.id);
       return true;
@@ -1559,7 +1601,12 @@ export const useAppStore = create<AppState>()((set, get) => {
         currentSessionId: session.id,
         scheduleCreating: false,
         messages: { ...state.messages, [session.id]: [] },
-        ui: { ...state.ui, sidebarOpen: false },
+        ui: {
+          ...state.ui,
+          sidebarOpen: false,
+          fileViewerOpen: false,
+          fileViewerTarget: null,
+        },
       }));
       storeCurrentSessionId("schedule", session.id);
       void get().loadScheduleOverview();
@@ -1628,6 +1675,13 @@ export const useAppStore = create<AppState>()((set, get) => {
         approvals: current.approvals.filter(
           (approval) => approval.sessionId !== sessionId,
         ),
+        ui: wasCurrent
+          ? {
+              ...current.ui,
+              fileViewerOpen: false,
+              fileViewerTarget: null,
+            }
+          : current.ui,
       };
     });
 
@@ -2600,6 +2654,20 @@ export const useAppStore = create<AppState>()((set, get) => {
     void get().refreshAudit();
   },
   closeAudit: () => set((state) => ({ ui: { ...state.ui, auditOpen: false } })),
+  openFileViewer: (target) =>
+    set((state) => ({
+      ui: {
+        ...state.ui,
+        fileViewerOpen: true,
+        fileViewerTarget: target ?? null,
+      },
+    })),
+  closeFileViewer: () =>
+    set((state) => ({ ui: { ...state.ui, fileViewerOpen: false } })),
+  toggleFileViewer: () =>
+    set((state) => ({
+      ui: { ...state.ui, fileViewerOpen: !state.ui.fileViewerOpen },
+    })),
   };
 });
 

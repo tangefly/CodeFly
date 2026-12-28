@@ -1320,6 +1320,28 @@ export interface SessionListResponse {
   sessions: Session[];
 }
 
+export interface FsListEntry {
+  name: string;
+  path: string;
+  type: "directory" | "file" | "symlink" | "other";
+  size: number | null;
+  mtime: string | null;
+}
+
+/** GET /api/sessions/:id/fs/list response. */
+export interface FsListResponse {
+  path: string;
+  entries: FsListEntry[];
+}
+
+/** GET /api/sessions/:id/fs/read response. */
+export interface FsReadResponse {
+  path: string;
+  content: string;
+  size: number;
+  mtime: string;
+}
+
 export interface WorkspaceBrowseEntry {
   name: string;
   path: string;

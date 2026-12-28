@@ -7,6 +7,8 @@ import type {
   AuditEvent,
   ChatImage,
   ChatMessageRecord,
+  FsListResponse,
+  FsReadResponse,
   HealthResponse,
   LlmSettingsInput,
   LlmSettingsPublic,
@@ -186,6 +188,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ parent, name }),
     });
+  },
+
+  listFiles(sessionId: string, path?: string): Promise<FsListResponse> {
+    const query =
+      path === undefined || path.trim() === ""
+        ? ""
+        : `?path=${encodeURIComponent(path)}`;
+    return request(`/api/sessions/${sessionId}/fs/list${query}`);
+  },
+
+  readFile(sessionId: string, path: string): Promise<FsReadResponse> {
+    return request(
+      `/api/sessions/${sessionId}/fs/read?path=${encodeURIComponent(path)}`,
+    );
   },
 
   updatePermissions(

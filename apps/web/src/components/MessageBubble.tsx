@@ -9,7 +9,11 @@ import {
   Copy,
   Info,
 } from "lucide-react";
-import type { ChatMessage } from "../lib/store.js";
+import {
+  selectCurrentAgentSession,
+  useAppStore,
+  type ChatMessage,
+} from "../lib/store.js";
 import { formatTokens } from "../lib/token-stats.js";
 import { cn, formatDuration } from "../lib/utils.js";
 import { ImageGallery } from "./ImageGallery.js";
@@ -193,6 +197,29 @@ function ReasoningBlock({
   );
 }
 
+function ConversationMarkdownRenderer({
+  text,
+  streaming,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
+  const session = useAppStore(selectCurrentAgentSession);
+  const openFileViewer = useAppStore((state) => state.openFileViewer);
+
+  return (
+    <MarkdownRenderer
+      text={text}
+      streaming={streaming}
+      onLocalFileOpen={
+        session
+          ? (path: string) => openFileViewer({ path, type: "file" })
+          : undefined
+      }
+    />
+  );
+}
+
 export const MessageBubble = memo(function MessageBubble({
   message,
   actions = true,
@@ -249,7 +276,10 @@ export const MessageBubble = memo(function MessageBubble({
         />
       ) : null}
       {message.text ? (
-        <MarkdownRenderer text={message.text} streaming={message.streaming} />
+        <ConversationMarkdownRenderer
+          text={message.text}
+          streaming={message.streaming}
+        />
       ) : message.streaming ? null : hasReasoning ? null : message.error ? null : (
         <p className="py-0.5 text-xs text-muted-foreground/60">
           {message.cancelled ? "生成已停止" : "（空响应）"}

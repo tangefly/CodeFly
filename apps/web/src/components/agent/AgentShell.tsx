@@ -13,6 +13,7 @@ import { AgentComposer } from "./AgentComposer.js";
 import { AgentSidebar } from "./AgentSidebar.js";
 import { AgentTimeline } from "./AgentTimeline.js";
 import { AgentTopBar } from "./AgentTopBar.js";
+import { FileViewerPanel } from "./FileViewerPanel.js";
 
 /** The agent UI: workspace-bound sessions that can run tools. */
 export function AgentShell() {
@@ -37,6 +38,7 @@ export function AgentShell() {
         <ConversationWidthControls host={column} />
       </div>
 
+      <FileViewerPanel />
       <SettingsDialog />
       <AuditDrawer />
     </>

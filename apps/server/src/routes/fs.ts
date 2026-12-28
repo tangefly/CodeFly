@@ -10,10 +10,11 @@ import {
   type AgentSession,
 } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
-import { AppError, isNotFound } from "../http/errors.js";
+import { AppError, errnoCode, isNotFound } from "../http/errors.js";
 import { atomicWriteFile } from "../fs/atomic-write.js";
 import { assertWritable, denialMessage } from "../fs/fence.js";
-import { isUnder } from "../fs/canonicalize.js";
+import { canonicalizeExisting, isUnder } from "../fs/canonicalize.js";
+import { assertReadable } from "../fs/read-fence.js";
 import type { SessionStore } from "../session/store.js";
 
 export interface FsRouteDeps {
@@ -46,6 +47,63 @@ function resolveWritePath(session: AgentSession, input: string): string {
     );
   }
   return resolved;
+}
+
+function viewerPathDenied(target: string): AppError {
+  return new AppError(
+    "SANDBOX_DENIED",
+    `[sandbox: read denied] path is outside the session workspace: ${target}`,
+    403,
+  );
+}
+
+/** Convert filesystem failures to the same public errors as the server handler. */
+function throwViewerFsError(
+  error: unknown,
+  target: string,
+  notFoundMessage: string,
+): never {
+  if (error instanceof AppError) throw error;
+  if (isNotFound(error)) {
+    throw new AppError("FS_NOT_FOUND", `${notFoundMessage}: ${target}`, 404);
+  }
+
+  const code = errnoCode(error);
+  const message = error instanceof Error ? error.message : String(error);
+  if (code === "EACCES" || code === "EPERM") {
+    throw new AppError("FS_DENIED", message, 403);
+  }
+  if (code === "ELOOP" || code === "EISDIR" || code === "ENOTDIR" || code === "ENAMETOOLONG") {
+    throw new AppError("FS_ERROR", message, 400);
+  }
+  throw error;
+}
+
+/**
+ * Session viewer paths are workspace-bound even when an absolute path is
+ * supplied. Canonical containment also blocks symlink escapes; assertReadable
+ * applies the separate CodeFly data and credential fence.
+ */
+async function resolveViewerPath(
+  session: AgentSession,
+  input: string | undefined,
+  dataDir: string,
+  notFoundMessage: string,
+): Promise<{ target: string; resolved: string }> {
+  const target = path.resolve(resolvePath(session, input));
+  const workspaceRoot = path.resolve(session.workspaceRoot);
+  if (!isUnder(target, workspaceRoot)) throw viewerPathDenied(target);
+
+  try {
+    const [resolved, canonicalRoot] = await Promise.all([
+      assertReadable(target, dataDir),
+      canonicalizeExisting(workspaceRoot),
+    ]);
+    if (!isUnder(resolved, canonicalRoot)) throw viewerPathDenied(resolved);
+    return { target, resolved };
+  } catch (error) {
+    throwViewerFsError(error, target, notFoundMessage);
+  }
 }
 
 function byteLength(text: string): number {
@@ -176,25 +234,28 @@ export function registerFsRoutes(app: FastifyInstance, deps: FsRouteDeps): void 
     const { id } = request.params as { id: string };
     const session = deps.sessions.getAgentOrThrow(id);
     const query = fsPathQuerySchema.parse(request.query);
-    const target = resolvePath(session, query.path);
+    const { target, resolved } = await resolveViewerPath(
+      session,
+      query.path,
+      deps.dataDir,
+      "path does not exist",
+    );
 
     let entries;
     try {
-      entries = await readdir(target, { withFileTypes: true });
+      entries = await readdir(resolved, { withFileTypes: true });
     } catch (error) {
-      if (isNotFound(error)) {
-        throw new AppError("FS_NOT_FOUND", `path does not exist: ${target}`, 404);
-      }
-      throw error;
+      throwViewerFsError(error, target, "path does not exist");
     }
 
     const items = await Promise.all(
       entries.map(async (entry) => {
         const entryPath = path.join(target, entry.name);
+        const resolvedEntryPath = path.join(resolved, entry.name);
         let size: number | null = null;
         let mtime: string | null = null;
         try {
-          const info = await stat(entryPath);
+          const info = await stat(resolvedEntryPath);
           size = info.size;
           mtime = info.mtime.toISOString();
         } catch {
@@ -230,16 +291,18 @@ export function registerFsRoutes(app: FastifyInstance, deps: FsRouteDeps): void 
     const { id } = request.params as { id: string };
     const session = deps.sessions.getAgentOrThrow(id);
     const query = fsPathQuerySchema.parse(request.query);
-    const target = resolvePath(session, query.path);
+    const { target, resolved } = await resolveViewerPath(
+      session,
+      query.path,
+      deps.dataDir,
+      "file does not exist",
+    );
 
     let info;
     try {
-      info = await stat(target);
+      info = await stat(resolved);
     } catch (error) {
-      if (isNotFound(error)) {
-        throw new AppError("FS_NOT_FOUND", `file does not exist: ${target}`, 404);
-      }
-      throw error;
+      throwViewerFsError(error, target, "file does not exist");
     }
     if (info.isDirectory()) {
       throw new AppError("FS_IS_DIRECTORY", `path is a directory: ${target}`, 400);
@@ -252,7 +315,12 @@ export function registerFsRoutes(app: FastifyInstance, deps: FsRouteDeps): void 
       );
     }
 
-    const buffer = await readFile(target);
+    let buffer;
+    try {
+      buffer = await readFile(resolved);
+    } catch (error) {
+      throwViewerFsError(error, target, "file does not exist");
+    }
     if (buffer.includes(0)) {
       throw new AppError("FS_BINARY", `refusing to read binary file as UTF-8: ${target}`, 415);
     }

@@ -36,6 +36,24 @@ describe("ToolCard disclosure", () => {
     expect(html).toContain('aria-expanded="true"');
   });
 
+  it("offers file tools an independent open-in-viewer action", () => {
+    const message: ToolMessage = {
+      id: "tool-file",
+      kind: "tool",
+      toolCallId: "call-file",
+      toolName: "read_file",
+      arguments: JSON.stringify({ path: "src/App.tsx" }),
+      content: "const value = 1;",
+      status: "complete",
+      createdAt: 0,
+      meta: { kind: "read", path: "/workspace/src/App.tsx" },
+    };
+    const html = renderToStaticMarkup(createElement(ToolCard, { message }));
+
+    expect(html).toContain("在右侧查看");
+    expect(html).toContain("复制工具输出");
+  });
+
   it("renders scholarly search results with venue and DOI", () => {
     const message: ToolMessage = {
       id: "tool-2",

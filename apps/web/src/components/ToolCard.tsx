@@ -15,7 +15,7 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
-import type { ToolMessage } from "../lib/store.js";
+import { useAppStore, type ToolMessage } from "../lib/store.js";
 import {
   PAPER_TOOL_LABEL,
   SCHEDULE_TOOL_LABEL,
@@ -282,6 +282,7 @@ export function ToolCard({ message }: { message: ToolMessage }) {
 function StandardToolCard({ message }: { message: ToolMessage }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
+  const openFileViewer = useAppStore((state) => state.openFileViewer);
 
   useEffect(() => {
     if (message.status === "error") setOpen(false);
@@ -338,6 +339,48 @@ function StandardToolCard({ message }: { message: ToolMessage }) {
       .catch(() => undefined);
   };
 
+  const viewerPath = facts.path;
+  const viewerType = message.toolName === "list_files" ? "directory" : "file";
+  const canOpenInViewer =
+    viewerPath !== undefined &&
+    (message.toolName === "read_file" ||
+      message.toolName === "write_file" ||
+      message.toolName === "edit_file" ||
+      message.toolName === "apply_patch" ||
+      message.toolName === "list_files");
+  const viewerAction = canOpenInViewer ? (
+    <ProcessRowAction
+      label="在右侧查看"
+      onClick={() => {
+        if (viewerPath !== undefined) {
+          openFileViewer({ path: viewerPath, type: viewerType });
+        }
+      }}
+    >
+      {message.toolName === "list_files" ? (
+        <Folder className="h-3 w-3" />
+      ) : (
+        <FileText className="h-3 w-3" />
+      )}
+    </ProcessRowAction>
+  ) : undefined;
+  const copyAction =
+    message.content.trim() !== "" ||
+    facts.meta.stdout !== undefined ||
+    facts.meta.stderr !== undefined ? (
+      <ProcessRowAction
+        label={copied ? "已复制" : "复制工具输出"}
+        active={copied}
+        onClick={copyText}
+      >
+        {copied ? (
+          <Check className="h-3 w-3 text-primary" />
+        ) : (
+          <Copy className="h-3 w-3" />
+        )}
+      </ProcessRowAction>
+    ) : undefined;
+
   const suffix = (
     <>
       {typeof facts.matches === "number" ? (
@@ -392,20 +435,11 @@ function StandardToolCard({ message }: { message: ToolMessage }) {
       expandable={expandable}
       onToggle={() => setOpen((value) => !value)}
       action={
-        message.content.trim() !== "" ||
-        facts.meta.stdout !== undefined ||
-        facts.meta.stderr !== undefined ? (
-          <ProcessRowAction
-            label={copied ? "已复制" : "复制工具输出"}
-            active={copied}
-            onClick={copyText}
-          >
-            {copied ? (
-              <Check className="h-3 w-3 text-primary" />
-            ) : (
-              <Copy className="h-3 w-3" />
-            )}
-          </ProcessRowAction>
+        viewerAction || copyAction ? (
+          <>
+            {viewerAction}
+            {copyAction}
+          </>
         ) : undefined
       }
     >

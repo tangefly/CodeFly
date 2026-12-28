@@ -478,6 +478,8 @@ describe("AgentService", () => {
     expect(system).toContain("Tool guidance:");
     expect(system).toContain("run_command");
     expect(system).toContain("Inspect files with read_file");
+    expect(system).toContain("clickable Markdown link");
+    expect(system).toContain("[src/App.tsx](./src/App.tsx)");
     expect(system).not.toContain("Workspace root");
 
     const userMessages = firstCall.filter((message) => message.role === "user");

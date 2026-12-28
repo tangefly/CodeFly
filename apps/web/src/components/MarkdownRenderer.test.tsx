@@ -55,4 +55,56 @@ describe("MarkdownRenderer", () => {
     expect(html).toContain('data-streamdown="link"');
     expect(html).toContain('data-streamdown="strong">注意：</span>');
   });
+
+  it("marks local file links without changing ordinary links", () => {
+    const html = renderToStaticMarkup(
+      createElement(MarkdownRenderer, {
+        text: "[App](./src/App.tsx) [site](https://example.com)",
+        onLocalFileOpen: () => undefined,
+      }),
+    );
+
+    expect(html).toContain('data-local-file="./src/App.tsx"');
+    expect(html).toContain('href="https://example.com/"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).not.toContain('data-local-file="https://example.com"');
+  });
+
+  it("preserves bare, parent, absolute, and encoded local paths", () => {
+    for (const [text, path] of [
+      ["[App](src/App.tsx)", "src/App.tsx"],
+      ["[README](../README.md)", "../README.md"],
+      ["[App](/workspace/App.tsx)", "/workspace/App.tsx"],
+      ["[File](./src/My%20File.ts)", "./src/My File.ts"],
+    ] as const) {
+      const html = renderToStaticMarkup(
+        createElement(MarkdownRenderer, {
+          text,
+          onLocalFileOpen: () => undefined,
+        }),
+      );
+      expect(html).toContain(`data-local-file="${path}"`);
+    }
+  });
+
+  it("preserves local paths while streaming", () => {
+    const html = renderToStaticMarkup(
+      createElement(MarkdownRenderer, {
+        text: "[App](./src/App.tsx)",
+        streaming: true,
+        onLocalFileOpen: () => undefined,
+      }),
+    );
+
+    expect(html).toContain('data-local-file="./src/App.tsx"');
+  });
+
+  it("keeps default links when no local file callback is provided", () => {
+    const html = renderToStaticMarkup(
+      createElement(MarkdownRenderer, { text: "[App](./src/App.tsx)" }),
+    );
+
+    expect(html).not.toContain("data-local-file");
+  });
 });

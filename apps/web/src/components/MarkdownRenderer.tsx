@@ -1,5 +1,22 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Streamdown } from "streamdown";
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
+import {
+  defaultComponents,
+  defaultRehypePlugins,
+  Streamdown,
+  type Components,
+} from "streamdown";
+import {
+  LOCAL_FILE_LINK_PREFIX,
+  localFilePathFromHref,
+  openLocalFileLink,
+} from "../lib/local-file-links.js";
 import { createCodePlugin } from "@streamdown/code";
 import { cjk } from "@streamdown/cjk";
 import { createMathPlugin } from "@streamdown/math";
@@ -21,6 +38,33 @@ const streamdownControls = {
 
 /** Open links directly instead of Streamdown's confirmation dialog. */
 const linkSafety = { enabled: false };
+
+interface MarkdownNode {
+  type?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: MarkdownNode[];
+}
+
+/** Preserve local paths before rehype-harden normalizes them as URLs. */
+function preserveLocalFileLinks() {
+  return (tree: MarkdownNode): void => {
+    const visit = (node: MarkdownNode): void => {
+      if (node.type === "element" && node.tagName === "a") {
+        const properties = node.properties ?? (node.properties = {});
+        const href = properties.href;
+        if (typeof href === "string") {
+          const path = localFilePathFromHref(href);
+          if (path !== null) {
+            properties.href = `${LOCAL_FILE_LINK_PREFIX}${encodeURIComponent(path)}`;
+          }
+        }
+      }
+      node.children?.forEach(visit);
+    };
+    visit(tree);
+  };
+}
 
 /**
  * Models sometimes emit LaTeX `\(...\)` / `\[...\]` delimiters, which
@@ -205,9 +249,15 @@ function useThrottledText(text: string, intervalMs: number): string {
 export const MarkdownRenderer = memo(function MarkdownRenderer({
   text,
   streaming = false,
+  lineNumbers = false,
+  codeBlockMaxHeight,
+  onLocalFileOpen,
 }: {
   text: string;
   streaming?: boolean;
+  lineNumbers?: boolean;
+  codeBlockMaxHeight?: number | string;
+  onLocalFileOpen?: (path: string) => void;
 }) {
   const renderedText = useThrottledText(
     text,
@@ -217,16 +267,51 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     () => normalizeMathDelimiters(renderedText),
     [renderedText],
   );
+  const components = useMemo<Components | undefined>(() => {
+    if (!onLocalFileOpen) return undefined;
+    const DefaultLink = defaultComponents.a;
+    return {
+      a: (props: ComponentProps<typeof DefaultLink>) => {
+        const href = typeof props.href === "string" ? props.href : "";
+        const path = localFilePathFromHref(href);
+        if (path === null) return <DefaultLink {...props} />;
+        return (
+          <DefaultLink
+            {...props}
+            href={path}
+            data-local-file={path}
+            onClick={(event) => {
+              openLocalFileLink(href, onLocalFileOpen, () =>
+                event.preventDefault(),
+              );
+            }}
+          />
+        );
+      },
+    };
+  }, [onLocalFileOpen]);
+  const rehypePlugins = useMemo(() => {
+    if (!onLocalFileOpen) return undefined;
+    return [
+      defaultRehypePlugins.raw!,
+      defaultRehypePlugins.sanitize!,
+      preserveLocalFileLinks,
+      defaultRehypePlugins.harden!,
+    ];
+  }, [onLocalFileOpen]);
 
   return (
     <div className="sd-prose">
       <Streamdown
+        components={components}
+        rehypePlugins={rehypePlugins}
         plugins={{ code: codePlugin, math: mathPlugin, cjk }}
         shikiTheme={["github-light", "github-dark"]}
         isAnimating={streaming}
         controls={streamdownControls}
         linkSafety={linkSafety}
-        lineNumbers={false}
+        lineNumbers={lineNumbers}
+        codeBlockMaxHeight={codeBlockMaxHeight}
         // Streamdown defaults to a 300px scroll box; let tables grow naturally.
         tableMaxHeight={Number.POSITIVE_INFINITY}
       >

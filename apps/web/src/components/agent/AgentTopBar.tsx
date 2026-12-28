@@ -6,6 +6,8 @@ export function AgentTopBar() {
   const session = useAppStore(selectCurrentAgentSession);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const openAudit = useAppStore((state) => state.openAudit);
+  const toggleFileViewer = useAppStore((state) => state.toggleFileViewer);
+  const fileViewerOpen = useAppStore((state) => state.ui.fileViewerOpen);
   const pendingApprovals = useAppStore((state) => state.approvals.length);
 
   return (
@@ -51,6 +53,18 @@ export function AgentTopBar() {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="文件面板"
+          title="文件面板"
+          aria-pressed={fileViewerOpen}
+          disabled={!session}
+          className={fileViewerOpen ? "text-primary" : undefined}
+          onClick={toggleFileViewer}
+        >
+          <FolderOpen className="h-4 w-4" />
+        </Button>
         <Button
           variant="ghost"
           size="icon"
