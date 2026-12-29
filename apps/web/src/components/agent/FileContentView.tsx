@@ -4,27 +4,42 @@ import {
   AlertTriangle,
   Check,
   Copy,
-  FileText,
   Loader2,
   RefreshCw,
+  Slash,
+  TextWrap,
 } from "lucide-react";
 import { api, asApiError } from "../../lib/api.js";
-import { basename, cn } from "../../lib/utils.js";
+import { cn } from "../../lib/utils.js";
 import { MarkdownRenderer } from "../MarkdownRenderer.js";
 import { Button } from "../ui.js";
+import { BinaryFileContentView } from "./BinaryFileContentView.js";
 import {
   fencedCode,
+  filePreviewKind,
   isMarkdownPath,
   languageForPath,
 } from "./file-viewer-utils.js";
 
-interface FileContentViewProps {
+export interface FileContentViewProps {
   sessionId: string;
   path: string;
   reloadToken: number;
 }
 
-export function FileContentView({
+function NoWrapIcon() {
+  return (
+    <span
+      className="relative inline-flex h-3.5 w-3.5 items-center justify-center"
+      aria-hidden="true"
+    >
+      <TextWrap className="h-3.5 w-3.5 opacity-50" />
+      <Slash className="absolute h-4 w-4" />
+    </span>
+  );
+}
+
+function TextFileContentView({
   sessionId,
   path,
   reloadToken,
@@ -70,6 +85,7 @@ export function FileContentView({
   };
 
   const markdown = isMarkdownPath(path);
+  const wrapLabel = wrap ? "取消换行" : "使用换行";
   const rendered = file
     ? markdown
       ? file.content
@@ -78,12 +94,8 @@ export function FileContentView({
 
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label="文件预览">
-      <header className="flex min-h-11 shrink-0 items-center gap-1.5 border-b border-border px-3 py-1.5">
-        <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border px-3 py-1">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-medium" title={path}>
-            {basename(path)}
-          </div>
           <div
             className="truncate font-mono text-[10px] text-muted-foreground/70"
             title={path}
@@ -93,12 +105,14 @@ export function FileContentView({
         </div>
         <Button
           variant="ghost"
-          size="sm"
-          className="h-7 shrink-0 px-2 text-[11px]"
+          size="icon"
+          className="h-7 w-7 shrink-0"
           aria-pressed={wrap}
+          aria-label={wrapLabel}
+          title={wrapLabel}
           onClick={() => setWrap((value) => !value)}
         >
-          {wrap ? "不换行" : "换行"}
+          {wrap ? <NoWrapIcon /> : <TextWrap className="h-3.5 w-3.5" />}
         </Button>
         <Button
           variant="ghost"
@@ -171,4 +185,10 @@ export function FileContentView({
       </div>
     </section>
   );
+}
+
+export function FileContentView(props: FileContentViewProps) {
+  const kind = filePreviewKind(props.path);
+  if (kind === "text") return <TextFileContentView {...props} />;
+  return <BinaryFileContentView {...props} kind={kind} />;
 }

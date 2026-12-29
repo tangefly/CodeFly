@@ -26,6 +26,7 @@ import { cn, formatDuration } from "../lib/utils.js";
 import { PaperToolCard } from "./paper/PaperToolCard.js";
 import { ProcessRow, ProcessRowAction } from "./ProcessRow.js";
 import { ScheduleToolCard } from "./schedule/ScheduleToolCard.js";
+import { FileTypeIcon } from "./agent/FileTypeIcon.js";
 
 export const TOOL_LABEL: Record<string, string> = {
   ...PAPER_TOOL_LABEL,
@@ -347,7 +348,8 @@ function StandardToolCard({ message }: { message: ToolMessage }) {
       message.toolName === "write_file" ||
       message.toolName === "edit_file" ||
       message.toolName === "apply_patch" ||
-      message.toolName === "list_files");
+      message.toolName === "list_files" ||
+      message.toolName === "read_image");
   const viewerAction = canOpenInViewer ? (
     <ProcessRowAction
       label="在右侧查看"
@@ -360,7 +362,7 @@ function StandardToolCard({ message }: { message: ToolMessage }) {
       {message.toolName === "list_files" ? (
         <Folder className="h-3 w-3" />
       ) : (
-        <FileText className="h-3 w-3" />
+        <FileTypeIcon path={viewerPath ?? ""} className="h-3 w-3" />
       )}
     </ProcessRowAction>
   ) : undefined;

@@ -1106,9 +1106,9 @@ describe("AgentToolExecutor tools", () => {
 
     it("exposes both schemas in the tool catalog", () => {
       const names = executor
-        .definitions(["web_fetch", "read_image"])
+        .definitions(["read_file", "read_image"])
         .map((definition) => definition.function.name);
-      expect(names).toEqual(["web_fetch", "read_image"]);
+      expect(names).toEqual(["read_file", "read_image"]);
     });
   });
 });

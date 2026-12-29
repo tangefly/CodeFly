@@ -5,15 +5,16 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Folder, FolderOpen, RefreshCw, X } from "lucide-react";
+import { FolderClosed, FolderOpen, RefreshCw, X } from "lucide-react";
 import {
   selectCurrentAgentSession,
   useAppStore,
 } from "../../lib/store.js";
-import { basename, cn } from "../../lib/utils.js";
+import { cn } from "../../lib/utils.js";
 import { Button } from "../ui.js";
 import { FileContentView } from "./FileContentView.js";
 import { FileTree } from "./FileTree.js";
+import { FileViewerTabs } from "./FileViewerTabs.js";
 import { resolveWorkspacePath } from "./file-viewer-utils.js";
 
 const DEFAULT_WIDTH = 480;
@@ -28,7 +29,14 @@ export function FileViewerPanel() {
   const session = useAppStore(selectCurrentAgentSession);
   const open = useAppStore((state) => state.ui.fileViewerOpen);
   const target = useAppStore((state) => state.ui.fileViewerTarget);
+  const tabs = useAppStore((state) => state.ui.fileViewerTabs);
   const openFileViewer = useAppStore((state) => state.openFileViewer);
+  const selectFileViewerTab = useAppStore(
+    (state) => state.selectFileViewerTab,
+  );
+  const closeFileViewerTab = useAppStore(
+    (state) => state.closeFileViewerTab,
+  );
   const closeFileViewer = useAppStore((state) => state.closeFileViewer);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [treeOpen, setTreeOpen] = useState(true);
@@ -66,6 +74,8 @@ export function FileViewerPanel() {
           path: resolveWorkspacePath(session.workspaceRoot, target.path),
         }
       : target;
+  const activePath =
+    session && viewerTarget?.type === "file" ? viewerTarget.path : null;
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
@@ -88,6 +98,48 @@ export function FileViewerPanel() {
     dragRef.current = null;
     setDragging(false);
   };
+
+  const viewerChrome = (
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7"
+        aria-label={treeOpen ? "隐藏文件树" : "显示文件树"}
+        title={treeOpen ? "隐藏文件树" : "显示文件树"}
+        aria-pressed={treeOpen}
+        disabled={!session}
+        onClick={() => setTreeOpen((value) => !value)}
+      >
+        {treeOpen ? (
+          <FolderClosed className="h-3.5 w-3.5" />
+        ) : (
+          <FolderOpen className="h-3.5 w-3.5" />
+        )}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7"
+        aria-label="刷新文件面板"
+        title="刷新文件面板"
+        disabled={!session}
+        onClick={() => setRefreshToken((value) => value + 1)}
+      >
+        <RefreshCw className="h-3.5 w-3.5" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7"
+        aria-label="关闭文件面板"
+        title="关闭文件面板"
+        onClick={closeFileViewer}
+      >
+        <X className="h-3.5 w-3.5" />
+      </Button>
+    </>
+  );
 
   return (
     <>
@@ -140,45 +192,13 @@ export function FileViewerPanel() {
           onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
         />
 
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
-          <FolderOpen className="h-4 w-4 shrink-0 text-primary" />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold">文件</h2>
-            <p className="truncate text-[10px] text-muted-foreground" title={session?.workspaceRoot}>
-              {session ? basename(session.workspaceRoot) : "未选择 Code 会话"}
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={treeOpen ? "隐藏文件树" : "显示文件树"}
-            title={treeOpen ? "隐藏文件树" : "显示文件树"}
-            aria-pressed={treeOpen}
-            disabled={!session}
-            onClick={() => setTreeOpen((value) => !value)}
-          >
-            <Folder className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="刷新文件面板"
-            title="刷新文件面板"
-            disabled={!session}
-            onClick={() => setRefreshToken((value) => value + 1)}
-          >
-            <RefreshCw className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="关闭文件面板"
-            title="关闭文件面板"
-            onClick={closeFileViewer}
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </header>
+        <FileViewerTabs
+          tabs={session ? tabs : []}
+          activePath={activePath}
+          onSelect={selectFileViewerTab}
+          onClose={closeFileViewerTab}
+          chrome={viewerChrome}
+        />
 
         <div className="relative flex min-h-0 flex-1">
           {session && treeOpen ? (
@@ -195,27 +215,43 @@ export function FileViewerPanel() {
               }}
             />
           ) : null}
-          <div className="h-full min-h-0 min-w-0 flex-1">
-            {session && viewerTarget?.type === "file" ? (
-              <FileContentView
-                key={`${session.id}:${viewerTarget.path}`}
-                sessionId={session.id}
-                path={viewerTarget.path}
-                reloadToken={refreshToken}
-              />
-            ) : (
+          <div className="relative h-full min-h-0 min-w-0 flex-1">
+            {/* Keep readers mounted with layout so tab switches preserve view state. */}
+            {session
+              ? tabs.map((tab) => (
+                  <div
+                    key={`${session.id}:${tab.path}`}
+                    className={cn(
+                      "absolute inset-0 h-full min-h-0",
+                      activePath === tab.path
+                        ? "visible"
+                        : "invisible pointer-events-none",
+                    )}
+                    aria-hidden={activePath === tab.path ? undefined : true}
+                  >
+                    <FileContentView
+                      sessionId={session.id}
+                      path={tab.path}
+                      reloadToken={refreshToken}
+                    />
+                  </div>
+                ))
+              : null}
+            {!session || activePath === null ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
                 <FolderOpen className="h-7 w-7 opacity-40" />
                 <p className="text-xs">
                   {session ? "选择一个文件查看内容" : "请选择 Code 会话"}
                 </p>
                 <p className="max-w-[240px] text-[10px] leading-4 opacity-70">
-                  {viewerTarget?.type === "directory"
-                    ? "目录已在文件树中展开。"
-                    : "也可以从对话中的文件工具直接打开。"}
+                  {!session
+                    ? "创建或选择一个 Code 会话。"
+                    : viewerTarget?.type === "directory"
+                      ? "目录已在文件树中展开。"
+                      : "也可以从对话中的文件工具直接打开。"}
                 </p>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       </aside>

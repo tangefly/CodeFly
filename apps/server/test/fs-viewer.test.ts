@@ -62,6 +62,7 @@ describe("session filesystem viewer", () => {
       audit: null as never,
       dataDir,
       maxReadBytes: 32,
+      maxPreviewBytes: 1024,
       maxWriteBytes: 1024,
     });
   });
@@ -71,7 +72,7 @@ describe("session filesystem viewer", () => {
     await rm(base, { recursive: true, force: true });
   });
 
-  function inject(route: "list" | "read", target?: string) {
+  function inject(route: "list" | "read" | "content", target?: string) {
     const query = target === undefined ? "" : `?path=${encodeURIComponent(target)}`;
     return app.inject({
       method: "GET",
@@ -227,5 +228,51 @@ describe("session filesystem viewer", () => {
     const fileList = await inject("list", "notes.txt");
     expect(fileList.statusCode).toBe(400);
     expect(fileList.json()).toMatchObject({ error: { code: "FS_ERROR" } });
+  });
+
+  it("serves image and PDF bytes with safe preview headers", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2]);
+    const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF");
+    await writeFile(path.join(workspace, "pixel.png"), png);
+    await writeFile(path.join(workspace, "document.pdf"), pdf);
+
+    const image = await inject("content", "pixel.png");
+    expect(image.statusCode).toBe(200);
+    expect(image.headers["content-type"]).toBe("image/png");
+    expect(image.headers["content-length"]).toBe(String(png.byteLength));
+    expect(image.headers["cache-control"]).toBe("private, no-store");
+    expect(image.headers["x-content-type-options"]).toBe("nosniff");
+    expect(image.headers["content-security-policy"]).toBe(
+      "sandbox; default-src 'none'",
+    );
+    expect(image.rawPayload).toEqual(png);
+
+    const document = await inject("content", "document.pdf");
+    expect(document.statusCode).toBe(200);
+    expect(document.headers["content-type"]).toBe("application/pdf");
+    expect(document.rawPayload).toEqual(pdf);
+  });
+
+  it("enforces preview type, size, and workspace fences", async () => {
+    await writeFile(path.join(workspace, "large.png"), Buffer.alloc(1025));
+    await writeFile(path.join(workspace, "notes.txt"), "text");
+
+    const unsupported = await inject("content", "notes.txt");
+    expect(unsupported.statusCode).toBe(415);
+    expect(unsupported.json()).toMatchObject({
+      error: { code: "FS_UNSUPPORTED_PREVIEW" },
+    });
+
+    const large = await inject("content", "large.png");
+    expect(large.statusCode).toBe(413);
+    expect(large.json()).toMatchObject({ error: { code: "FS_TOO_LARGE" } });
+
+    const outside = await inject("content", "../outside/secret.txt");
+    expect(outside.statusCode).toBe(403);
+    expect(outside.json()).toMatchObject({ error: { code: "SANDBOX_DENIED" } });
+
+    const directory = await inject("content", "nested");
+    expect(directory.statusCode).toBe(400);
+    expect(directory.json()).toMatchObject({ error: { code: "FS_IS_DIRECTORY" } });
   });
 });

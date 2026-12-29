@@ -22,7 +22,24 @@ export interface FsRouteDeps {
   audit: AuditLog;
   dataDir: string;
   maxReadBytes: number;
+  maxPreviewBytes: number;
   maxWriteBytes: number;
+}
+
+const PREVIEW_MIME_BY_EXTENSION: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".bmp": "image/bmp",
+  ".ico": "image/x-icon",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+};
+
+function previewMimeType(target: string): string | null {
+  return PREVIEW_MIME_BY_EXTENSION[path.extname(target).toLowerCase()] ?? null;
 }
 
 function resolvePath(session: AgentSession, input: string | undefined): string {
@@ -331,6 +348,62 @@ export function registerFsRoutes(app: FastifyInstance, deps: FsRouteDeps): void 
       size: buffer.byteLength,
       mtime: info.mtime.toISOString(),
     };
+  });
+
+  app.get("/api/sessions/:id/fs/content", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const session = deps.sessions.getAgentOrThrow(id);
+    const query = fsPathQuerySchema.parse(request.query);
+    const { target, resolved } = await resolveViewerPath(
+      session,
+      query.path,
+      deps.dataDir,
+      "file does not exist",
+    );
+    let info;
+    try {
+      info = await stat(resolved);
+    } catch (error) {
+      throwViewerFsError(error, target, "file does not exist");
+    }
+    if (!info.isFile()) {
+      throw new AppError(
+        info.isDirectory() ? "FS_IS_DIRECTORY" : "FS_NOT_REGULAR_FILE",
+        info.isDirectory()
+          ? `path is a directory: ${target}`
+          : `path is not a regular file: ${target}`,
+        400,
+      );
+    }
+    const mime = previewMimeType(target);
+    if (mime === null) {
+      throw new AppError(
+        "FS_UNSUPPORTED_PREVIEW",
+        `file type is not supported for preview: ${target}`,
+        415,
+      );
+    }
+    if (info.size > deps.maxPreviewBytes) {
+      throw new AppError(
+        "FS_TOO_LARGE",
+        `file is ${info.size} bytes; the preview limit is ${deps.maxPreviewBytes}`,
+        413,
+      );
+    }
+
+    let buffer;
+    try {
+      buffer = await readFile(resolved);
+    } catch (error) {
+      throwViewerFsError(error, target, "file does not exist");
+    }
+    return reply
+      .header("Content-Type", mime)
+      .header("Content-Length", String(buffer.byteLength))
+      .header("Cache-Control", "private, no-store")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Content-Security-Policy", "sandbox; default-src 'none'")
+      .send(buffer);
   });
 
   app.post("/api/sessions/:id/fs/write", async (request) => {

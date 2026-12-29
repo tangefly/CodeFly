@@ -1,4 +1,4 @@
-import { Activity, FolderOpen, Menu } from "lucide-react";
+import { Activity, FolderOpen, Menu, PanelRight } from "lucide-react";
 import { selectCurrentAgentSession, useAppStore } from "../../lib/store.js";
 import { Button } from "../ui.js";
 
@@ -8,6 +8,9 @@ export function AgentTopBar() {
   const openAudit = useAppStore((state) => state.openAudit);
   const toggleFileViewer = useAppStore((state) => state.toggleFileViewer);
   const fileViewerOpen = useAppStore((state) => state.ui.fileViewerOpen);
+  const fileViewerLabel = fileViewerOpen
+    ? "收起文件侧边栏"
+    : "打开文件侧边栏";
   const pendingApprovals = useAppStore((state) => state.approvals.length);
 
   return (
@@ -56,24 +59,24 @@ export function AgentTopBar() {
         <Button
           variant="ghost"
           size="icon"
-          aria-label="文件面板"
-          title="文件面板"
-          aria-pressed={fileViewerOpen}
-          disabled={!session}
-          className={fileViewerOpen ? "text-primary" : undefined}
-          onClick={toggleFileViewer}
-        >
-          <FolderOpen className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
           aria-label="审计日志"
           title="审计日志"
           disabled={!session}
           onClick={openAudit}
         >
           <Activity className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={fileViewerLabel}
+          title={fileViewerLabel}
+          aria-pressed={fileViewerOpen}
+          disabled={!session}
+          className={fileViewerOpen ? "text-primary" : undefined}
+          onClick={toggleFileViewer}
+        >
+          <PanelRight className="h-4 w-4" />
         </Button>
       </div>
     </header>

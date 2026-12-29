@@ -84,6 +84,7 @@ export const config = {
   },
   fs: {
     maxReadBytes: 2 * 1024 * 1024,
+    maxPreviewBytes: 32 * 1024 * 1024,
     maxWriteBytes: 5 * 1024 * 1024,
   },
   llm: {

@@ -53,6 +53,7 @@ import { api, asApiError, clearToken, getToken, saveToken } from "./api.js";
 import { dingWhenAway } from "./ding.js";
 import { isAbortError, streamSse } from "./sse.js";
 import { MODE_LABEL, uid } from "./utils.js";
+import { resolveWorkspacePath } from "../components/agent/file-viewer-utils.js";
 
 interface BaseMessage {
   id: string;
@@ -181,6 +182,11 @@ export interface FileViewerTarget {
   type: "file" | "directory";
 }
 
+export interface FileViewerTab {
+  path: string;
+  type: "file";
+}
+
 interface UiState {
   sidebarOpen: boolean;
   settingsOpen: boolean;
@@ -191,6 +197,7 @@ interface UiState {
   scheduleEmailSettingsOpen: boolean;
   fileViewerOpen: boolean;
   fileViewerTarget: FileViewerTarget | null;
+  fileViewerTabs: FileViewerTab[];
 }
 
 interface Notification {
@@ -384,6 +391,8 @@ export interface AppState {
   openAudit(): void;
   closeAudit(): void;
   openFileViewer(target?: FileViewerTarget): void;
+  selectFileViewerTab(path: string): void;
+  closeFileViewerTab(path: string): void;
   closeFileViewer(): void;
   toggleFileViewer(): void;
 }
@@ -1293,6 +1302,7 @@ export const useAppStore = create<AppState>()((set, get) => {
     scheduleEmailSettingsOpen: false,
     fileViewerOpen: false,
     fileViewerTarget: null,
+    fileViewerTabs: [],
   },
   workspaceMenuRequest: 0,
 
@@ -1368,6 +1378,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           ...get().ui,
           fileViewerOpen: false,
           fileViewerTarget: null,
+          fileViewerTabs: [],
         },
         settings: settingsResponse.settings,
         llmSettings: llmResponse.settings,
@@ -1441,6 +1452,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         sidebarOpen: false,
         fileViewerOpen: false,
         fileViewerTarget: null,
+        fileViewerTabs: [],
       },
     });
     if (current) {
@@ -1461,6 +1473,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         sidebarOpen: false,
         fileViewerOpen: false,
         fileViewerTarget: null,
+        fileViewerTabs: [],
       },
     });
     void get().ensureMessagesLoaded(id);
@@ -1526,6 +1539,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           sidebarOpen: false,
           fileViewerOpen: false,
           fileViewerTarget: null,
+          fileViewerTabs: [],
         },
       }));
       storeCurrentSessionId("agent", session.id);
@@ -1552,6 +1566,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           sidebarOpen: false,
           fileViewerOpen: false,
           fileViewerTarget: null,
+          fileViewerTabs: [],
         },
       }));
       storeCurrentSessionId("chat", session.id);
@@ -1579,6 +1594,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           sidebarOpen: false,
           fileViewerOpen: false,
           fileViewerTarget: null,
+          fileViewerTabs: [],
         },
       }));
       storeCurrentSessionId("paper", session.id);
@@ -1606,6 +1622,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           sidebarOpen: false,
           fileViewerOpen: false,
           fileViewerTarget: null,
+          fileViewerTabs: [],
         },
       }));
       storeCurrentSessionId("schedule", session.id);
@@ -1680,6 +1697,7 @@ export const useAppStore = create<AppState>()((set, get) => {
               ...current.ui,
               fileViewerOpen: false,
               fileViewerTarget: null,
+              fileViewerTabs: [],
             }
           : current.ui,
       };
@@ -2655,13 +2673,77 @@ export const useAppStore = create<AppState>()((set, get) => {
   },
   closeAudit: () => set((state) => ({ ui: { ...state.ui, auditOpen: false } })),
   openFileViewer: (target) =>
-    set((state) => ({
-      ui: {
-        ...state.ui,
-        fileViewerOpen: true,
-        fileViewerTarget: target ?? null,
-      },
-    })),
+    set((state) => {
+      const current = state.sessions.find(
+        (candidate) => candidate.id === state.currentSessionId,
+      );
+      const session = current?.kind === "agent" ? current : null;
+      const resolved =
+        target && session
+          ? {
+              ...target,
+              path: resolveWorkspacePath(session.workspaceRoot, target.path),
+            }
+          : target;
+
+      if (!resolved) {
+        return { ui: { ...state.ui, fileViewerOpen: true } };
+      }
+      if (resolved.type === "directory") {
+        return {
+          ui: {
+            ...state.ui,
+            fileViewerOpen: true,
+            fileViewerTarget: resolved,
+          },
+        };
+      }
+
+      const tab: FileViewerTab = { path: resolved.path, type: "file" };
+      const existing = state.ui.fileViewerTabs.find(
+        (candidate) => candidate.path === tab.path,
+      );
+      return {
+        ui: {
+          ...state.ui,
+          fileViewerOpen: true,
+          fileViewerTarget: existing ?? tab,
+          fileViewerTabs: existing
+            ? state.ui.fileViewerTabs
+            : [...state.ui.fileViewerTabs, tab],
+        },
+      };
+    }),
+
+  selectFileViewerTab: (path) =>
+    set((state) => {
+      const tab = state.ui.fileViewerTabs.find(
+        (candidate) => candidate.path === path,
+      );
+      if (!tab) return {};
+      return {
+        ui: { ...state.ui, fileViewerOpen: true, fileViewerTarget: tab },
+      };
+    }),
+
+  closeFileViewerTab: (path) =>
+    set((state) => {
+      const index = state.ui.fileViewerTabs.findIndex(
+        (candidate) => candidate.path === path,
+      );
+      if (index < 0) return {};
+      const fileViewerTabs = state.ui.fileViewerTabs.filter(
+        (_, candidateIndex) => candidateIndex !== index,
+      );
+      let fileViewerTarget = state.ui.fileViewerTarget;
+      if (fileViewerTarget?.type === "file" && fileViewerTarget.path === path) {
+        const nextTab =
+          index > 0 ? fileViewerTabs[index - 1] : fileViewerTabs[0];
+        fileViewerTarget = nextTab ?? null;
+      }
+      return { ui: { ...state.ui, fileViewerTabs, fileViewerTarget } };
+    }),
+
   closeFileViewer: () =>
     set((state) => ({ ui: { ...state.ui, fileViewerOpen: false } })),
   toggleFileViewer: () =>

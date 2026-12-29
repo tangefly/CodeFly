@@ -9,7 +9,6 @@ import type { AgentSession, FsListEntry } from "@codefly/protocol";
 import {
   AlertTriangle,
   ChevronRight,
-  FileText,
   Folder,
   FolderOpen,
   Loader2,
@@ -18,6 +17,7 @@ import { api, asApiError } from "../../lib/api.js";
 import type { FileViewerTarget } from "../../lib/store.js";
 import { basename, cn } from "../../lib/utils.js";
 import { Button } from "../ui.js";
+import { FileTypeIcon } from "./FileTypeIcon.js";
 import {
   ancestorPaths,
   joinPath,
@@ -240,7 +240,7 @@ export function FileTree({
                     onFileOpened?.();
                   }}
                 >
-                  <FileText className="h-3.5 w-3.5 shrink-0" />
+                  <FileTypeIcon path={entry.path} />
                   <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                 </button>
               </li>
@@ -254,7 +254,7 @@ export function FileTree({
                 title="此条目暂不支持预览"
                 aria-disabled="true"
               >
-                <FileText className="h-3.5 w-3.5 shrink-0" />
+                <FileTypeIcon path={entry.path} />
                 <span className="min-w-0 flex-1 truncate">{entry.name}</span>
               </div>
             </li>

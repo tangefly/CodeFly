@@ -392,6 +392,7 @@ async function main(): Promise<void> {
     audit,
     dataDir: config.dataDir,
     maxReadBytes: config.fs.maxReadBytes,
+    maxPreviewBytes: config.fs.maxPreviewBytes,
     maxWriteBytes: config.fs.maxWriteBytes,
   });
   registerAuditRoutes(app, { sessions, audit });

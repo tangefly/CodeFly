@@ -33,6 +33,7 @@ describe("workspace directory picker", () => {
       audit: null as never,
       dataDir: dir,
       maxReadBytes: 1024,
+      maxPreviewBytes: 1024,
       maxWriteBytes: 1024,
     });
   });

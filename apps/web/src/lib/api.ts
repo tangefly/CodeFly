@@ -110,6 +110,25 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function requestBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  const headers = new Headers(init.headers);
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(path, { ...init, headers });
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as
+      | { error?: { code?: string; message?: string; details?: unknown } }
+      | null;
+    throw new ApiError(
+      response.status,
+      payload?.error?.code ?? "HTTP_ERROR",
+      payload?.error?.message ?? response.statusText,
+      payload?.error?.details,
+    );
+  }
+  return response.blob();
+}
+
 export const api = {
   health(): Promise<HealthResponse> {
     return request("/api/health");
@@ -201,6 +220,17 @@ export const api = {
   readFile(sessionId: string, path: string): Promise<FsReadResponse> {
     return request(
       `/api/sessions/${sessionId}/fs/read?path=${encodeURIComponent(path)}`,
+    );
+  },
+
+  readFileBlob(
+    sessionId: string,
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    return requestBlob(
+      `/api/sessions/${sessionId}/fs/content?path=${encodeURIComponent(path)}`,
+      { signal },
     );
   },
 
@@ -411,22 +441,8 @@ export const api = {
     });
   },
 
-  async paperPdf(paperId: string): Promise<Blob> {
-    const headers = new Headers();
-    const token = getToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    const response = await fetch(`/api/papers/${paperId}/pdf`, { headers });
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => null)) as
-        | { error?: { code?: string; message?: string } }
-        | null;
-      throw new ApiError(
-        response.status,
-        payload?.error?.code ?? "HTTP_ERROR",
-        payload?.error?.message ?? response.statusText,
-      );
-    }
-    return response.blob();
+  paperPdf(paperId: string): Promise<Blob> {
+    return requestBlob(`/api/papers/${paperId}/pdf`);
   },
 
   scheduleOverview(startDate?: string): Promise<{ overview: ScheduleOverview }> {

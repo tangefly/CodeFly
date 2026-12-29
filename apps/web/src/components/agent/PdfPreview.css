@@ -1,0 +1,70 @@
+.cf-pdf-document {
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  background: var(--canvas);
+}
+
+.cf-pdf-meta {
+  margin-bottom: 10px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  text-align: center;
+}
+
+.cf-pdf-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-pdf-page {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  background: white;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 12%);
+}
+
+.cf-pdf-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cf-pdf-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--muted);
+  opacity: 0.55;
+}
+
+.cf-pdf-text {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: clip;
+}
+
+.cf-pdf-text .textLayer {
+  transform-origin: 0 0;
+}
+
+.cf-pdf-status {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: center;
+}

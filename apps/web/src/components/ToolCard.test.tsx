@@ -54,6 +54,28 @@ describe("ToolCard disclosure", () => {
     expect(html).toContain("复制工具输出");
   });
 
+  it("offers image tool results an open-in-viewer action with an image icon", () => {
+    const message: ToolMessage = {
+      id: "tool-image",
+      kind: "tool",
+      toolCallId: "call-image",
+      toolName: "read_image",
+      arguments: JSON.stringify({ path: "/workspace/photo.png" }),
+      content: "Read image",
+      status: "complete",
+      createdAt: 0,
+      meta: {
+        kind: "image",
+        path: "/workspace/photo.png",
+        imageDataUrl: "data:image/png;base64,AA==",
+      },
+    };
+    const html = renderToStaticMarkup(createElement(ToolCard, { message }));
+
+    expect(html).toContain("在右侧查看");
+    expect(html).toContain('data-file-type="image"');
+  });
+
   it("renders scholarly search results with venue and DOI", () => {
     const message: ToolMessage = {
       id: "tool-2",
