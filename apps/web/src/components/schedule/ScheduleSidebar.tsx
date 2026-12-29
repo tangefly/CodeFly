@@ -29,7 +29,6 @@ export function ScheduleSidebar() {
   const scheduleBusy = useAppStore((state) => state.scheduleBusy);
   const deleteSession = useAppStore((state) => state.deleteSession);
   const openSchedulePanel = useAppStore((state) => state.openSchedulePanel);
-  const overview = useAppStore((state) => state.scheduleOverview);
   const [pendingDelete, setPendingDelete] = useState<ScheduleSession | null>(
     null,
   );
@@ -56,16 +55,11 @@ export function ScheduleSidebar() {
           <Button
             variant="outline"
             size="md"
-            className="w-full justify-start border-border bg-card text-[13px] shadow-sm hover:border-mode/35"
+            className="group h-9 w-full justify-start gap-2 rounded-xl border-border bg-card px-3 text-[13px] font-medium shadow-sm transition-colors hover:border-sky-400/30 hover:bg-sky-500/[0.03] dark:hover:border-sky-400/20 dark:hover:bg-sky-400/[0.04]"
             onClick={openSchedulePanel}
           >
-            <CalendarDays className="h-4 w-4 text-mode" />
+            <CalendarDays className="h-4 w-4 shrink-0 text-sky-600/75 transition-colors group-hover:text-sky-600 dark:text-sky-300/70 dark:group-hover:text-sky-300" />
             日程面板
-            {overview ? (
-              <span className="ml-auto font-mono text-[11px] text-muted-foreground">
-                {overview.summary.taskCount} 项
-              </span>
-            ) : null}
           </Button>
         </div>
 

@@ -293,10 +293,10 @@ body {
 
 @keyframes cf-jump-highlight {
   from {
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 35%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--link) 28%, transparent);
   }
   to {
-    box-shadow: 0 0 0 8px color-mix(in oklab, var(--primary) 0%, transparent);
+    box-shadow: 0 0 0 8px color-mix(in oklab, var(--link) 0%, transparent);
   }
 }
 

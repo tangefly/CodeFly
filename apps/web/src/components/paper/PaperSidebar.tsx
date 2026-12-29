@@ -51,10 +51,10 @@ export function PaperSidebar() {
           <button
             type="button"
             onClick={openPaperLibrary}
-            className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left shadow-sm transition-colors hover:border-mode/35"
+            className="group flex h-9 w-full items-center gap-2 rounded-xl border border-border bg-card px-3 text-left shadow-sm transition-colors hover:border-violet-400/30 hover:bg-violet-500/[0.03] dark:hover:border-violet-400/20 dark:hover:bg-violet-400/[0.04]"
           >
-            <Library className="h-4 w-4 shrink-0 text-mode" />
-            <span className="min-w-0 flex-1 text-xs font-medium">论文库</span>
+            <Library className="h-4 w-4 shrink-0 text-violet-600/75 transition-colors group-hover:text-violet-600 dark:text-violet-300/70 dark:group-hover:text-violet-300" />
+            <span className="min-w-0 flex-1 text-[13px] font-medium">论文库</span>
           </button>
         </div>
 

@@ -494,14 +494,16 @@ export function AgentTimeline({
                 className={cn(
                   "group/nav flex max-w-[16rem] shrink-0 items-center gap-1.5 rounded-full border py-1 pl-1 pr-1.5 text-[10px] shadow-lg backdrop-blur transition-colors",
                   active
-                    ? "border-primary/45 bg-primary/10 text-primary"
-                    : "border-border/70 bg-card/90 text-muted-foreground hover:border-primary/35 hover:text-foreground",
+                    ? "border-blue-500/25 bg-blue-500/[0.06] text-blue-700/85 dark:border-blue-400/20 dark:bg-blue-400/[0.08] dark:text-blue-200/85"
+                    : "border-border/70 bg-card/90 text-muted-foreground hover:border-blue-400/25 hover:text-foreground dark:hover:border-blue-400/20",
                 )}
               >
                 <span
                   className={cn(
-                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-medium",
-                    active ? "bg-primary/20 text-primary" : "bg-muted/70",
+                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-medium transition-colors",
+                    active
+                      ? "bg-blue-500/15 text-blue-700 dark:bg-blue-400/15 dark:text-blue-200"
+                      : "bg-muted/70 text-muted-foreground group-hover/nav:bg-blue-500/[0.08] group-hover/nav:text-blue-600/80 dark:group-hover/nav:bg-blue-400/10 dark:group-hover/nav:text-blue-200/80",
                   )}
                 >
                   {index + 1}
