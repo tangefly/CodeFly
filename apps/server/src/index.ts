@@ -38,6 +38,10 @@ import { SteerInbox } from "./llm/steer-inbox.js";
 import { AgentConfigStore } from "./agent/config-store.js";
 import { AgentToolExecutor } from "./agent/tools.js";
 import { AgentService } from "./agent/service.js";
+import { AgentTaskStore } from "./agent/task-store.js";
+import { AgentDelegationManager } from "./agent/delegation.js";
+import type { AgentDelegationPort } from "./agent/delegation-port.js";
+import { registerDelegationRoutes } from "./routes/delegations.js";
 import { FileVersionStore } from "./fs/file-versions.js";
 import { QuestionService } from "./interaction/questions.js";
 import { PaperLibraryStore } from "./paper/library-store.js";
@@ -173,6 +177,9 @@ async function main(): Promise<void> {
 
   const messageStore = new MessageStore(paths.messages);
   await messageStore.init();
+  const agentTasks = new AgentTaskStore(paths.agentTasks);
+  await agentTasks.init();
+  await mkdir(paths.agentsDir, { recursive: true });
 
   const runLock = new SessionRunLock();
   const runHub = new RunHub();
@@ -229,6 +236,24 @@ async function main(): Promise<void> {
     },
   });
 
+  let delegationManager: AgentDelegationManager | null = null;
+  const requireDelegationManager = (): AgentDelegationManager => {
+    if (delegationManager === null) {
+      throw new Error("Agent delegation manager is not initialized");
+    }
+    return delegationManager;
+  };
+  const delegations: AgentDelegationPort = {
+    spawn: (input) => requireDelegationManager().spawn(input),
+    wait: (input) => requireDelegationManager().wait(input),
+    list: (parent) => requireDelegationManager().list(parent),
+    output: (input) => requireDelegationManager().output(input),
+    send: (input) => requireDelegationManager().send(input),
+    stop: (input) => requireDelegationManager().stop(input),
+    cancelTree: (sessionId) =>
+      requireDelegationManager().cancelTree(sessionId),
+  };
+
   const agent = new AgentService({
     messages: messageStore,
     llmConfig,
@@ -240,6 +265,7 @@ async function main(): Promise<void> {
       // the model API. It stays hidden until a search base URL is saved.
       searchEndpoint: () => searchConfig.getEndpoint(),
     }),
+    delegations,
     lock: runLock,
     exec,
     approvals,
@@ -261,6 +287,7 @@ async function main(): Promise<void> {
   });
   const paper = new PaperService({
     messages: messageStore,
+    delegations,
     llmConfig,
     audit,
     client: new LlmClient(),
@@ -282,6 +309,7 @@ async function main(): Promise<void> {
   });
   const schedule = new ScheduleService({
     messages: messageStore,
+    delegations,
     llmConfig,
     audit,
     client: new LlmClient(),
@@ -294,6 +322,23 @@ async function main(): Promise<void> {
     steerInbox,
     maxSteps: config.schedule.maxSteps,
   });
+
+  const manager = new AgentDelegationManager({
+    agent,
+    paper,
+    schedule,
+    agentConfig,
+    sessions,
+    tasks: agentTasks,
+    messages: messageStore,
+    runHub,
+    lock: runLock,
+    steerInbox,
+    audit,
+    agentsDir: paths.agentsDir,
+    options: config.agent.delegation,
+  });
+  delegationManager = manager;
 
   const app = Fastify({
     logger: false,
@@ -385,6 +430,8 @@ async function main(): Promise<void> {
     runHub,
     steerInbox,
     exec,
+    delegations,
+    tasks: agentTasks,
   });
   registerExecRoutes(app, { sessions, exec });
   registerFsRoutes(app, {
@@ -417,6 +464,11 @@ async function main(): Promise<void> {
     titler,
     audit,
     runHub,
+  });
+  registerDelegationRoutes(app, {
+    sessions,
+    tasks: agentTasks,
+    manager,
   });
   registerPaperRoutes(app, {
     sessions,

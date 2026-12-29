@@ -9,6 +9,7 @@ import {
   type QueuedMessage,
 } from "../../lib/store.js";
 import { ComposerImageRail } from "../ComposerImageRail.js";
+import { AgentTaskChips } from "./AgentTaskChips.js";
 import { ComposerQueue } from "../ComposerQueue.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
 import { ModelSelect } from "../ModelSelect.js";
@@ -68,7 +69,7 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
   // The picker starts a session in the chosen workspace, so it only matters
   // before the first user turn; afterwards the workspace is fixed and already
   // shown in the top bar.
-  const showWorkspacePicker = userMessageCount === 0;
+  const showWorkspacePicker = centered && userMessageCount === 0;
 
   useEffect(() => {
     const element = textareaRef.current;
@@ -159,6 +160,8 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
             />
           </div>
         ) : null}
+
+        <AgentTaskChips />
 
         <form
           onSubmit={(event) => {

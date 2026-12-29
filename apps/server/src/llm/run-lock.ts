@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { AppError } from "../http/errors.js";
 
 export type RunKind = "chat" | "agent" | "paper" | "schedule";
@@ -5,6 +6,7 @@ export type RunKind = "chat" | "agent" | "paper" | "schedule";
 interface ActiveRun {
   kind: RunKind;
   controller: AbortController;
+  executionId: string;
 }
 
 /**
@@ -20,7 +22,11 @@ export class SessionRunLock {
   private readonly active = new Map<string, ActiveRun>();
 
   /** Marks the session busy and returns the run's cancel signal. */
-  acquire(sessionId: string, kind: RunKind): AbortSignal {
+  acquire(
+    sessionId: string,
+    kind: RunKind,
+    executionId: string = randomUUID(),
+  ): AbortSignal {
     const current = this.active.get(sessionId);
     if (current !== undefined) {
       throw new AppError(
@@ -38,12 +44,19 @@ export class SessionRunLock {
       );
     }
     const controller = new AbortController();
-    this.active.set(sessionId, { kind, controller });
+    this.active.set(sessionId, { kind, controller, executionId });
     return controller.signal;
   }
 
-  release(sessionId: string): void {
-    this.active.delete(sessionId);
+  release(sessionId: string, expectedExecutionId?: string): void {
+    const current = this.active.get(sessionId);
+    if (
+      current !== undefined &&
+      (expectedExecutionId === undefined ||
+        current.executionId === expectedExecutionId)
+    ) {
+      this.active.delete(sessionId);
+    }
   }
 
   isBusy(sessionId: string): boolean {
@@ -54,10 +67,20 @@ export class SessionRunLock {
     return this.active.get(sessionId)?.kind ?? null;
   }
 
-  /** Aborts the active run, if any, and reports what was stopped. */
-  cancel(sessionId: string): RunKind | null {
+  executionId(sessionId: string): string | null {
+    return this.active.get(sessionId)?.executionId ?? null;
+  }
+
+  /** Aborts the active run, optionally only for a specific execution. */
+  cancel(sessionId: string, expectedExecutionId?: string): RunKind | null {
     const run = this.active.get(sessionId);
-    if (run === undefined) return null;
+    if (
+      run === undefined ||
+      (expectedExecutionId !== undefined &&
+        run.executionId !== expectedExecutionId)
+    ) {
+      return null;
+    }
     run.controller.abort();
     return run.kind;
   }

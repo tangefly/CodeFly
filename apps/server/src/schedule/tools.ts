@@ -20,6 +20,12 @@ import {
 } from "@codefly/protocol";
 import type { AgentEvent } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
+import type { AgentDelegationPort } from "../agent/delegation-port.js";
+import {
+  DELEGATION_TOOL_DEFINITIONS,
+  executeDelegationTool,
+  isDelegationTool,
+} from "../agent/delegation-tools.js";
 import type { ToolResult } from "../agent/tools.js";
 import {
   ASK_USER_QUESTION_DEFINITION,
@@ -55,6 +61,7 @@ const DEFAULT_TASK_LIMIT = 100;
 
 export interface ScheduleToolContext {
   session: ScheduleSession;
+  delegations?: AgentDelegationPort;
   signal: AbortSignal;
   emit: (event: AgentEvent) => void;
   progress: (text: string) => void;
@@ -1030,7 +1037,10 @@ export class ScheduleToolExecutor {
   }
 
   definitions(): LlmToolDefinition[] {
-    return Object.values(DEFINITIONS);
+    return [
+      ...Object.values(DEFINITIONS),
+      ...Object.values(DELEGATION_TOOL_DEFINITIONS),
+    ];
   }
 
   async execute(
@@ -1038,6 +1048,15 @@ export class ScheduleToolExecutor {
     rawArguments: string,
     ctx: ScheduleToolContext,
   ): Promise<ToolResult> {
+    if (isDelegationTool(name)) {
+      return executeDelegationTool(name, rawArguments, {
+        session: ctx.session,
+        delegations: ctx.delegations,
+        signal: ctx.signal,
+        emit: ctx.emit,
+        toolCallId: ctx.toolCallId,
+      });
+    }
     switch (name) {
       case "preferences_get":
         return this.preferencesGet(rawArguments);

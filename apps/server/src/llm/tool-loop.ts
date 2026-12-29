@@ -32,6 +32,8 @@ export interface ToolLoopProfile {
   /** "agent", "paper" or "schedule"; never "chat" (chat has no tools). */
   runKind: Extract<RunKind, "agent" | "paper" | "schedule">;
   sessionId: string;
+  /** Optional stable identity used for fencing cancellation and late events. */
+  executionId?: string;
   config: LlmInternalConfig;
   /** Step cap; undefined runs until the model stops calling tools. */
   maxSteps?: number;
@@ -118,7 +120,11 @@ export async function runToolLoop(
 ): Promise<void> {
   if (clientSignal.aborted) return;
 
-  const runSignal = profile.lock.acquire(profile.sessionId, profile.runKind);
+  const runSignal = profile.lock.acquire(
+    profile.sessionId,
+    profile.runKind,
+    profile.executionId,
+  );
   profile.steerInbox?.open(profile.sessionId);
   const signal = AbortSignal.any([clientSignal, runSignal]);
   const startedAt = Date.now();
@@ -525,7 +531,7 @@ export async function runToolLoop(
     });
   } finally {
     profile.steerInbox?.close(profile.sessionId);
-    profile.lock.release(profile.sessionId);
+    profile.lock.release(profile.sessionId, profile.executionId);
   }
 }
 

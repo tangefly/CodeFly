@@ -33,6 +33,7 @@ import type { SessionRunLock } from "../llm/run-lock.js";
 import type { SteerInboxLike } from "../llm/steer-inbox.js";
 import { agentContextMessages } from "./context.js";
 import { toolGuidanceSection } from "./tool-guidance.js";
+import type { AgentDelegationPort } from "./delegation-port.js";
 import type {
   AgentToolExecutorLike,
   FileEscalationRequest,
@@ -78,6 +79,12 @@ const READ_ONLY_TOOL_NAMES = new Set<string>([
   "web_fetch",
 ]);
 
+export interface AgentRunOptions {
+  executionId?: string;
+  maxSteps?: number;
+  enabledTools?: AgentToolName[];
+}
+
 export interface AgentServiceDeps {
   messages: MessageStore;
   llmConfig: LlmConfigStore;
@@ -85,6 +92,7 @@ export interface AgentServiceDeps {
   audit: AuditLog;
   client: LlmClientLike;
   tools: AgentToolExecutorLike;
+  delegations?: AgentDelegationPort;
   lock: SessionRunLock;
   exec: ExecService;
   approvals: ApprovalService;
@@ -132,13 +140,15 @@ export class AgentService {
     clientSignal: AbortSignal,
     emit: (event: AgentEvent) => void,
     images: readonly ChatImage[] = [],
+    options: AgentRunOptions = {},
   ): Promise<void> {
     this.assertReady(session);
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
     const settings = this.deps.agentConfig.getInternal();
-    const toolDefinitions = this.deps.tools.definitions(settings.enabledTools, {
+    const enabledTools = options.enabledTools ?? settings.enabledTools;
+    const toolDefinitions = this.deps.tools.definitions(enabledTools, {
       session,
     });
     const historyBudgetTokens = resolveHistoryBudgetTokens({
@@ -149,7 +159,7 @@ export class AgentService {
     const exposedTools = toolDefinitions
       .map((definition) => definition.function.name)
       .filter((name): name is AgentToolName =>
-        settings.enabledTools.includes(name as AgentToolName),
+        enabledTools.includes(name as AgentToolName),
       );
     const exposedToolSet = new Set<string>(exposedTools);
     const prior = this.deps.messages.list(session.id);
@@ -163,6 +173,8 @@ export class AgentService {
       {
         runKind: "agent",
         sessionId: session.id,
+        executionId: options.executionId,
+        maxSteps: options.maxSteps,
         config,
         // Code mode has no step cap: the loop runs until the model stops
         // calling tools, errors, or the user cancels.
@@ -185,8 +197,8 @@ export class AgentService {
           ),
         isParallelTool: (name) =>
           exposedToolSet.has(name) && READ_ONLY_TOOL_NAMES.has(name),
-        executeTool: (call, context) =>
-          this.executeToolCall(session, settings, call, context),
+      executeTool: (call, context) =>
+        this.executeToolCall(session, settings, call, context, enabledTools),
         auditType: "agent.run",
         auditExtra: { enabledTools: exposedTools },
       },
@@ -202,8 +214,9 @@ export class AgentService {
     settings: AgentInternalSettings,
     call: AgentToolCall,
     context: ToolCallContext,
+    enabledTools: readonly AgentToolName[],
   ): Promise<ToolResult> {
-    if (!settings.enabledTools.includes(call.name as AgentToolName)) {
+    if (!enabledTools.includes(call.name as AgentToolName)) {
       return {
         content: `Tool "${call.name}" is not enabled for this agent session.`,
         status: "error",
@@ -213,6 +226,7 @@ export class AgentService {
 
     const toolContext: ToolExecutionContext = {
       session,
+      delegations: this.deps.delegations,
       dataDir: this.deps.dataDir,
       maxReadBytes: this.deps.maxReadBytes,
       maxWriteBytes: this.deps.maxWriteBytes,

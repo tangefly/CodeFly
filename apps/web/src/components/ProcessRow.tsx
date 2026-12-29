@@ -150,7 +150,7 @@ export function ProcessRow({
       {open && canToggle && children !== undefined ? (
         <div
           className={cn(
-            "mb-1 ml-[22px] mt-1 border-l border-border/60 pl-2.5",
+            "mb-1 ml-[22px] mt-1 min-w-0 max-w-full border-l border-border/60 pl-2.5",
             bodyClassName,
           )}
         >

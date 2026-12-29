@@ -1,4 +1,4 @@
-import { Activity, Menu } from "lucide-react";
+import { Activity, Menu, PanelRight } from "lucide-react";
 import { selectCurrentPaperSession, useAppStore } from "../../lib/store.js";
 import { Button } from "../ui.js";
 
@@ -6,6 +6,14 @@ export function PaperTopBar() {
   const session = useAppStore(selectCurrentPaperSession);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const openAudit = useAppStore((state) => state.openAudit);
+  const fileViewerOpen = useAppStore((state) => state.ui.fileViewerOpen);
+  const rightPanelTab = useAppStore((state) => state.ui.rightPanelTab);
+  const openAgentTaskPanel = useAppStore(
+    (state) => state.openAgentTaskPanel,
+  );
+  const closeFileViewer = useAppStore((state) => state.closeFileViewer);
+  const subagentPanelOpen =
+    fileViewerOpen && rightPanelTab === "agents";
 
   return (
     <header
@@ -52,6 +60,20 @@ export function PaperTopBar() {
           onClick={openAudit}
         >
           <Activity className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={subagentPanelOpen ? "收起子 Agent 面板" : "打开子 Agent 面板"}
+          title={subagentPanelOpen ? "收起子 Agent 面板" : "打开子 Agent 面板"}
+          aria-pressed={subagentPanelOpen}
+          disabled={!session}
+          className={subagentPanelOpen ? "text-primary" : undefined}
+          onClick={() =>
+            subagentPanelOpen ? closeFileViewer() : openAgentTaskPanel()
+          }
+        >
+          <PanelRight className="h-4 w-4" />
         </Button>
       </div>
     </header>

@@ -76,6 +76,43 @@ describe("ToolCard disclosure", () => {
     expect(html).toContain('data-file-type="image"');
   });
 
+  it("renders a delegated agent task card", () => {
+    const task = {
+      id: "a_1",
+      executionId: "e_1",
+      rootSessionId: "s_root",
+      parentSessionId: "s_root",
+      childSessionId: "s_child",
+      title: "测试子任务",
+      status: "completed" as const,
+      background: true,
+      depth: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const message: ToolMessage = {
+      id: "tool-agent",
+      kind: "tool",
+      toolCallId: "call-agent",
+      toolName: "spawn_agent",
+      arguments: JSON.stringify({ prompt: "hello" }),
+      content: "子任务已创建",
+      status: "complete",
+      createdAt: 0,
+      meta: {
+        kind: "agent",
+        taskId: task.id,
+        childSessionId: task.childSessionId,
+        agentStatus: task.status,
+        data: task,
+      },
+    };
+    const html = renderToStaticMarkup(createElement(ToolCard, { message }));
+    expect(html).toContain("测试子任务");
+    expect(html).toContain("a_1");
+    expect(html).toContain('aria-expanded="false"');
+  });
+
   it("renders scholarly search results with venue and DOI", () => {
     const message: ToolMessage = {
       id: "tool-2",

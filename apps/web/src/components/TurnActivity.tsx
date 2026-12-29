@@ -33,10 +33,12 @@ export function TurnActivity({
   messages,
   final,
   busy,
+  readOnly = false,
 }: {
   messages: ChatMessage[];
   final?: AssistantMessage;
   busy: boolean;
+  readOnly?: boolean;
 }) {
   const tools = useMemo(
     () =>
@@ -146,7 +148,12 @@ export function TurnActivity({
     >
       <div className="flex min-w-0 flex-col gap-1">
         {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} actions={false} />
+          <MessageBubble
+            key={message.id}
+            message={message}
+            actions={false}
+            readOnly={readOnly}
+          />
         ))}
         {messages.length === 0 && live ? (
           <p className="cf-shimmer-text text-xs leading-5 text-muted-foreground/70">

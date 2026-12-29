@@ -15,7 +15,8 @@ export function ScheduleSidebar() {
   const sessions = useMemo(
     () =>
       allSessions.filter(
-        (session): session is ScheduleSession => session.kind === "schedule",
+        (session): session is ScheduleSession =>
+          session.kind === "schedule" && session.origin !== "subagent",
       ),
     [allSessions],
   );

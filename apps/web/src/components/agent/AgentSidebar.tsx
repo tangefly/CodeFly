@@ -43,7 +43,8 @@ export function AgentSidebar() {
   const sessions = useMemo(
     () =>
       allSessions.filter(
-        (session): session is AgentSession => session.kind === "agent",
+        (session): session is AgentSession =>
+          session.kind === "agent" && session.origin !== "subagent",
       ),
     [allSessions],
   );

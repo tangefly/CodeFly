@@ -12,6 +12,7 @@ export interface RunEventFrame {
 export interface ActiveRunInfo {
   sessionId: string;
   kind: RunKind;
+  executionId?: string;
 }
 
 export type RunListener = (frame: RunEventFrame | null) => void;
@@ -51,6 +52,8 @@ class RunState implements RunChannel {
     private readonly abort: () => void,
     private readonly idleGraceMs: number,
     private readonly onFinish: () => void,
+    readonly executionId?: string,
+    private readonly background = false,
   ) {
     this.channel = {
       sessionId,
@@ -81,7 +84,13 @@ class RunState implements RunChannel {
       if (!active) return;
       active = false;
       this.listeners.delete(listener);
-      if (!this.finished && this.listeners.size === 0) this.startIdleTimer();
+        if (
+          !this.finished &&
+          !this.background &&
+          this.listeners.size === 0
+        ) {
+          this.startIdleTimer();
+        }
     };
   }
 
@@ -97,6 +106,7 @@ class RunState implements RunChannel {
   }
 
   private startIdleTimer(): void {
+    if (this.background) return;
     if (this.idleGraceMs <= 0) {
       this.abort();
       return;
@@ -132,6 +142,7 @@ export class RunHub {
     sessionId: string,
     kind: RunKind,
     abort: () => void,
+    options: { executionId?: string; background?: boolean } = {},
   ): RunChannel {
     if (this.runs.has(sessionId)) {
       throw new AppError(
@@ -148,6 +159,8 @@ export class RunHub {
       () => {
         if (this.runs.get(sessionId) === run) this.runs.delete(sessionId);
       },
+      options.executionId,
+      options.background === true,
     );
     this.runs.set(sessionId, run);
     return run.channel;
@@ -162,9 +175,12 @@ export class RunHub {
   }
 
   list(): ActiveRunInfo[] {
-    return [...this.runs.values()].map((run) => ({
-      sessionId: run.sessionId,
-      kind: run.kind,
-    }));
+      return [...this.runs.values()].map((run) => ({
+        sessionId: run.sessionId,
+        kind: run.kind,
+        ...(run.executionId === undefined
+          ? {}
+          : { executionId: run.executionId }),
+      }));
   }
 }

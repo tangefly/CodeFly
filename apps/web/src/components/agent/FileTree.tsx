@@ -272,13 +272,12 @@ export function FileTree({
       )}
       aria-label="工作区文件"
     >
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
-        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <div className="min-w-0">
-          <div className="truncate text-[11px] font-medium">{basename(root)}</div>
-          <div className="truncate font-mono text-[9px] text-muted-foreground/60" title={root}>
-            {root}
-          </div>
+      <div className="flex h-9 shrink-0 items-center border-b border-border px-3">
+        <div
+          className="min-w-0 flex-1 truncate text-[11px] font-medium"
+          title={root}
+        >
+          {basename(root)}
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto py-1">

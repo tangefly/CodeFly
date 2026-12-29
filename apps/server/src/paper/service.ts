@@ -24,6 +24,11 @@ import {
   type ToolCallContext,
 } from "../llm/tool-loop.js";
 import type { SessionStore } from "../session/store.js";
+import type { AgentDelegationPort } from "../agent/delegation-port.js";
+import {
+  DELEGATION_GUIDANCE,
+  isDelegationTool,
+} from "../agent/delegation-tools.js";
 import type { ToolResult } from "../agent/tools.js";
 import type { ArxivClient } from "./arxiv-client.js";
 import type { PaperLibraryStore } from "./library-store.js";
@@ -34,6 +39,7 @@ export const DEFAULT_PAPER_PROMPT = loadPromptFile(import.meta.url);
 
 export interface PaperServiceDeps {
   messages: MessageStore;
+  delegations?: AgentDelegationPort;
   llmConfig: LlmConfigStore;
   audit: AuditLog;
   client: LlmClientLike;
@@ -110,12 +116,28 @@ export class PaperService {
     clientSignal: AbortSignal,
     emit: (event: AgentEvent) => void,
     images: readonly ChatImage[] = [],
+    options: {
+      executionId?: string;
+      maxSteps?: number;
+      excludedTools?: readonly string[];
+    } = {},
   ): Promise<void> {
     this.assertReady(session);
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
-    const toolDefinitions = this.deps.tools.definitions();
+    const excluded = new Set(options.excludedTools ?? []);
+    const toolDefinitions = this.deps.tools
+      .definitions()
+      .filter((definition) => !excluded.has(definition.function.name));
+    const exposedTools = new Set(
+      toolDefinitions.map((definition) => definition.function.name),
+    );
+    const systemPrompt = toolDefinitions.some((definition) =>
+      isDelegationTool(definition.function.name),
+    )
+      ? `${DEFAULT_PAPER_PROMPT}\n\n# Subagent delegation\n${DELEGATION_GUIDANCE}`
+      : DEFAULT_PAPER_PROMPT;
     const historyBudgetTokens = resolveHistoryBudgetTokens({
       contextWindow: config.contextWindow,
       maxTokens: config.maxTokens,
@@ -134,9 +156,10 @@ export class PaperService {
       {
         runKind: "paper",
         sessionId: session.id,
+        executionId: options.executionId,
         config,
-        maxSteps: this.deps.maxSteps,
-        systemPrompt: DEFAULT_PAPER_PROMPT,
+        maxSteps: options.maxSteps ?? this.deps.maxSteps,
+        systemPrompt,
         toolDefinitions,
         contextMessages,
         messages: this.deps.messages,
@@ -154,7 +177,7 @@ export class PaperService {
           ),
         isParallelTool: (name) => READ_ONLY_PAPER_TOOLS.has(name),
         executeTool: (call, context) =>
-          this.executeToolCall(session, call, context, emit),
+          this.executeToolCall(session, call, context, emit, exposedTools),
         auditType: "paper.run",
         auditExtra: { paperIds: session.paperIds },
       },
@@ -170,7 +193,15 @@ export class PaperService {
     call: AgentToolCall,
     context: ToolCallContext,
     emit: (event: AgentEvent) => void,
+    exposedTools: ReadonlySet<string>,
   ): Promise<ToolResult> {
+    if (!exposedTools.has(call.name)) {
+      return {
+        content: `Tool "${call.name}" is not available for this agent session.`,
+        status: "error",
+        meta: { kind: "error" },
+      };
+    }
     const addToContext = async (paperId: string): Promise<PaperSession> => {
       const current = this.deps.sessions.getPaperOrThrow(session.id);
       if (current.paperIds.includes(paperId)) return current;
@@ -190,6 +221,7 @@ export class PaperService {
 
     const toolContext: PaperToolContext = {
       session,
+      delegations: this.deps.delegations,
       signal: context.signal,
       emit,
       progress: context.progress,

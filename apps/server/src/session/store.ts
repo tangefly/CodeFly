@@ -5,6 +5,7 @@ import type {
   AgentSession,
   ApprovalPolicy,
   ChatSession,
+  DelegationSession,
   DenialRecord,
   PaperSession,
   SandboxMode,
@@ -29,6 +30,10 @@ interface StoredSession {
   llmProfileId?: unknown;
   llmThinking?: unknown;
   llmReasoningEffort?: unknown;
+  origin?: unknown;
+  parentSessionId?: unknown;
+  rootSessionId?: unknown;
+  delegationDepth?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
   lastDenial?: unknown;
@@ -96,6 +101,16 @@ function readSessionLlm(session: StoredSession): SessionLlmFields {
       typeof session.llmThinking === "boolean" ? session.llmThinking : null,
     llmReasoningEffort: asLlmReasoningEffort(session.llmReasoningEffort),
   };
+}
+
+function asOptionalId(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+function asDelegationDepth(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : 0;
 }
 
 function asIso(value: unknown, fallback: string): string {
@@ -197,6 +212,10 @@ export class SessionStore {
             paperIds: asPaperIds(session.paperIds),
             mode: "read-only",
             approvalPolicy: "never",
+            origin: session.origin === "subagent" ? "subagent" : "user",
+            parentSessionId: asOptionalId(session.parentSessionId),
+            rootSessionId: asOptionalId(session.rootSessionId),
+            delegationDepth: asDelegationDepth(session.delegationDepth),
             ...readSessionLlm(session),
             createdAt,
             updatedAt,
@@ -223,6 +242,10 @@ export class SessionStore {
             workspaceRoot: null,
             mode: "read-only",
             approvalPolicy: "never",
+            origin: session.origin === "subagent" ? "subagent" : "user",
+            parentSessionId: asOptionalId(session.parentSessionId),
+            rootSessionId: asOptionalId(session.rootSessionId),
+            delegationDepth: asDelegationDepth(session.delegationDepth),
             ...readSessionLlm(session),
             createdAt,
             updatedAt,
@@ -253,6 +276,10 @@ export class SessionStore {
           workspaceRoot,
           mode,
           approvalPolicy,
+          origin: session.origin === "subagent" ? "subagent" : "user",
+          parentSessionId: asOptionalId(session.parentSessionId),
+          rootSessionId: asOptionalId(session.rootSessionId),
+          delegationDepth: asDelegationDepth(session.delegationDepth),
           ...readSessionLlm(session),
           createdAt,
           updatedAt,
@@ -349,6 +376,8 @@ export class SessionStore {
         workspaceRoot: null,
         mode: "read-only",
         approvalPolicy: "never",
+        origin: "user",
+        delegationDepth: 0,
         ...DEFAULT_SESSION_LLM,
         createdAt: now,
         updatedAt: now,
@@ -369,6 +398,8 @@ export class SessionStore {
         paperIds: [],
         mode: "read-only",
         approvalPolicy: "never",
+        origin: "user",
+        delegationDepth: 0,
         ...DEFAULT_SESSION_LLM,
         createdAt: now,
         updatedAt: now,
@@ -388,6 +419,8 @@ export class SessionStore {
         workspaceRoot: null,
         mode: preset.mode,
         approvalPolicy: preset.approvalPolicy,
+        origin: "user",
+        delegationDepth: 0,
         ...DEFAULT_SESSION_LLM,
         createdAt: now,
         updatedAt: now,
@@ -446,6 +479,8 @@ export class SessionStore {
       workspaceRoot,
       mode: preset.mode,
       approvalPolicy: preset.approvalPolicy,
+      origin: "user",
+      delegationDepth: 0,
       ...DEFAULT_SESSION_LLM,
       createdAt: now,
       updatedAt: now,
@@ -455,6 +490,81 @@ export class SessionStore {
     this.sessions.set(session.id, session);
     await this.persist();
     return session;
+  }
+
+  /** Creates an isolated child session of the same kind as its parent. */
+  async createChild(parent: AgentSession, title?: string): Promise<AgentSession>;
+  async createChild(parent: PaperSession, title?: string): Promise<PaperSession>;
+  async createChild(
+    parent: ScheduleSession,
+    title?: string,
+  ): Promise<ScheduleSession>;
+  async createChild(
+    parent: DelegationSession,
+    title?: string,
+  ): Promise<DelegationSession>;
+  async createChild(
+    parent: DelegationSession,
+    title?: string,
+  ): Promise<DelegationSession> {
+    const now = new Date().toISOString();
+    const depth = (parent.delegationDepth ?? 0) + 1;
+    const base = {
+      id: `s_${randomUUID()}`,
+      title: title?.trim() || `子 Agent ${depth}`,
+      titleSource: "auto" as const,
+      mode: parent.mode,
+      approvalPolicy: parent.approvalPolicy,
+      origin: "subagent" as const,
+      parentSessionId: parent.id,
+      rootSessionId: parent.rootSessionId ?? parent.id,
+      delegationDepth: depth,
+      llmProfileId: parent.llmProfileId ?? null,
+      llmThinking: parent.llmThinking ?? null,
+      llmReasoningEffort: parent.llmReasoningEffort ?? null,
+      createdAt: now,
+      updatedAt: now,
+      lastDenial: null,
+    };
+    let child: DelegationSession;
+    if (parent.kind === "agent") {
+      child = {
+        ...base,
+        kind: "agent",
+        workspaceRoot: parent.workspaceRoot,
+      };
+    } else if (parent.kind === "paper") {
+      child = {
+        ...base,
+        kind: "paper",
+        workspaceRoot: null,
+        paperIds: [...parent.paperIds],
+      };
+    } else {
+      child = {
+        ...base,
+        kind: "schedule",
+        workspaceRoot: null,
+      };
+    }
+    this.sessions.set(child.id, child);
+    await this.persist();
+    return child;
+  }
+
+  /** Returns all descendant sessions, deepest first. */
+  descendants(sessionId: string): Session[] {
+    const result: Session[] = [];
+    const visit = (parentId: string): void => {
+      for (const session of this.sessions.values()) {
+        if (session.parentSessionId === parentId) {
+          result.push(session);
+          visit(session.id);
+        }
+      }
+    };
+    visit(sessionId);
+    return result.reverse();
   }
 
   /** Replaces the title (auto-generated from the first exchange). */

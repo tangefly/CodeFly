@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import { api, asApiError } from "../../lib/api.js";
 import { basename } from "../../lib/utils.js";
@@ -11,6 +12,8 @@ interface BinaryFileContentViewProps {
   path: string;
   reloadToken: number;
   kind: Exclude<FilePreviewKind, "text">;
+  active?: boolean;
+  actionsTarget?: HTMLElement | null;
 }
 
 export function BinaryFileContentView({
@@ -18,6 +21,8 @@ export function BinaryFileContentView({
   path,
   reloadToken,
   kind,
+  active = false,
+  actionsTarget = null,
 }: BinaryFileContentViewProps) {
   const [blob, setBlob] = useState<Blob | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -70,24 +75,21 @@ export function BinaryFileContentView({
       className="flex h-full min-h-0 flex-col"
       aria-label={kind === "image" ? "图片预览" : "PDF 预览"}
     >
-      <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border px-3 py-1">
-        <div
-          className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground/70"
-          title={path}
-        >
-          {path}
-        </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          aria-label="刷新文件"
-          title="刷新文件"
-          onClick={retry}
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </Button>
-      </header>
+      {active && actionsTarget
+        ? createPortal(
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0"
+              aria-label="刷新文件"
+              title="刷新文件"
+              onClick={retry}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>,
+            actionsTarget,
+          )
+        : null}
 
       <div className="min-h-0 flex-1 overflow-auto bg-canvas/30">
         {loading ? (

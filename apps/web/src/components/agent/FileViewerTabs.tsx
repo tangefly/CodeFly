@@ -9,6 +9,8 @@ interface FileViewerTabsProps {
   activePath: string | null;
   onSelect: (path: string) => void;
   onClose: (path: string) => void;
+  /** Additional tabs shown alongside file tabs (e.g. subagent tasks). */
+  extraTabs?: ReactNode;
   chrome?: ReactNode;
 }
 
@@ -17,11 +19,13 @@ export function FileViewerTabs({
   activePath,
   onSelect,
   onClose,
+  extraTabs,
   chrome,
 }: FileViewerTabsProps) {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const hasTabs = tabs.length > 0 || extraTabs != null;
 
-  if (tabs.length === 0 && !chrome) return null;
+  if (!hasTabs && !chrome) return null;
   const focusIndex = Math.max(
     0,
     tabs.findIndex((tab) => tab.path === activePath),
@@ -51,10 +55,10 @@ export function FileViewerTabs({
 
   return (
     <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-canvas/30 px-2 py-1">
-      {tabs.length > 0 ? (
+      {hasTabs ? (
         <div
           role="tablist"
-          aria-label="已打开文件"
+          aria-label="右侧栏标签"
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
         >
           {tabs.map((tab, index) => {
@@ -102,6 +106,13 @@ export function FileViewerTabs({
               </div>
             );
           })}
+          {extraTabs != null && tabs.length > 0 ? (
+            <span
+              aria-hidden="true"
+              className="mx-0.5 h-4 w-px shrink-0 bg-border"
+            />
+          ) : null}
+          {extraTabs}
         </div>
       ) : (
         <div className="min-w-0 flex-1" />

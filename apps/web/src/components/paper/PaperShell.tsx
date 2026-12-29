@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   hasUserMessage,
   selectCurrentMessages,
+  selectCurrentSessionBusy,
   useAppStore,
 } from "../../lib/store.js";
 import { AuditDrawer } from "../AuditDrawer.js";
@@ -9,6 +10,7 @@ import { QuestionPrompt } from "../QuestionPrompt.js";
 import { ComposerDock } from "../ComposerDock.js";
 import { ConversationWidthControls } from "../ConversationWidthControls.js";
 import { SettingsDialog } from "../SettingsDialog.js";
+import { SubagentSidePanel } from "../agent/SubagentSidePanel.js";
 import { PaperComposer } from "./PaperComposer.js";
 import { PaperLibraryDrawer } from "./PaperLibraryDrawer.js";
 import { PaperSidebar } from "./PaperSidebar.js";
@@ -18,7 +20,8 @@ import { PaperTopBar } from "./PaperTopBar.js";
 /** The paper assistant UI: global library, multi-source search and PDF reading. */
 export function PaperShell() {
   const messages = useAppStore(selectCurrentMessages);
-  const centered = messages !== undefined && !hasUserMessage(messages);
+  const busy = useAppStore(selectCurrentSessionBusy);
+  const centered = messages !== undefined && !hasUserMessage(messages) && !busy;
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   return (
     <>
@@ -39,6 +42,7 @@ export function PaperShell() {
       </div>
 
       <PaperLibraryDrawer />
+      <SubagentSidePanel />
       <SettingsDialog />
       <AuditDrawer />
     </>

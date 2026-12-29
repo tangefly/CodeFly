@@ -60,6 +60,26 @@ describe("FileViewerTabs", () => {
     expect(html).not.toContain('role="tablist"');
   });
 
+  it("renders subagent tabs alongside file tabs in one strip", () => {
+    const html = renderToStaticMarkup(
+      createElement(FileViewerTabs, {
+        tabs,
+        activePath: "/workspace/src/App.tsx",
+        onSelect: () => undefined,
+        onClose: () => undefined,
+        extraTabs: createElement(
+          "button",
+          { role: "tab", "aria-selected": "false", title: "子任务标题" },
+          "子任务标题",
+        ),
+      }),
+    );
+
+    expect(html).toContain('aria-label="右侧栏标签"');
+    expect(html).toContain('title="/workspace/src/App.tsx"');
+    expect(html).toContain('title="子任务标题"');
+  });
+
   it("uses different file-type icons in tabs", () => {
     const html = renderToStaticMarkup(
       createElement(FileViewerTabs, {

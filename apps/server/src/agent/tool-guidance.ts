@@ -37,6 +37,15 @@ export const AGENT_TOOL_GUIDANCE: Record<AgentToolName, string> = {
     "Use todo_write for multi-step work: keep the complete list current and mark steps completed as soon as they are done.",
   ask_user_question:
     "Use ask_user_question when a decision or missing information blocks progress; prefer concrete options over open-ended questions.",
+  spawn_agent:
+    "Use spawn_agent for a self-contained subtask that benefits from an isolated context. Start background tasks for parallel work and use wait_agent to collect results; do not delegate recursively from a child.",
+  wait_agent:
+    "Use wait_agent to collect a spawned task's final output. Its timeout only limits the wait, not the child execution.",
+  list_agents: "Use list_agents to inspect direct child task ids and statuses.",
+  agent_output: "Use agent_output to read a child task's latest or final output.",
+  agent_send:
+    "Use agent_send to steer a running child or resume a finished child session with a new instruction.",
+  agent_stop: "Use agent_stop to stop a child task without cancelling the parent turn.",
 };
 
 /** Renders the enabled tools' guidance as a prompt section, or "" when none. */

@@ -4,6 +4,7 @@ import type {
   AgentQuestion,
   AgentQuestionAnswer,
   AgentSession,
+  AgentTask,
   AgentSettingsInput,
   AgentSettingsPublic,
   AgentToolCall,
@@ -198,6 +199,10 @@ interface UiState {
   fileViewerOpen: boolean;
   fileViewerTarget: FileViewerTarget | null;
   fileViewerTabs: FileViewerTab[];
+  rightPanelTab: "files" | "agents";
+  selectedAgentTaskId: string | null;
+  /** Subagent task ids whose right-panel tabs the user closed. */
+  closedAgentTaskIds: string[];
 }
 
 interface Notification {
@@ -229,6 +234,8 @@ export interface AppState {
   chatBusy: Record<string, boolean>;
   /** Per-session agent run in flight. */
   agentBusy: Record<string, boolean>;
+  /** Durable delegated agent tasks, keyed by task id. */
+  agentTasks: Record<string, AgentTask>;
   /** Per-session paper run in flight. */
   paperBusy: Record<string, boolean>;
   /** Per-session schedule run in flight. */
@@ -273,7 +280,13 @@ export interface AppState {
   setToken(token: string): Promise<void>;
   setMode(mode: SessionKind): void;
   selectSession(id: string): void;
-  ensureMessagesLoaded(sessionId: string): Promise<void>;
+  ensureSessionLoaded(sessionId: string): Promise<void>;
+  ensureMessagesLoaded(
+    sessionId: string,
+    options?: { refresh?: boolean },
+  ): Promise<void>;
+  loadAgentTasks(sessionId?: string): Promise<void>;
+  cancelAgentTask(taskId: string): Promise<void>;
   createSession(workspaceRoot: string, title?: string): Promise<boolean>;
   createChatSession(title?: string): Promise<boolean>;
   createPaperSession(title?: string): Promise<boolean>;
@@ -395,6 +408,9 @@ export interface AppState {
   closeFileViewerTab(path: string): void;
   closeFileViewer(): void;
   toggleFileViewer(): void;
+  openAgentTaskPanel(taskId?: string): void;
+  selectAgentTask(taskId: string): void;
+  closeAgentTaskTab(taskId: string): void;
 }
 
 const MODE_KEY = "codefly.mode";
@@ -418,6 +434,15 @@ function abortersForKind(kind: SessionKind): Map<string, AbortController> {
   if (kind === "agent") return agentAborters;
   if (kind === "paper") return paperAborters;
   return scheduleAborters;
+}
+
+/** Child sessions belong to delegated tasks; their completion is silent. */
+function isSubagentSession(state: AppState, sessionId: string): boolean {
+  const session = state.sessions.find((candidate) => candidate.id === sessionId);
+  if (session?.kind === "agent" && session.origin === "subagent") return true;
+  return Object.values(state.agentTasks).some(
+    (task) => task.childSessionId === sessionId,
+  );
 }
 
 function isSessionBusy(
@@ -518,7 +543,7 @@ function writeStoredMode(mode: SessionKind): void {
 }
 
 function sessionMatchesMode(session: Session, mode: SessionKind): boolean {
-  return session.kind === mode;
+  return session.kind === mode && session.origin !== "subagent";
 }
 
 function sessionLlmConfigured(
@@ -719,6 +744,22 @@ interface RunStreamContext {
   approvalsAdded: Set<string>;
 }
 
+export function agentTasksForSession(
+  state: AppState,
+  session: AgentSession,
+): AgentTask[] {
+  const rootSessionId = session.rootSessionId ?? session.id;
+  return Object.values(state.agentTasks).filter(
+    (task) => task.rootSessionId === rootSessionId,
+  );
+}
+
+export function preferredAgentTask(
+  tasks: readonly AgentTask[],
+): AgentTask | undefined {
+  return tasks.find((task) => task.result?.output) ?? tasks[0];
+}
+
 export const useAppStore = create<AppState>()((set, get) => {
   /**
    * Send the oldest queued message as the next turn once the current one has
@@ -744,6 +785,44 @@ export const useAppStore = create<AppState>()((set, get) => {
     if (session.kind === "agent") void get().sendAgent(next.text, next.images);
     else if (session.kind === "paper") void get().sendPaper(next.text, next.images);
     else void get().sendSchedule(next.text, next.images);
+  };
+
+  /**
+   * Child sessions are created on the server when a delegation starts; the
+   * task event only carries their id. Fetch the session metadata lazily so the
+   * embedded timeline can render it like any other Code conversation.
+   */
+  const sessionLoads = new Map<string, Promise<void>>();
+  const ensureSessionLoadedInternal = (sessionId: string): Promise<void> => {
+    if (get().sessions.some((session) => session.id === sessionId)) {
+      return Promise.resolve();
+    }
+    const pending = sessionLoads.get(sessionId);
+    if (pending !== undefined) return pending;
+    const load = api
+      .getSession(sessionId)
+      .then(({ session }) => {
+        set((current) => {
+          const exists = current.sessions.some(
+            (candidate) => candidate.id === session.id,
+          );
+          return {
+            sessions: exists
+              ? current.sessions.map((candidate) =>
+                  candidate.id === session.id ? session : candidate,
+                )
+              : [...current.sessions, session],
+          };
+        });
+      })
+      .catch(() => {
+        // A deleted or unavailable child session is simply not cached.
+      })
+      .finally(() => {
+        sessionLoads.delete(sessionId);
+      });
+    sessionLoads.set(sessionId, load);
+    return load;
   };
 
   const applyChatEvent = (
@@ -879,7 +958,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           id: event.approvalId,
           kind: event.kind,
           toolName: event.kind === "fs" ? "write_file" : "run_command",
-          sessionId,
+          sessionId: event.sessionId ?? sessionId,
           execId: event.execId,
           currentMode: event.currentMode,
           requestedMode: event.requestedMode,
@@ -930,7 +1009,7 @@ export const useAppStore = create<AppState>()((set, get) => {
       case "agent.question_required": {
         const pending: PendingQuestion = {
           id: event.questionId,
-          sessionId,
+          sessionId: event.sessionId ?? sessionId,
           toolCallId: event.toolCallId,
           messageId: event.messageId,
           questions: event.questions,
@@ -951,16 +1030,39 @@ export const useAppStore = create<AppState>()((set, get) => {
       case "agent.question_answered":
         set((current) => ({
           questions: current.questions.filter(
-            (candidate) => candidate.id !== event.questionId,
+            (question) => question.id !== event.questionId,
           ),
         }));
+        break;
+      case "agent.delegation.started":
+      case "agent.delegation.updated":
+      case "agent.delegation.finished":
+        set((current) => ({
+          agentTasks: {
+            ...current.agentTasks,
+            [event.task.id]: event.task,
+          },
+        }));
+        void ensureSessionLoadedInternal(event.task.childSessionId);
+        if (event.type === "agent.delegation.finished") {
+          // While the child stream is attached its events already produced
+          // the final transcript. Otherwise re-read the persisted records so
+          // a previously opened panel shows the completed turn.
+          const childSessionId = event.task.childSessionId;
+          if (
+            loadedSessionIds.has(childSessionId) &&
+            !agentAborters.has(childSessionId)
+          ) {
+            void get().ensureMessagesLoaded(childSessionId, { refresh: true });
+          }
+        }
         break;
       case "agent.done":
         ctx.finished = true;
         set((current) =>
           upsertStoredMessage(current, sessionId, event.message),
         );
-        dingWhenAway();
+        if (!isSubagentSession(get(), sessionId)) dingWhenAway();
         break;
       case "agent.error": {
         ctx.finished = true;
@@ -976,7 +1078,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         } else {
           get().notify("error", event.message);
         }
-        dingWhenAway();
+        if (!isSubagentSession(get(), sessionId)) dingWhenAway();
         break;
       }
       case "session.updated":
@@ -1008,9 +1110,11 @@ export const useAppStore = create<AppState>()((set, get) => {
         ),
         ...(ctx.approvalsAdded.size > 0
           ? {
-              approvals: current.approvals.filter(
-                (approval) => !ctx.approvalsAdded.has(approval.id),
-              ),
+          approvals: current.approvals.filter(
+            (approval) =>
+              !ctx.approvalsAdded.has(approval.id) ||
+              approval.sessionId !== sessionId,
+          ),
             }
           : {}),
       }));
@@ -1094,7 +1198,7 @@ export const useAppStore = create<AppState>()((set, get) => {
             settleAgentStreaming(current, sessionId, { cancelled: true }),
           );
         }
-        dingWhenAway();
+        if (!isSubagentSession(get(), sessionId)) dingWhenAway();
       }
     } catch (error) {
       if (isAbortError(error)) {
@@ -1122,7 +1226,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           );
         }
         get().notify("error", message);
-        dingWhenAway();
+        if (!isSubagentSession(get(), sessionId)) dingWhenAway();
       }
     } finally {
       if (kind === "chat") finalizeChatRun(sessionId);
@@ -1268,6 +1372,7 @@ export const useAppStore = create<AppState>()((set, get) => {
   audit: [],
   chatBusy: {},
   agentBusy: {},
+  agentTasks: {},
   paperBusy: {},
   scheduleBusy: {},
   queuedMessages: {},
@@ -1303,6 +1408,9 @@ export const useAppStore = create<AppState>()((set, get) => {
     fileViewerOpen: false,
     fileViewerTarget: null,
     fileViewerTabs: [],
+    rightPanelTab: "files",
+    selectedAgentTaskId: null,
+    closedAgentTaskIds: [],
   },
   workspaceMenuRequest: 0,
 
@@ -1406,6 +1514,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         storeCurrentSessionId(mode, current);
         void get().ensureMessagesLoaded(current);
       }
+      void get().loadAgentTasks();
     } catch (error) {
       const apiError = asApiError(error);
       if (apiError.status === 401) {
@@ -1479,28 +1588,46 @@ export const useAppStore = create<AppState>()((set, get) => {
     void get().ensureMessagesLoaded(id);
   },
 
-  ensureMessagesLoaded: async (sessionId: string) => {
-    if (!loadedSessionIds.has(sessionId)) {
-      loadedSessionIds.add(sessionId);
+  ensureSessionLoaded: (sessionId: string) =>
+    ensureSessionLoadedInternal(sessionId),
+
+  ensureMessagesLoaded: async (
+    sessionId: string,
+    options?: { refresh?: boolean },
+  ) => {
+    const refresh = options?.refresh === true;
+    await ensureSessionLoadedInternal(sessionId);
+    if (refresh || !loadedSessionIds.has(sessionId)) {
+      if (!refresh) loadedSessionIds.add(sessionId);
       try {
         const { messages: records, activeRun } = await api.messages(sessionId);
         const ui = records
           .map((record) => storedToUi(record, activeRun !== null))
           .filter((message): message is ChatMessage => message !== null);
 
-        set((state) => {
-          const existing = state.messages[sessionId] ?? [];
-          const existingIds = new Set(existing.map((message) => message.id));
-          const older = ui.filter((message) => !existingIds.has(message.id));
-          return {
-            messages: { ...state.messages, [sessionId]: [...older, ...existing] },
+        if (refresh) {
+          set((state) => ({
+            messages: { ...state.messages, [sessionId]: ui },
             ...(activeRun !== null
               ? withBusyFlag(state, activeRun, sessionId, true)
               : {}),
-          };
-        });
+          }));
+        } else {
+          set((state) => {
+            const existing = state.messages[sessionId] ?? [];
+            const existingIds = new Set(existing.map((message) => message.id));
+            const older = ui.filter((message) => !existingIds.has(message.id));
+            return {
+              messages: { ...state.messages, [sessionId]: [...older, ...existing] },
+              ...(activeRun !== null
+                ? withBusyFlag(state, activeRun, sessionId, true)
+                : {}),
+            };
+          });
+        }
+        loadedSessionIds.add(sessionId);
       } catch (error) {
-        loadedSessionIds.delete(sessionId);
+        if (!refresh) loadedSessionIds.delete(sessionId);
         get().notify(
           "error",
           `加载聊天记录失败：${asApiError(error).message}`,
@@ -1514,11 +1641,59 @@ export const useAppStore = create<AppState>()((set, get) => {
       (candidate) => candidate.id === sessionId,
     );
     if (!session) return;
+    const delegatedActive = Object.values(state.agentTasks).some(
+      (task) =>
+        task.childSessionId === sessionId &&
+        (task.status === "pending" || task.status === "running"),
+    );
     if (
-      isSessionBusy(state, sessionId, session.kind) &&
+      (isSessionBusy(state, sessionId, session.kind) || delegatedActive) &&
       !abortersForKind(session.kind).has(sessionId)
     ) {
       void attachActiveRun(sessionId, session.kind);
+    }
+  },
+
+  loadAgentTasks: async (sessionId?: string) => {
+    try {
+      const { tasks } = await api.listAgentTasks(sessionId);
+      set((state) => ({
+        agentTasks: {
+          ...state.agentTasks,
+          ...Object.fromEntries(
+            tasks.map((task) => {
+              const current = state.agentTasks[task.id];
+              return [
+                task.id,
+                current !== undefined && current.updatedAt > task.updatedAt
+                  ? current
+                  : task,
+              ] as const;
+            }),
+          ),
+        },
+      }));
+      const childSessionIds = [
+        ...new Set(tasks.map((task) => task.childSessionId)),
+      ];
+      await Promise.all(
+        childSessionIds.map((childSessionId) =>
+          ensureSessionLoadedInternal(childSessionId),
+        ),
+      );
+    } catch {
+      // Task cards can still use the metadata embedded in tool messages.
+    }
+  },
+
+  cancelAgentTask: async (taskId: string) => {
+    try {
+      const { task } = await api.cancelAgentTask(taskId);
+      set((state) => ({
+        agentTasks: { ...state.agentTasks, [task.id]: task },
+      }));
+    } catch (error) {
+      get().notify("error", asApiError(error).message);
     }
   },
 
@@ -2687,13 +2862,16 @@ export const useAppStore = create<AppState>()((set, get) => {
           : target;
 
       if (!resolved) {
-        return { ui: { ...state.ui, fileViewerOpen: true } };
+        return {
+          ui: { ...state.ui, fileViewerOpen: true, rightPanelTab: "files" },
+        };
       }
       if (resolved.type === "directory") {
         return {
           ui: {
             ...state.ui,
             fileViewerOpen: true,
+            rightPanelTab: "files",
             fileViewerTarget: resolved,
           },
         };
@@ -2707,6 +2885,7 @@ export const useAppStore = create<AppState>()((set, get) => {
         ui: {
           ...state.ui,
           fileViewerOpen: true,
+          rightPanelTab: "files",
           fileViewerTarget: existing ?? tab,
           fileViewerTabs: existing
             ? state.ui.fileViewerTabs
@@ -2722,7 +2901,12 @@ export const useAppStore = create<AppState>()((set, get) => {
       );
       if (!tab) return {};
       return {
-        ui: { ...state.ui, fileViewerOpen: true, fileViewerTarget: tab },
+        ui: {
+          ...state.ui,
+          fileViewerOpen: true,
+          rightPanelTab: "files",
+          fileViewerTarget: tab,
+        },
       };
     }),
 
@@ -2750,6 +2934,97 @@ export const useAppStore = create<AppState>()((set, get) => {
     set((state) => ({
       ui: { ...state.ui, fileViewerOpen: !state.ui.fileViewerOpen },
     })),
+
+  openAgentTaskPanel: (taskId) => {
+    const state = get();
+    const current = state.sessions.find(
+      (candidate) => candidate.id === state.currentSessionId,
+    );
+    const session = current?.kind === "agent" ? current : null;
+    const tasks = session === null ? [] : agentTasksForSession(state, session);
+    const selected =
+      tasks.find((task) => task.id === taskId) ??
+      tasks.find((task) => task.id === state.ui.selectedAgentTaskId) ??
+      preferredAgentTask(tasks);
+    const closedAgentTaskIds =
+      selected === undefined
+        ? state.ui.closedAgentTaskIds
+        : state.ui.closedAgentTaskIds.filter((id) => id !== selected.id);
+    set((currentState) => ({
+      ui: {
+        ...currentState.ui,
+        fileViewerOpen: true,
+        rightPanelTab: "agents",
+        selectedAgentTaskId: selected?.id ?? null,
+        closedAgentTaskIds,
+      },
+    }));
+    if (session !== null) void get().loadAgentTasks(session.id);
+    if (selected !== undefined) {
+      void get().ensureMessagesLoaded(selected.childSessionId);
+    }
+  },
+
+  selectAgentTask: (taskId) => {
+    const task = get().agentTasks[taskId];
+    if (task === undefined) return;
+    set((state) => ({
+      ui: {
+        ...state.ui,
+        selectedAgentTaskId: taskId,
+        closedAgentTaskIds: state.ui.closedAgentTaskIds.filter(
+          (id) => id !== taskId,
+        ),
+      },
+    }));
+    void get().ensureMessagesLoaded(task.childSessionId);
+  },
+
+  closeAgentTaskTab: (taskId) => {
+    const state = get();
+    if (state.ui.closedAgentTaskIds.includes(taskId)) return;
+    const closedAgentTaskIds = [...state.ui.closedAgentTaskIds, taskId];
+    const closed = new Set(closedAgentTaskIds);
+    const current = state.sessions.find(
+      (candidate) => candidate.id === state.currentSessionId,
+    );
+    const session = current?.kind === "agent" ? current : null;
+    const allTasks = session === null ? [] : agentTasksForSession(state, session);
+    const sorted = [...allTasks].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+    const active =
+      sorted.find((task) => task.id === state.ui.selectedAgentTaskId) ??
+      preferredAgentTask(sorted);
+    if (state.ui.rightPanelTab !== "agents" || active?.id !== taskId) {
+      set((currentState) => ({
+        ui: { ...currentState.ui, closedAgentTaskIds },
+      }));
+      return;
+    }
+    const next = preferredAgentTask(
+      sorted.filter((task) => !closed.has(task.id)),
+    );
+    if (next !== undefined) {
+      set((currentState) => ({
+        ui: {
+          ...currentState.ui,
+          closedAgentTaskIds,
+          selectedAgentTaskId: next.id,
+        },
+      }));
+      void get().ensureMessagesLoaded(next.childSessionId);
+      return;
+    }
+    set((currentState) => ({
+      ui: {
+        ...currentState.ui,
+        closedAgentTaskIds,
+        selectedAgentTaskId: null,
+        rightPanelTab: "files",
+      },
+    }));
+  },
   };
 });
 
@@ -2769,9 +3044,28 @@ export function selectCurrentLlmReady(state: AppState): boolean {
   return sessionLlmConfigured(state, selectCurrentSession(state) ?? undefined);
 }
 
+/** True while the selected session has a run in flight, of any kind. */
+export function selectCurrentSessionBusy(state: AppState): boolean {
+  const id = state.currentSessionId;
+  if (id === null) return false;
+  return (
+    state.chatBusy[id] === true ||
+    state.agentBusy[id] === true ||
+    state.paperBusy[id] === true ||
+    state.scheduleBusy[id] === true
+  );
+}
+
 export function selectCurrentAgentSession(state: AppState): AgentSession | null {
   const session = selectCurrentSession(state);
   return session?.kind === "agent" ? session : null;
+}
+
+export function selectCurrentDelegationSession(
+  state: AppState,
+): AgentSession | PaperSession | ScheduleSession | null {
+  const session = selectCurrentSession(state);
+  return session !== null && session.kind !== "chat" ? session : null;
 }
 
 export function selectCurrentScheduleSession(

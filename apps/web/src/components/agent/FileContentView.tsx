@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { FsReadResponse } from "@codefly/protocol";
 import {
   AlertTriangle,
@@ -25,6 +26,10 @@ export interface FileContentViewProps {
   sessionId: string;
   path: string;
   reloadToken: number;
+  /** Whether this tab is active (and may render actions into the panel bar). */
+  active?: boolean;
+  /** Toolbar slot in the right panel path bar for file actions. */
+  actionsTarget?: HTMLElement | null;
 }
 
 function NoWrapIcon() {
@@ -43,6 +48,8 @@ function TextFileContentView({
   sessionId,
   path,
   reloadToken,
+  active = false,
+  actionsTarget = null,
 }: FileContentViewProps) {
   const [file, setFile] = useState<FsReadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -94,52 +101,49 @@ function TextFileContentView({
 
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label="文件预览">
-      <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border px-3 py-1">
-        <div className="min-w-0 flex-1">
-          <div
-            className="truncate font-mono text-[10px] text-muted-foreground/70"
-            title={path}
-          >
-            {path}
-          </div>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          aria-pressed={wrap}
-          aria-label={wrapLabel}
-          title={wrapLabel}
-          onClick={() => setWrap((value) => !value)}
-        >
-          {wrap ? <NoWrapIcon /> : <TextWrap className="h-3.5 w-3.5" />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          aria-label={copied ? "已复制" : "复制文件内容"}
-          title={copied ? "已复制" : "复制文件内容"}
-          disabled={!file}
-          onClick={copy}
-        >
-          {copied ? (
-            <Check className="h-3.5 w-3.5 text-primary" />
-          ) : (
-            <Copy className="h-3.5 w-3.5" />
-          )}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          aria-label="刷新文件"
-          title="刷新文件"
-          onClick={() => setLocalReload((value) => value + 1)}
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </Button>
-      </header>
+      {active && actionsTarget
+        ? createPortal(
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0"
+                aria-pressed={wrap}
+                aria-label={wrapLabel}
+                title={wrapLabel}
+                onClick={() => setWrap((value) => !value)}
+              >
+                {wrap ? <NoWrapIcon /> : <TextWrap className="h-3.5 w-3.5" />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0"
+                aria-label={copied ? "已复制" : "复制文件内容"}
+                title={copied ? "已复制" : "复制文件内容"}
+                disabled={!file}
+                onClick={copy}
+              >
+                {copied ? (
+                  <Check className="h-3.5 w-3.5 text-primary" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0"
+                aria-label="刷新文件"
+                title="刷新文件"
+                onClick={() => setLocalReload((value) => value + 1)}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </Button>
+            </>,
+            actionsTarget,
+          )
+        : null}
 
       <div
         className={cn(

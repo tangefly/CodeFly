@@ -60,6 +60,45 @@ export function shouldShowPendingProcess(input: {
   return true;
 }
 
+export interface BusyAnchor {
+  sessionId: string | null;
+  lastTurnId: string | null;
+}
+
+/**
+ * Tracks which turn was already on screen when a run started, so that prior
+ * turn is not mistaken for the live one.
+ *
+ * Only a continuous idle→busy transition on the same session can identify the
+ * last visible turn as the previous one. Mounting or switching into a session
+ * while its run is already active says nothing about where the run started:
+ * the visible turn may be the live turn itself, and anchoring it would render
+ * a duplicate pending process row below it for the rest of the run.
+ */
+export function resolveBusyAnchor(input: {
+  busy: boolean;
+  sessionId: string | null;
+  lastTurnId: string | null;
+  current: BusyAnchor | null;
+  previous: { sessionId: string | null; busy: boolean } | null;
+}): BusyAnchor | null {
+  if (!input.busy) return null;
+  if (
+    input.current !== null &&
+    input.current.sessionId === input.sessionId
+  ) {
+    return input.current;
+  }
+  const justStarted =
+    input.previous !== null &&
+    input.previous.sessionId === input.sessionId &&
+    !input.previous.busy;
+  return {
+    sessionId: input.sessionId,
+    lastTurnId: justStarted ? input.lastTurnId : null,
+  };
+}
+
 /**
  * Splits the flat message list into turns. Everything the model did between
  * the user's question and its final answer (tool-call steps, tool results,
@@ -158,30 +197,51 @@ export function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
 
 export function AgentTimeline({
   mode = "agent",
+  sessionId,
+  readOnly = false,
+  busyOverride,
 }: {
   mode?: "agent" | "paper" | "schedule";
-} = {}) {
+  /** Render a specific session instead of the currently selected session. */
+  sessionId?: string;
+  /** Hide session-switching chrome and question navigation. */
+  readOnly?: boolean;
+  /** Useful for embedded read-only views such as a subagent side pane. */
+  busyOverride?: boolean;
+}) {
   const session = useAppStore(
     (state): AgentSession | PaperSession | ScheduleSession | null => {
-      const current = selectCurrentSession(state);
+      const current =
+        sessionId === undefined
+          ? selectCurrentSession(state)
+          : state.sessions.find((candidate) => candidate.id === sessionId) ??
+            null;
       return current !== null && current.kind === mode ? current : null;
     },
   );
-  const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
+  const messages =
+    useAppStore((state) =>
+      sessionId === undefined
+        ? selectCurrentMessages(state)
+        : state.messages[sessionId],
+    ) ?? EMPTY;
   const newAgentSession = useAppStore((state) => state.newAgentSession);
   const createPaperSession = useAppStore((state) => state.createPaperSession);
   const createScheduleSession = useAppStore(
     (state) => state.createScheduleSession,
   );
-  const busy = useAppStore(
-    (state) =>
-      state.currentSessionId !== null &&
-      (mode === "agent"
-        ? state.agentBusy[state.currentSessionId]
+  const storeBusy = useAppStore((state) => {
+    const id = sessionId ?? state.currentSessionId;
+    if (id === null) return false;
+    return (
+      mode === "agent"
+        ? state.agentBusy[id]
         : mode === "paper"
-          ? state.paperBusy[state.currentSessionId]
-          : state.scheduleBusy[state.currentSessionId]) === true,
-  );
+          ? state.paperBusy[id]
+          : state.scheduleBusy[id]
+    ) === true;
+  });
+  const busy = busyOverride ?? storeBusy;
   const newSession =
     mode === "agent"
       ? newAgentSession
@@ -209,7 +269,8 @@ export function AgentTimeline({
       ),
     [messages],
   );
-  const showQuestionNav = Boolean(session) && questions.length >= 2;
+  const showQuestionNav =
+    !readOnly && Boolean(session) && questions.length >= 2;
   /** Changes only when user messages are added, not on every stream delta. */
   const questionSignature = useMemo(
     () => questions.map((question) => question.id).join("|"),
@@ -219,22 +280,20 @@ export function AgentTimeline({
   // A run flips the busy flag before its first message lands. Remember which
   // turn was on screen at that moment so the previous turn is not treated as
   // the live one and auto-expanded until the new turn actually appears.
-  const busyAnchor = useRef<{
+  const busyAnchor = useRef<BusyAnchor | null>(null);
+  const previousRender = useRef<{
     sessionId: string | null;
-    lastTurnId: string | null;
+    busy: boolean;
   } | null>(null);
-  if (!busy) {
-    busyAnchor.current = null;
-  } else if (
-    busyAnchor.current === null ||
-    busyAnchor.current.sessionId !== (session?.id ?? null)
-  ) {
-    const last = timeline[timeline.length - 1];
-    busyAnchor.current = {
-      sessionId: session?.id ?? null,
-      lastTurnId: last?.kind === "turn" ? last.id : null,
-    };
-  }
+  const lastItem = timeline[timeline.length - 1];
+  busyAnchor.current = resolveBusyAnchor({
+    busy,
+    sessionId: session?.id ?? null,
+    lastTurnId: lastItem?.kind === "turn" ? lastItem.id : null,
+    current: busyAnchor.current,
+    previous: previousRender.current,
+  });
+  previousRender.current = { sessionId: session?.id ?? null, busy };
 
   const updateActiveQuestion = (): void => {
     if (activeFrame.current !== null) return;
@@ -330,7 +389,7 @@ export function AgentTimeline({
           paddingBottom: "calc(var(--composer-height, 0px) + 1.5rem)",
         }}
         className={cn(
-          "h-full overflow-y-auto overscroll-contain px-4 py-6 sm:px-6",
+          "h-full min-w-0 max-w-full overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-6 sm:px-6",
           showQuestionNav && "md:pr-14",
         )}
       >
@@ -361,22 +420,27 @@ export function AgentTimeline({
                   : "创建一个日程会话，让助手记住你的偏好、安排今天起未来 7 天，并在变化时自动重排。"}
             </p>
           </div>
-          <Button variant="primary" onClick={newSession}>
-            <Plus className="h-4 w-4" />
-            新建会话
-          </Button>
+          {!readOnly ? (
+            <Button variant="primary" onClick={newSession}>
+              <Plus className="h-4 w-4" />
+              新建会话
+            </Button>
+          ) : null}
         </div>
-      ) : !started ? (
+      ) : !started && !busy ? (
         null
       ) : (
         <div
           ref={contentRef}
-          className="mx-auto flex flex-col gap-5 pb-2"
+          className="mx-auto flex w-full min-w-0 flex-col gap-5 pb-2"
           style={{ maxWidth: "var(--conversation-content-width, 60rem)" }}
         >
           {timeline.map((item, index) =>
             item.kind === "message" ? (
-              <MessageBubble key={item.message.id} message={item.message} />
+              <MessageBubble
+                key={item.message.id}
+                message={item.message}
+              />
             ) : (
               <div key={item.id} className="flex flex-col gap-2">
                 <TurnActivity

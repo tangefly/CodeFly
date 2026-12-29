@@ -2,6 +2,7 @@ import type {
   AgentQuestion,
   AgentQuestionAnswer,
   AgentQuestionOutcome,
+  AgentTask,
   AgentToolCall,
   ApprovalKind,
   ApprovalOutcome,
@@ -114,6 +115,8 @@ export type AgentEvent =
   | { type: "agent.tool.finished"; message: ChatMessageRecord }
   | {
       type: "agent.approval_required";
+      /** Present when a delegated child event is forwarded to its parent. */
+      sessionId?: string;
       approvalId: string;
       execId: string;
       toolCallId: string;
@@ -127,6 +130,7 @@ export type AgentEvent =
     }
   | {
       type: "agent.approval_decided";
+      sessionId?: string;
       approvalId: string;
       outcome: ApprovalOutcome;
       reason: string;
@@ -136,6 +140,7 @@ export type AgentEvent =
   /** ask_user_question is blocking while the UI collects answers. */
   | {
       type: "agent.question_required";
+      sessionId?: string;
       questionId: string;
       toolCallId: string;
       messageId: string;
@@ -144,10 +149,14 @@ export type AgentEvent =
     }
   | {
       type: "agent.question_answered";
+      sessionId?: string;
       questionId: string;
       answers: AgentQuestionAnswer[];
       outcome: AgentQuestionOutcome;
     }
+  | { type: "agent.delegation.started"; task: AgentTask }
+  | { type: "agent.delegation.updated"; task: AgentTask }
+  | { type: "agent.delegation.finished"; task: AgentTask }
   | { type: "agent.done"; message: ChatMessageRecord }
   | { type: "agent.error"; code: string; message: string; messageId?: string }
   /** The session was retitled (first-exchange summary); emitted when ready. */

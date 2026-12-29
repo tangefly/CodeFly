@@ -8,6 +8,8 @@ import {
   type Session,
 } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
+import type { AgentDelegationPort } from "../agent/delegation-port.js";
+import type { AgentTaskStore } from "../agent/task-store.js";
 import type { ExecService } from "../exec/service.js";
 import { AppError } from "../http/errors.js";
 import type { LlmConfigStore } from "../llm/config-store.js";
@@ -29,6 +31,8 @@ export interface SessionRouteDeps {
   runHub: RunHub;
   steerInbox: SteerInbox;
   exec: ExecService;
+  delegations?: AgentDelegationPort;
+  tasks?: AgentTaskStore;
 }
 
 export function registerSessionRoutes(
@@ -92,6 +96,7 @@ export function registerSessionRoutes(
     deps.sessions.getOrThrow(id);
     // Aborts the in-flight chat/agent run so the upstream model request is
     // torn down even if the SSE connection close never reaches the server.
+    await deps.delegations?.cancelTree(id);
     const kind = deps.lock.cancel(id);
     return { cancelled: kind !== null, kind };
   });
@@ -125,18 +130,33 @@ export function registerSessionRoutes(
   app.delete("/api/sessions/:id", async (request, reply) => {
     const { id } = request.params as { id: string };
     const session = deps.sessions.getOrThrow(id);
-    if (deps.lock.isBusy(id)) {
+    const targets = [
+      session,
+      ...deps.sessions.descendants(id),
+    ];
+    if (targets.some((target) => deps.lock.isBusy(target.id))) {
       throw new AppError(
         "SESSION_BUSY",
-        "当前会话正在执行回合，请先停止后再删除。",
+        "当前会话或其子任务正在执行，请先停止后再删除。",
+        409,
+      );
+    }
+    await deps.delegations?.cancelTree(id);
+    if (targets.some((target) => deps.lock.isBusy(target.id))) {
+      throw new AppError(
+        "SESSION_BUSY",
+        "当前会话或其子任务正在执行，请先停止后再删除。",
         409,
       );
     }
 
-    await deps.exec.deleteSession(id);
-    await deps.messages.delete(id);
-    await deps.sessions.delete(id);
-    await deps.audit.removeSession(id);
+    for (const target of targets) {
+      await deps.exec.deleteSession(target.id);
+      await deps.messages.delete(target.id);
+      await deps.sessions.delete(target.id);
+      await deps.audit.removeSession(target.id);
+    }
+    await deps.tasks?.deleteForSessions(targets.map((target) => target.id));
     await deps.audit.append({
       type: "session.deleted",
       workspaceRoot: session.workspaceRoot,

@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   hasUserMessage,
   selectCurrentMessages,
+  selectCurrentSessionBusy,
   useAppStore,
 } from "../../lib/store.js";
 import { AuditDrawer } from "../AuditDrawer.js";
@@ -18,7 +19,10 @@ import { FileViewerPanel } from "./FileViewerPanel.js";
 /** The agent UI: workspace-bound sessions that can run tools. */
 export function AgentShell() {
   const messages = useAppStore(selectCurrentMessages);
-  const centered = messages !== undefined && !hasUserMessage(messages);
+  const busy = useAppStore(selectCurrentSessionBusy);
+  // Move out of the centered empty state as soon as a run starts, before the
+  // server's first event (agent.started) arrives with the persisted message.
+  const centered = messages !== undefined && !hasUserMessage(messages) && !busy;
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   return (
     <>

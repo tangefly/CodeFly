@@ -15,7 +15,8 @@ export function PaperSidebar() {
   const sessions = useMemo(
     () =>
       allSessions.filter(
-        (session): session is PaperSession => session.kind === "paper",
+        (session): session is PaperSession =>
+          session.kind === "paper" && session.origin !== "subagent",
       ),
     [allSessions],
   );

@@ -15,6 +15,12 @@ import type {
 } from "@codefly/protocol";
 import { SANDBOX_MODES, TODO_STATUSES } from "@codefly/protocol";
 import type { AuditLog } from "../audit/log.js";
+import type { AgentDelegationPort } from "./delegation-port.js";
+import {
+  DELEGATION_TOOL_DEFINITIONS,
+  executeDelegationTool,
+  isDelegationTool,
+} from "./delegation-tools.js";
 import { AppError, isNotFound } from "../http/errors.js";
 import { atomicWriteFile } from "../fs/atomic-write.js";
 import { canonicalizeForWrite, isUnder } from "../fs/canonicalize.js";
@@ -65,6 +71,7 @@ export interface ToolResult {
 
 export interface ToolExecutionContext {
   session: AgentSession;
+  delegations?: AgentDelegationPort;
   dataDir: string;
   maxReadBytes: number;
   maxWriteBytes: number;
@@ -337,6 +344,7 @@ const todoWriteArgs = z
   .strict();
 
 const DEFINITIONS: Record<AgentToolName, LlmToolDefinition> = {
+  ...DELEGATION_TOOL_DEFINITIONS,
   run_command: {
     type: "function",
     function: {
@@ -3365,6 +3373,9 @@ export class AgentToolExecutor implements AgentToolExecutorLike {
     rawArguments: string,
     ctx: ToolExecutionContext,
   ): Promise<ToolResult> {
+    if (isDelegationTool(name)) {
+      return executeDelegationTool(name, rawArguments, ctx);
+    }
     switch (name) {
       case "run_command":
         return runCommandResult(rawArguments, ctx);

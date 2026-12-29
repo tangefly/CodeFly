@@ -78,6 +78,9 @@ describe("AgentConfigStore", () => {
     expect(tools).toContain("apply_patch");
     expect(tools).toContain("todo_write");
     expect(tools).toContain("ask_user_question");
+    expect(tools).toContain("spawn_agent");
+    expect(tools).toContain("wait_agent");
+    expect(tools).toContain("agent_stop");
 
     // After the migration is persisted, a deliberate disable is not undone.
     await store.update({ enabledTools: ["read_file"] });

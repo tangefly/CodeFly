@@ -11,6 +11,12 @@ import {
   type PaperSession,
   type PaperUpdateInput,
 } from "@codefly/protocol";
+import type { AgentDelegationPort } from "../agent/delegation-port.js";
+import {
+  DELEGATION_TOOL_DEFINITIONS,
+  executeDelegationTool,
+  isDelegationTool,
+} from "../agent/delegation-tools.js";
 import type { ToolResult } from "../agent/tools.js";
 import type { LlmToolDefinition } from "../llm/client.js";
 import {
@@ -40,6 +46,7 @@ const DEFAULT_READ_PAGES = 6;
 
 export interface PaperToolContext {
   session: PaperSession;
+  delegations?: AgentDelegationPort;
   signal: AbortSignal;
   emit: (event: AgentEvent) => void;
   progress: (text: string) => void;
@@ -938,7 +945,10 @@ export class PaperToolExecutor {
   }
 
   definitions(): LlmToolDefinition[] {
-    const definitions = Object.values(DEFINITIONS);
+    const definitions = [
+      ...Object.values(DEFINITIONS),
+      ...Object.values(DELEGATION_TOOL_DEFINITIONS),
+    ];
     if (this.resolveSearchEndpoint() === null) {
       return definitions.filter(
         (definition) => definition.function.name !== "web_search",
@@ -952,6 +962,15 @@ export class PaperToolExecutor {
     rawArguments: string,
     ctx: PaperToolContext,
   ): Promise<ToolResult> {
+    if (isDelegationTool(name)) {
+      return executeDelegationTool(name, rawArguments, {
+        session: ctx.session,
+        delegations: ctx.delegations,
+        signal: ctx.signal,
+        emit: ctx.emit,
+        toolCallId: ctx.toolCallId,
+      });
+    }
     switch (name) {
       case "arxiv_search":
         return this.arxivSearch(rawArguments, ctx);

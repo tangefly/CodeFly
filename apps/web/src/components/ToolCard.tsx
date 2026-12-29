@@ -26,6 +26,7 @@ import { cn, formatDuration } from "../lib/utils.js";
 import { PaperToolCard } from "./paper/PaperToolCard.js";
 import { ProcessRow, ProcessRowAction } from "./ProcessRow.js";
 import { ScheduleToolCard } from "./schedule/ScheduleToolCard.js";
+import { AgentTaskCard } from "./agent/AgentTaskCard.js";
 import { FileTypeIcon } from "./agent/FileTypeIcon.js";
 
 export const TOOL_LABEL: Record<string, string> = {
@@ -48,6 +49,12 @@ export const TOOL_LABEL: Record<string, string> = {
   write_stdin: "写入输入",
   todo_write: "任务清单",
   ask_user_question: "询问用户",
+  spawn_agent: "创建子 Agent",
+  wait_agent: "等待子 Agent",
+  list_agents: "子 Agent 列表",
+  agent_output: "子 Agent 输出",
+  agent_send: "向子 Agent 发送消息",
+  agent_stop: "停止子 Agent",
 };
 
 function parseArguments(raw: string): Record<string, unknown> {
@@ -266,21 +273,37 @@ function toolIcon(message: ToolMessage): ReactNode {
   }
 }
 
-export function ToolCard({ message }: { message: ToolMessage }) {
+export function ToolCard({
+  message,
+  readOnly = false,
+}: {
+  message: ToolMessage;
+  readOnly?: boolean;
+}) {
   return (
-    <div className="tool-card-theme">
-      {isPaperTool(message.toolName) ? (
+    <div className="tool-card-theme min-w-0 max-w-full">
+      {message.meta?.kind === "agent" &&
+      typeof message.meta.taskId === "string" &&
+      message.meta.taskId !== "" ? (
+        <AgentTaskCard message={message} readOnly={readOnly} />
+      ) : isPaperTool(message.toolName) ? (
         <PaperToolCard message={message} />
       ) : isScheduleTool(message.toolName) ? (
         <ScheduleToolCard message={message} />
       ) : (
-        <StandardToolCard message={message} />
+        <StandardToolCard message={message} readOnly={readOnly} />
       )}
     </div>
   );
 }
 
-function StandardToolCard({ message }: { message: ToolMessage }) {
+function StandardToolCard({
+  message,
+  readOnly = false,
+}: {
+  message: ToolMessage;
+  readOnly?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const openFileViewer = useAppStore((state) => state.openFileViewer);
@@ -350,7 +373,7 @@ function StandardToolCard({ message }: { message: ToolMessage }) {
       message.toolName === "apply_patch" ||
       message.toolName === "list_files" ||
       message.toolName === "read_image");
-  const viewerAction = canOpenInViewer ? (
+  const viewerAction = !readOnly && canOpenInViewer ? (
     <ProcessRowAction
       label="在右侧查看"
       onClick={() => {
@@ -483,7 +506,7 @@ function ToolBody({
       <>
         <DiffView diff={facts.diff} totals={totals} />
         {message.status === "error" && message.content.trim() !== "" ? (
-          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-danger/20 bg-danger/5 px-2.5 py-2 font-mono cf-tool-output leading-5 text-danger/90">
+          <pre className="mt-1 max-h-40 max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-danger/20 bg-danger/5 px-2.5 py-2 font-mono cf-tool-output leading-5 text-danger/90">
             {message.content}
           </pre>
         ) : null}
@@ -541,7 +564,7 @@ function ToolBody({
           )}
         </div>
         {message.content.trim() !== "" ? (
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-panel/70 px-2.5 py-2 font-mono cf-tool-output leading-5 text-foreground/85">
+          <pre className="max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-border/60 bg-panel/70 px-2.5 py-2 font-mono cf-tool-output leading-5 text-foreground/85">
             {message.content}
           </pre>
         ) : null}
@@ -550,10 +573,10 @@ function ToolBody({
   }
   if (message.content.trim() !== "") {
     return (
-      <div className="overflow-hidden rounded-lg border border-border/60 bg-panel/70">
+      <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border/60 bg-panel/70">
         <pre
           className={cn(
-            "max-h-64 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono cf-tool-output leading-5",
+            "max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] px-2.5 py-2 font-mono cf-tool-output leading-5",
             message.status === "error" || facts.denied
               ? "text-danger/90"
               : "text-foreground/85",
@@ -583,7 +606,7 @@ function CommandOutput({
   const stderr = output.stderr;
   const empty = stdout === "" && stderr === "" && fallback === "";
   return (
-    <div className="overflow-hidden rounded-lg border border-border/60 bg-panel/70">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border/60 bg-panel/70">
       <div className="flex items-center gap-2 border-b border-border/50 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground/80">
         <Terminal className="h-3 w-3 shrink-0 text-muted-foreground/60" />
         <code className="min-w-0 flex-1 truncate" title={command}>
@@ -609,7 +632,7 @@ function CommandOutput({
           {stdout !== "" || fallback !== "" ? (
             <pre
               className={cn(
-                "max-h-64 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono cf-tool-output leading-5",
+                "max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] px-2.5 py-2 font-mono cf-tool-output leading-5",
                 fallback !== "" &&
                   (message.status === "error" || facts.denied)
                   ? "text-danger/90"
@@ -622,7 +645,7 @@ function CommandOutput({
           {stderr !== "" ? (
             <pre
               className={cn(
-                "max-h-40 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono cf-tool-output leading-5 text-danger/90",
+                "max-h-40 max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] px-2.5 py-2 font-mono cf-tool-output leading-5 text-danger/90",
                 (stdout !== "" || fallback !== "") && "border-t border-danger/15",
               )}
             >
@@ -691,7 +714,7 @@ function DiffView({
 }) {
   const lines = diff.split("\n");
   return (
-    <div className="my-1 overflow-hidden rounded-lg border border-border/60 bg-panel/70">
+    <div className="my-1 min-w-0 max-w-full overflow-hidden rounded-lg border border-border/60 bg-panel/70">
       {totals !== null ? (
         <div className="flex items-center gap-2 border-b border-border/50 px-2.5 py-1 font-mono text-[10px] text-muted-foreground/60">
           <span className="text-primary/80">+{totals.added}</span>
@@ -714,7 +737,7 @@ function DiffView({
             <div
               key={index}
               className={cn(
-                "whitespace-pre-wrap break-words px-2.5",
+                "whitespace-pre-wrap break-words [overflow-wrap:anywhere] px-2.5",
                 className,
               )}
             >

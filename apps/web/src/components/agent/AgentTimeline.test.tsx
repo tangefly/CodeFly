@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AssistantMessage, ChatMessage } from "../../lib/store.js";
 import {
   buildTimeline,
+  resolveBusyAnchor,
   shouldShowPendingProcess,
 } from "./AgentTimeline.js";
 
@@ -102,5 +103,89 @@ describe("AgentTimeline pending process", () => {
         anchoredLastTurnId,
       }),
     ).toBe(true);
+  });
+});
+
+describe("AgentTimeline busy anchor", () => {
+  it("anchors the previous turn when an idle session starts a run", () => {
+    expect(
+      resolveBusyAnchor({
+        busy: true,
+        sessionId: "s1",
+        lastTurnId: "t1",
+        current: null,
+        previous: { sessionId: "s1", busy: false },
+      }),
+    ).toEqual({ sessionId: "s1", lastTurnId: "t1" });
+  });
+
+  it("does not anchor the live turn when mounting into an active run", () => {
+    const anchor = resolveBusyAnchor({
+      busy: true,
+      sessionId: "s1",
+      lastTurnId: "t-live",
+      current: null,
+      previous: null,
+    });
+    expect(anchor).toEqual({ sessionId: "s1", lastTurnId: null });
+    const timeline = buildTimeline([
+      userMessage,
+      streamingAnswer,
+      {
+        id: "t1",
+        kind: "tool",
+        toolCallId: "c1",
+        toolName: "task_create",
+        arguments: "{}",
+        content: "",
+        status: "running",
+        createdAt: 3,
+      },
+    ]);
+    const last = timeline[timeline.length - 1];
+    expect(
+      shouldShowPendingProcess({
+        busy: true,
+        last,
+        anchoredLastTurnId: anchor?.lastTurnId ?? null,
+      }),
+    ).toBe(false);
+  });
+
+  it("does not anchor a turn when switching sessions during a run", () => {
+    expect(
+      resolveBusyAnchor({
+        busy: true,
+        sessionId: "s2",
+        lastTurnId: "t-live-s2",
+        current: { sessionId: "s1", lastTurnId: "t-old-s1" },
+        previous: { sessionId: "s1", busy: true },
+      }),
+    ).toEqual({ sessionId: "s2", lastTurnId: null });
+  });
+
+  it("keeps the anchor stable across renders of the same run", () => {
+    const current = { sessionId: "s1", lastTurnId: "t-prev" };
+    expect(
+      resolveBusyAnchor({
+        busy: true,
+        sessionId: "s1",
+        lastTurnId: "t-live",
+        current,
+        previous: { sessionId: "s1", busy: true },
+      }),
+    ).toBe(current);
+  });
+
+  it("clears the anchor when the run finishes", () => {
+    expect(
+      resolveBusyAnchor({
+        busy: false,
+        sessionId: "s1",
+        lastTurnId: "t-live",
+        current: { sessionId: "s1", lastTurnId: "t-prev" },
+        previous: { sessionId: "s1", busy: true },
+      }),
+    ).toBeNull();
   });
 });

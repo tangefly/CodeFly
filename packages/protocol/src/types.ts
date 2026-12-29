@@ -46,6 +46,11 @@ interface SessionBase {
   updatedAt: string;
   /** The most recent command whose stderr looked like a sandbox denial. */
   lastDenial: DenialRecord | null;
+  /** Internal delegation metadata; absent on ordinary user-created sessions. */
+  origin?: "user" | "subagent";
+  parentSessionId?: string;
+  rootSessionId?: string;
+  delegationDepth?: number;
 }
 
 export interface ChatSession extends SessionBase {
@@ -75,11 +80,14 @@ export interface ScheduleSession extends SessionBase {
 }
 
 export type Session = ChatSession | AgentSession | PaperSession | ScheduleSession;
+/** Sessions that can host delegated child tasks (all tool-using modes). */
+export type DelegationSession = AgentSession | PaperSession | ScheduleSession;
 
 /** An LLM turn currently executing on the server. */
 export interface ActiveRun {
   sessionId: string;
   kind: SessionKind;
+  executionId?: string;
 }
 
 export interface DenialRecord {
@@ -192,6 +200,44 @@ export interface AgentQuestionAnswer {
 
 export type AgentQuestionOutcome = "answered" | "skipped" | "timeout" | "cancelled";
 
+export const AGENT_TASK_STATUSES = [
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+  "timeout",
+  "interrupted",
+] as const;
+export type AgentTaskStatus = (typeof AGENT_TASK_STATUSES)[number];
+
+export interface AgentTaskResult {
+  output: string;
+  stopReason: AgentTaskStatus;
+  messageIds: string[];
+}
+
+/** Durable identity and lifecycle of one delegated agent execution. */
+export interface AgentTask {
+  id: string;
+  executionId: string;
+  rootSessionId: string;
+  parentSessionId: string;
+  childSessionId: string;
+  parentToolCallId?: string;
+  title: string;
+  status: AgentTaskStatus;
+  background: boolean;
+  depth: number;
+  result?: AgentTaskResult;
+  error?: { code: string; message: string };
+  outputFile?: string;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
 /** Structured display metadata for a persisted tool result. */
 export interface AgentToolMeta {
   kind?:
@@ -207,6 +253,7 @@ export interface AgentToolMeta {
     | "fetch"
     | "image"
     | "job"
+    | "agent"
     | "todo"
     | "question"
     | "arxiv"
@@ -268,6 +315,10 @@ export interface AgentToolMeta {
   filesChanged?: number;
   /** Background execution (run_command run_in_background, job_* tools). */
   jobId?: string;
+  /** Delegated agent execution (spawn_agent and agent_* tools). */
+  taskId?: string;
+  childSessionId?: string;
+  agentStatus?: AgentTaskStatus;
   running?: boolean;
   startedAt?: string;
   /** todo_write: the complete task list. */
@@ -340,9 +391,25 @@ export const AGENT_TOOL_NAMES = [
   "write_stdin",
   "todo_write",
   "ask_user_question",
+  "spawn_agent",
+  "wait_agent",
+  "list_agents",
+  "agent_output",
+  "agent_send",
+  "agent_stop",
 ] as const;
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
+
+export const DELEGATION_TOOL_NAMES = [
+  "spawn_agent",
+  "wait_agent",
+  "list_agents",
+  "agent_output",
+  "agent_send",
+  "agent_stop",
+] as const;
+export type DelegationToolName = (typeof DELEGATION_TOOL_NAMES)[number];
 
 /** Tools available to paper sessions. Kept separate from AGENT_TOOL_NAMES. */
 export const PAPER_TOOL_NAMES = [
@@ -358,6 +425,7 @@ export const PAPER_TOOL_NAMES = [
   "library_search",
   "library_update",
   "library_export",
+  ...DELEGATION_TOOL_NAMES,
 ] as const;
 
 export type PaperToolName = (typeof PAPER_TOOL_NAMES)[number];
@@ -567,6 +635,7 @@ export const SCHEDULE_TOOL_NAMES = [
   "plan_render",
   "plan_email",
   "ask_user_question",
+  ...DELEGATION_TOOL_NAMES,
 ] as const;
 
 export type ScheduleToolName = (typeof SCHEDULE_TOOL_NAMES)[number];
@@ -1293,6 +1362,7 @@ export type AuditType =
   | "llm.chat"
   | "agent.run"
   | "agent.tool"
+  | "agent.delegation"
   | "agent.question"
   | "agent.answer"
   | "paper.run"

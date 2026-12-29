@@ -278,6 +278,12 @@ describe("PaperService", () => {
       "library_search",
       "library_update",
       "library_export",
+      "spawn_agent",
+      "wait_agent",
+      "list_agents",
+      "agent_output",
+      "agent_send",
+      "agent_stop",
     ]);
     const firstCall = client.calls[0]!;
     expect(firstCall[0]).toMatchObject({ role: "system" });

@@ -1,6 +1,7 @@
 import type {
   ActiveRun,
   AgentQuestionAnswer,
+  AgentTask,
   AgentSettingsInput,
   AgentSettingsPublic,
   ApprovalDecision,
@@ -138,8 +139,32 @@ export const api = {
     return request("/api/sessions");
   },
 
+  getSession(sessionId: string): Promise<{ session: Session }> {
+    return request(`/api/sessions/${encodeURIComponent(sessionId)}`);
+  },
+
   listActiveRuns(): Promise<{ runs: ActiveRun[] }> {
     return request("/api/runs/active");
+  },
+
+  listAgentTasks(sessionId?: string): Promise<{ tasks: AgentTask[] }> {
+    const query = sessionId === undefined
+      ? ""
+      : `?sessionId=${encodeURIComponent(sessionId)}`;
+    return request(`/api/agents${query}`);
+  },
+
+  getAgentTask(
+    taskId: string,
+  ): Promise<{ task: AgentTask; session: Session | null }> {
+    return request(`/api/agents/${encodeURIComponent(taskId)}`);
+  },
+
+  cancelAgentTask(taskId: string): Promise<{ task: AgentTask }> {
+    return request(`/api/agents/${encodeURIComponent(taskId)}/cancel`, {
+      method: "POST",
+      body: "{}",
+    });
   },
 
   createSession(input: {

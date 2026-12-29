@@ -95,6 +95,15 @@ export const config = {
   agent: {
     /** ask_user_question waits this long before returning a timeout. */
     questionTimeoutMs: num(process.env.CODEFLY_QUESTION_TIMEOUT_MS, 300_000),
+    delegation: {
+      maxActiveSubagents: num(process.env.CODEFLY_MAX_ACTIVE_SUBAGENTS, 2),
+      maxTotalAgents: num(process.env.CODEFLY_MAX_TOTAL_AGENTS, 16),
+      executionTimeoutMs: num(
+        process.env.CODEFLY_AGENT_EXECUTION_TIMEOUT_MS,
+        600_000,
+      ),
+      maxSteps: num(process.env.CODEFLY_AGENT_MAX_STEPS, 40),
+    },
   },
   papers: {
     arxivMinIntervalMs: num(process.env.CODEFLY_ARXIV_MIN_INTERVAL_MS, 3000),
@@ -131,6 +140,8 @@ export const paths = {
   llm: path.join(config.dataDir, "llm.json"),
   search: path.join(config.dataDir, "search.json"),
   agent: path.join(config.dataDir, "agent.json"),
+  agentTasks: path.join(config.dataDir, "agent-tasks.json"),
+  agentsDir: path.join(config.dataDir, "agents"),
   papersDir: path.join(config.dataDir, "papers"),
   papers: path.join(config.dataDir, "papers", "library.json"),
   paperPdfs: path.join(config.dataDir, "papers", "pdf"),

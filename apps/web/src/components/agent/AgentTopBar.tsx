@@ -8,9 +8,7 @@ export function AgentTopBar() {
   const openAudit = useAppStore((state) => state.openAudit);
   const toggleFileViewer = useAppStore((state) => state.toggleFileViewer);
   const fileViewerOpen = useAppStore((state) => state.ui.fileViewerOpen);
-  const fileViewerLabel = fileViewerOpen
-    ? "收起文件侧边栏"
-    : "打开文件侧边栏";
+  const fileViewerLabel = fileViewerOpen ? "收起右侧面板" : "打开右侧面板";
   const pendingApprovals = useAppStore((state) => state.approvals.length);
 
   return (

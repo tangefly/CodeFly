@@ -23,7 +23,7 @@ export interface AgentInternalSettings {
 
 const VALID_TOOLS = new Set<string>(AGENT_TOOL_NAMES);
 
-const TOOL_SCHEMA_VERSION = 2;
+const TOOL_SCHEMA_VERSION = 3;
 const TOOLS_ADDED_V2: AgentToolName[] = [
   "apply_patch",
   "job_output",
@@ -32,6 +32,14 @@ const TOOLS_ADDED_V2: AgentToolName[] = [
   "write_stdin",
   "todo_write",
   "ask_user_question",
+];
+const TOOLS_ADDED_V3: AgentToolName[] = [
+  "spawn_agent",
+  "wait_agent",
+  "list_agents",
+  "agent_output",
+  "agent_send",
+  "agent_stop",
 ];
 
 const DEFAULTS: AgentInternalSettings = {
@@ -100,7 +108,13 @@ export class AgentConfigStore {
       const storedTools = normalizeTools(parsed.enabledTools);
       const migratedTools =
         storedVersion < TOOL_SCHEMA_VERSION && Array.isArray(parsed.enabledTools)
-          ? [...new Set([...storedTools, ...TOOLS_ADDED_V2])]
+          ? [
+              ...new Set([
+                ...storedTools,
+                ...(storedVersion < 2 ? TOOLS_ADDED_V2 : []),
+                ...(storedVersion < 3 ? TOOLS_ADDED_V3 : []),
+              ]),
+            ]
           : storedTools;
       if (storedVersion < TOOL_SCHEMA_VERSION) needsPersist = true;
       this.current = {

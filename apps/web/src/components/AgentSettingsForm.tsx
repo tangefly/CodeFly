@@ -106,6 +106,37 @@ const TOOL_INFO: Array<{
     description:
       "在工具调用中间暂停，向用户提问并等待回答；支持选项、多选与自定义输入。",
   },
+  {
+    name: "spawn_agent",
+    label: "创建子 Agent",
+    description:
+      "在独立子会话中执行一个自包含任务；默认后台运行，也可等待结果。",
+  },
+  {
+    name: "wait_agent",
+    label: "等待子 Agent",
+    description: "等待指定子任务结束并获取结构化结果。",
+  },
+  {
+    name: "list_agents",
+    label: "子 Agent 列表",
+    description: "查看当前会话直接创建的子任务及状态。",
+  },
+  {
+    name: "agent_output",
+    label: "子 Agent 输出",
+    description: "读取子任务的最新输出或最终结果。",
+  },
+  {
+    name: "agent_send",
+    label: "向子 Agent 发送消息",
+    description: "向运行中的子任务 steer，或恢复已结束的子会话。",
+  },
+  {
+    name: "agent_stop",
+    label: "停止子 Agent",
+    description: "停止指定子任务，不取消父会话。",
+  },
 ];
 
 /**

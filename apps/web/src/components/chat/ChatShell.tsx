@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   hasUserMessage,
   selectCurrentMessages,
+  selectCurrentSessionBusy,
   useAppStore,
 } from "../../lib/store.js";
 import { QuestionPrompt } from "../QuestionPrompt.js";
@@ -16,7 +17,8 @@ import { ChatWidthControls } from "./ChatWidthControls.js";
 /** The chat UI: workspace-free conversations with the model. */
 export function ChatShell() {
   const messages = useAppStore(selectCurrentMessages);
-  const centered = messages !== undefined && !hasUserMessage(messages);
+  const busy = useAppStore(selectCurrentSessionBusy);
+  const centered = messages !== undefined && !hasUserMessage(messages) && !busy;
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   return (
     <>

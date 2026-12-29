@@ -3,9 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
-import type { AgentEvent, AgentSession, AuditEvent } from "@codefly/protocol";
+import type {
+  AgentEvent,
+  AgentSession,
+  AgentTask,
+  AuditEvent,
+} from "@codefly/protocol";
 import type { AuditLog } from "../src/audit/log.js";
 import type { ExecService } from "../src/exec/service.js";
+import type { AgentDelegationPort } from "../src/agent/delegation-port.js";
 import {
   AgentToolExecutor,
   type ToolExecutionContext,
@@ -1110,5 +1116,51 @@ describe("AgentToolExecutor tools", () => {
         .map((definition) => definition.function.name);
       expect(names).toEqual(["read_file", "read_image"]);
     });
+  });
+
+  it("exposes and executes delegation tools", async () => {
+    const now = new Date().toISOString();
+    const task: AgentTask = {
+      id: "a_test",
+      executionId: "e_test",
+      rootSessionId: session.id,
+      parentSessionId: session.id,
+      childSessionId: "s_child",
+      title: "child",
+      status: "completed",
+      background: true,
+      depth: 1,
+      result: { output: "child result", stopReason: "completed", messageIds: [] },
+      createdAt: now,
+      updatedAt: now,
+    };
+    const spawn = vi.fn(async () => task);
+    const delegations = { spawn } as unknown as AgentDelegationPort;
+    const names = executor
+      .definitions([
+        "spawn_agent",
+        "wait_agent",
+        "list_agents",
+        "agent_output",
+        "agent_send",
+        "agent_stop",
+      ])
+      .map((definition) => definition.function.name);
+    expect(names).toEqual([
+      "spawn_agent",
+      "wait_agent",
+      "list_agents",
+      "agent_output",
+      "agent_send",
+      "agent_stop",
+    ]);
+    const result = await executor.execute(
+      "spawn_agent",
+      JSON.stringify({ prompt: "hello", background: true }),
+      context({ delegations }),
+    );
+    expect(result.status).toBe("complete");
+    expect(result.meta?.taskId).toBe(task.id);
+    expect(spawn).toHaveBeenCalledOnce();
   });
 });

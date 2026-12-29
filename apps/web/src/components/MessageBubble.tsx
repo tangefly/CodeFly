@@ -200,9 +200,11 @@ function ReasoningBlock({
 function ConversationMarkdownRenderer({
   text,
   streaming,
+  readOnly = false,
 }: {
   text: string;
   streaming?: boolean;
+  readOnly?: boolean;
 }) {
   const session = useAppStore(selectCurrentAgentSession);
   const openFileViewer = useAppStore((state) => state.openFileViewer);
@@ -212,7 +214,7 @@ function ConversationMarkdownRenderer({
       text={text}
       streaming={streaming}
       onLocalFileOpen={
-        session
+        !readOnly && session
           ? (path: string) => openFileViewer({ path, type: "file" })
           : undefined
       }
@@ -223,13 +225,16 @@ function ConversationMarkdownRenderer({
 export const MessageBubble = memo(function MessageBubble({
   message,
   actions = true,
+  readOnly = false,
 }: {
   message: ChatMessage;
   /** Intermediate process steps hide the hover action row. */
   actions?: boolean;
+  /** Disables session-dependent file and child-session actions. */
+  readOnly?: boolean;
 }) {
   if (message.kind === "tool") {
-    return <ToolCard message={message} />;
+    return <ToolCard message={message} readOnly={readOnly} />;
   }
 
   if (message.kind === "system") {
@@ -279,6 +284,7 @@ export const MessageBubble = memo(function MessageBubble({
         <ConversationMarkdownRenderer
           text={message.text}
           streaming={message.streaming}
+          readOnly={readOnly}
         />
       ) : message.streaming ? null : hasReasoning ? null : message.error ? null : (
         <p className="py-0.5 text-xs text-muted-foreground/60">

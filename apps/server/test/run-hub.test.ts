@@ -79,4 +79,25 @@ describe("RunHub", () => {
     reattach();
     second.finish();
   });
+
+  it("keeps background runs alive after their reader detaches", async () => {
+    const hub = new RunHub(10);
+    let aborted = false;
+    const channel = hub.begin(
+      "child",
+      "agent",
+      () => {
+        aborted = true;
+      },
+      { background: true, executionId: "e_1" },
+    );
+    const unsubscribe = channel.subscribe(() => undefined);
+    unsubscribe();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(aborted).toBe(false);
+    expect(hub.list()).toEqual([
+      { sessionId: "child", kind: "agent", executionId: "e_1" },
+    ]);
+    channel.finish();
+  });
 });

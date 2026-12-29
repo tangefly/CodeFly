@@ -24,6 +24,11 @@ import {
 } from "../llm/tool-loop.js";
 import { loadPromptFile } from "../prompt-file.js";
 import type { SessionStore } from "../session/store.js";
+import type { AgentDelegationPort } from "../agent/delegation-port.js";
+import {
+  DELEGATION_GUIDANCE,
+  isDelegationTool,
+} from "../agent/delegation-tools.js";
 import type { ToolResult } from "../agent/tools.js";
 import type { QuestionServiceLike } from "../interaction/ask-user-question.js";
 import type { ScheduleEmailConfigStore } from "./email.js";
@@ -35,6 +40,7 @@ export const DEFAULT_SCHEDULE_PROMPT = loadPromptFile(import.meta.url);
 
 export interface ScheduleServiceDeps {
   messages: MessageStore;
+  delegations?: AgentDelegationPort;
   llmConfig: LlmConfigStore;
   audit: AuditLog;
   client: LlmClientLike;
@@ -90,12 +96,28 @@ export class ScheduleService {
     clientSignal: AbortSignal,
     emit: (event: AgentEvent) => void,
     images: readonly ChatImage[] = [],
+    options: {
+      executionId?: string;
+      maxSteps?: number;
+      excludedTools?: readonly string[];
+    } = {},
   ): Promise<void> {
     this.assertReady(session);
     if (clientSignal.aborted) return;
 
     const config = this.deps.llmConfig.getInternalForSession(session);
-    const toolDefinitions = this.deps.tools.definitions();
+    const excluded = new Set(options.excludedTools ?? []);
+    const toolDefinitions = this.deps.tools
+      .definitions()
+      .filter((definition) => !excluded.has(definition.function.name));
+    const exposedTools = new Set(
+      toolDefinitions.map((definition) => definition.function.name),
+    );
+    const systemPrompt = toolDefinitions.some((definition) =>
+      isDelegationTool(definition.function.name),
+    )
+      ? `${DEFAULT_SCHEDULE_PROMPT}\n\n# Subagent delegation\n${DELEGATION_GUIDANCE}`
+      : DEFAULT_SCHEDULE_PROMPT;
     const historyBudgetTokens = resolveHistoryBudgetTokens({
       contextWindow: config.contextWindow,
       maxTokens: config.maxTokens,
@@ -107,9 +129,10 @@ export class ScheduleService {
       {
         runKind: "schedule",
         sessionId: session.id,
+        executionId: options.executionId,
         config,
-        maxSteps: this.deps.maxSteps,
-        systemPrompt: DEFAULT_SCHEDULE_PROMPT,
+        maxSteps: options.maxSteps ?? this.deps.maxSteps,
+        systemPrompt,
         toolDefinitions,
         contextMessages: [
           runtimeContextMessage(
@@ -133,7 +156,7 @@ export class ScheduleService {
           ),
         isParallelTool: (name) => READ_ONLY_SCHEDULE_TOOLS.has(name),
         executeTool: (call, context) =>
-          this.executeToolCall(session, call, context),
+          this.executeToolCall(session, call, context, exposedTools),
         auditType: "schedule.run",
       },
       content,
@@ -147,9 +170,18 @@ export class ScheduleService {
     session: ScheduleSession,
     call: AgentToolCall,
     context: ToolCallContext,
+    exposedTools: ReadonlySet<string>,
   ): Promise<ToolResult> {
+    if (!exposedTools.has(call.name)) {
+      return {
+        content: `Tool "${call.name}" is not available for this agent session.`,
+        status: "error",
+        meta: { kind: "error" },
+      };
+    }
     const toolContext: ScheduleToolContext = {
       session,
+      delegations: this.deps.delegations,
       signal: context.signal,
       emit: context.emit,
       progress: context.progress,
