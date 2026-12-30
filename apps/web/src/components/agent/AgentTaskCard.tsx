@@ -3,7 +3,6 @@ import { Bot, Square } from "lucide-react";
 import type { AgentTask } from "@codefly/protocol";
 import { useAppStore, type ToolMessage } from "../../lib/store.js";
 import { ProcessRow, ProcessRowAction } from "../ProcessRow.js";
-import { Button } from "../ui.js";
 import { agentTaskAccentColor } from "./agent-task-display.js";
 
 export function AgentTaskCard({
@@ -24,12 +23,6 @@ export function AgentTaskCard({
   const task =
     storedTask ??
     (embeddedTask?.id === taskId ? embeddedTask : undefined);
-  const session = useAppStore((state) =>
-    task === undefined
-      ? undefined
-      : state.sessions.find((candidate) => candidate.id === task.childSessionId),
-  );
-  const selectSession = useAppStore((state) => state.selectSession);
   const cancelAgentTask = useAppStore((state) => state.cancelAgentTask);
 
   const status = task?.status ?? message.meta?.agentStatus ?? "running";
@@ -85,15 +78,6 @@ export function AgentTaskCard({
           <pre className="max-h-48 max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-md border border-border/60 bg-muted/30 p-2 font-mono text-[11px] leading-5">
             {task.result.output}
           </pre>
-        ) : null}
-        {session !== undefined && !readOnly ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => selectSession(session.id)}
-          >
-            打开子会话
-          </Button>
         ) : null}
       </div>
     </ProcessRow>

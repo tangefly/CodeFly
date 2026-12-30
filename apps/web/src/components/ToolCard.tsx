@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { TodoItem } from "@codefly/protocol";
 import {
   AlertTriangle,
   Check,
@@ -16,18 +17,20 @@ import {
   Wrench,
 } from "lucide-react";
 import { useAppStore, type ToolMessage } from "../lib/store.js";
+import { todoSnapshotForMessage, todoSummaryText } from "../lib/todo.js";
 import {
   PAPER_TOOL_LABEL,
   SCHEDULE_TOOL_LABEL,
   isPaperTool,
   isScheduleTool,
 } from "../lib/tool-labels.js";
-import { cn, formatDuration } from "../lib/utils.js";
+import { cn } from "../lib/utils.js";
 import { PaperToolCard } from "./paper/PaperToolCard.js";
 import { ProcessRow, ProcessRowAction } from "./ProcessRow.js";
 import { ScheduleToolCard } from "./schedule/ScheduleToolCard.js";
 import { AgentTaskCard } from "./agent/AgentTaskCard.js";
 import { FileTypeIcon } from "./agent/FileTypeIcon.js";
+import { TodoChecklist } from "./TodoChecklist.js";
 
 export const TOOL_LABEL: Record<string, string> = {
   ...PAPER_TOOL_LABEL,
@@ -109,23 +112,20 @@ interface ToolFacts {
   url?: string;
   jobId?: string;
   diff?: string;
-  todos?: Array<{ content: string; status: string }>;
+  todos?: TodoItem[];
   imageDataUrl?: string;
-  totalLines?: number;
-  matches?: number;
   resultCount?: number;
   exitCode?: number;
-  durationMs?: number;
   denied: boolean;
 }
 
-function readFacts(message: ToolMessage): ToolFacts {
-  const args = parseArguments(message.arguments);
+function readFacts(
+  message: ToolMessage,
+  args: Record<string, unknown>,
+): ToolFacts {
   const meta = message.meta ?? {};
   const diff = typeof meta.diff === "string" && meta.diff !== "" ? meta.diff : undefined;
-  const todos = Array.isArray(meta.todos)
-    ? (meta.todos as Array<{ content: string; status: string }>)
-    : undefined;
+  const todos = todoSnapshotForMessage(message);
   return {
     args,
     meta,
@@ -147,14 +147,9 @@ function readFacts(message: ToolMessage): ToolFacts {
       message.toolName === "read_image" && typeof meta.imageDataUrl === "string"
         ? meta.imageDataUrl
         : undefined,
-    totalLines:
-      typeof meta.totalLines === "number" ? meta.totalLines : undefined,
-    matches: typeof meta.matches === "number" ? meta.matches : undefined,
     resultCount:
       typeof meta.resultCount === "number" ? meta.resultCount : undefined,
     exitCode: typeof meta.exitCode === "number" ? meta.exitCode : undefined,
-    durationMs:
-      typeof meta.durationMs === "number" ? meta.durationMs : undefined,
     denied: meta.denied === true,
   };
 }
@@ -194,19 +189,8 @@ function summaryText(message: ToolMessage, facts: ToolFacts): string {
     case "job_kill":
     case "write_stdin":
       return facts.jobId ? `job ${facts.jobId}` : "";
-    case "todo_write": {
-      const items =
-        facts.todos ??
-        (Array.isArray(args.todos)
-          ? (args.todos as Array<{ content: string; status: string }>)
-          : []);
-      if (items.length === 0) return "";
-      const done = items.filter((todo) => todo.status === "completed").length;
-      const current = items.find((todo) => todo.status === "in_progress");
-      return `${done}/${items.length} 已完成${
-        current ? ` · ${current.content}` : ""
-      }`;
-    }
+    case "todo_write":
+      return facts.todos === undefined ? "" : todoSummaryText(facts.todos);
     case "ask_user_question": {
       const questions = Array.isArray(meta.questions)
         ? (meta.questions as Array<{ question?: string }>)
@@ -273,7 +257,7 @@ function toolIcon(message: ToolMessage): ReactNode {
   }
 }
 
-export function ToolCard({
+export const ToolCard = memo(function ToolCard({
   message,
   readOnly = false,
 }: {
@@ -295,7 +279,7 @@ export function ToolCard({
       )}
     </div>
   );
-}
+});
 
 function StandardToolCard({
   message,
@@ -312,7 +296,11 @@ function StandardToolCard({
     if (message.status === "error") setOpen(false);
   }, [message.status]);
 
-  const facts = useMemo(() => readFacts(message), [message]);
+  const args = useMemo(
+    () => parseArguments(message.arguments),
+    [message.arguments],
+  );
+  const facts = useMemo(() => readFacts(message, args), [message, args]);
   const label = TOOL_LABEL[message.toolName] ?? message.toolName;
   const summary = useMemo(() => {
     const text = summaryText(message, facts);
@@ -408,10 +396,6 @@ function StandardToolCard({
 
   const suffix = (
     <>
-      {typeof facts.matches === "number" ? (
-        <span>{facts.matches} 处</span>
-      ) : null}
-      {facts.totalLines !== undefined ? <span>{facts.totalLines} 行</span> : null}
       {totals !== null ? (
         <span className="font-mono">
           <span className="text-primary/75">+{totals.added}</span>{" "}
@@ -427,9 +411,6 @@ function StandardToolCard({
       {message.status === "cancelled" ? <span>已取消</span> : null}
       {message.status === "error" && facts.exitCode === undefined ? (
         <AlertTriangle className="h-3 w-3 text-danger/80" />
-      ) : null}
-      {facts.durationMs !== undefined && message.status !== "running" ? (
-        <span>{formatDuration(facts.durationMs)}</span>
       ) : null}
       {facts.meta.running === true ? (
         <span className="inline-flex items-center gap-1 text-info/80">
@@ -459,6 +440,7 @@ function StandardToolCard({
       open={open}
       expandable={expandable}
       onToggle={() => setOpen((value) => !value)}
+      bodyClassName="border-l-0 pl-0"
       action={
         viewerAction || copyAction ? (
           <>
@@ -468,7 +450,7 @@ function StandardToolCard({
         ) : undefined
       }
     >
-      <ToolBody
+      <ToolBodyMemo
         message={message}
         facts={facts}
         totals={totals}
@@ -482,7 +464,7 @@ function alreadyHasBody(message: ToolMessage, facts: ToolFacts): boolean {
   return (
     message.toolName === "run_command" ||
     facts.diff !== undefined ||
-    facts.todos !== undefined ||
+    (facts.todos !== undefined && facts.todos.length > 0) ||
     facts.imageDataUrl !== undefined ||
     facts.jobId !== undefined
   );
@@ -513,7 +495,14 @@ function ToolBody({
       </>
     );
   }
-  if (facts.todos) {
+  if (facts.todos !== undefined) {
+    if (facts.todos.length === 0) {
+      return (
+        <p className="py-1 text-[12px] leading-5 text-muted-foreground/70">
+          任务清单已清空
+        </p>
+      );
+    }
     return <TodoChecklist todos={facts.todos} />;
   }
   if (facts.imageDataUrl) {
@@ -590,6 +579,8 @@ function ToolBody({
   return null;
 }
 
+const ToolBodyMemo = memo(ToolBody);
+
 function CommandOutput({
   command,
   message,
@@ -658,53 +649,6 @@ function CommandOutput({
   );
 }
 
-function TodoChecklist({
-  todos,
-}: {
-  todos: Array<{ content: string; status: string }>;
-}) {
-  return (
-    <ul className="space-y-0.5 py-1">
-      {todos.map((todo, index) => (
-        <li
-          key={`${index}-${todo.content}`}
-          className={cn(
-            "flex items-start gap-2 text-[12px] leading-5",
-            todo.status === "completed" && "text-muted-foreground/55",
-          )}
-        >
-          <span
-            className={cn(
-              "mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[10px]",
-              todo.status === "completed"
-                ? "border-primary/40 bg-primary/15 text-primary"
-                : todo.status === "in_progress"
-                  ? "border-info/50 bg-info/10 text-info"
-                  : "border-border text-transparent",
-            )}
-          >
-            {todo.status === "completed" ? (
-              <Check className="h-2.5 w-2.5" />
-            ) : todo.status === "in_progress" ? (
-              <Loader2 className="h-2.5 w-2.5 animate-spin" />
-            ) : (
-              "·"
-            )}
-          </span>
-          <span
-            className={cn(
-              "min-w-0 flex-1",
-              todo.status === "completed" && "line-through",
-            )}
-          >
-            {todo.content}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function DiffView({
   diff,
   totals,
@@ -712,7 +656,7 @@ function DiffView({
   diff: string;
   totals: { added: number; removed: number } | null;
 }) {
-  const lines = diff.split("\n");
+  const lines = useMemo(() => diff.split("\n"), [diff]);
   return (
     <div className="my-1 min-w-0 max-w-full overflow-hidden rounded-lg border border-border/60 bg-panel/70">
       {totals !== null ? (

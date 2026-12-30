@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  hasUserMessage,
-  selectCurrentMessages,
+  selectCurrentHasMessages,
+  selectCurrentHasUserMessage,
   selectCurrentSessionBusy,
   useAppStore,
 } from "../../lib/store.js";
@@ -19,9 +19,10 @@ import { PaperTopBar } from "./PaperTopBar.js";
 
 /** The paper assistant UI: global library, multi-source search and PDF reading. */
 export function PaperShell() {
-  const messages = useAppStore(selectCurrentMessages);
+  const messagesLoaded = useAppStore(selectCurrentHasMessages);
+  const hasUser = useAppStore(selectCurrentHasUserMessage);
   const busy = useAppStore(selectCurrentSessionBusy);
-  const centered = messages !== undefined && !hasUserMessage(messages) && !busy;
+  const centered = messagesLoaded && !hasUser && !busy;
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   return (
     <>

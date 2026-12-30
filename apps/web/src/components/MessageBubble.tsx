@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ChatImage } from "@codefly/protocol";
 import {
   AlertTriangle,
@@ -206,18 +206,28 @@ function ConversationMarkdownRenderer({
   streaming?: boolean;
   readOnly?: boolean;
 }) {
-  const session = useAppStore(selectCurrentAgentSession);
+  // Only the presence of a Code session matters; subscribing to the session
+  // object would re-render every assistant bubble on title/status updates.
+  const hasAgentSession = useAppStore(
+    (state) => selectCurrentAgentSession(state) !== null,
+  );
   const openFileViewer = useAppStore((state) => state.openFileViewer);
+  const openLocalFile = useCallback(
+    (path: string) => {
+      if (hasAgentSession && !readOnly) {
+        openFileViewer({ path, type: "file" });
+      }
+    },
+    [hasAgentSession, openFileViewer, readOnly],
+  );
+  const onLocalFileOpen =
+    hasAgentSession && !readOnly ? openLocalFile : undefined;
 
   return (
     <MarkdownRenderer
       text={text}
       streaming={streaming}
-      onLocalFileOpen={
-        !readOnly && session
-          ? (path: string) => openFileViewer({ path, type: "file" })
-          : undefined
-      }
+      onLocalFileOpen={onLocalFileOpen}
     />
   );
 }

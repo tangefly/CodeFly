@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, CalendarDays, Plus, Terminal } from "lucide-react";
 import type {
   AgentSession,
@@ -34,7 +34,9 @@ export type TimelineItem =
 /**
  * Whether the active run needs a standalone pending process row. This covers
  * the gap between sending a message / starting a model request and the first
- * visible event (for example, a long provider prefill with no deltas yet).
+ * visible event, and also keeps the live timer visible while a reply streams
+ * without tool calls. Once a live tool turn renders its own TurnActivity row,
+ * the pending row yields to it.
  */
 export function shouldShowPendingProcess(input: {
   busy: boolean;
@@ -46,14 +48,6 @@ export function shouldShowPendingProcess(input: {
   if (
     last?.kind === "turn" &&
     last.id !== input.anchoredLastTurnId
-  ) {
-    return false;
-  }
-  if (
-    last?.kind === "message" &&
-    last.message.kind === "assistant" &&
-    last.message.streaming &&
-    last.message.text.trim() !== ""
   ) {
     return false;
   }
@@ -99,14 +93,72 @@ export function resolveBusyAnchor(input: {
   };
 }
 
+type TurnItem = Extract<TimelineItem, { kind: "turn" }>;
+
+interface TurnCacheEntry {
+  run: ChatMessage[];
+  answerIndex: number;
+  item: TurnItem;
+  reasoningStep?: AssistantMessage;
+  reasoningSource?: AssistantMessage;
+}
+
+/**
+ * Reusable build state kept by the timeline component so a streaming delta in
+ * one turn does not invalidate the objects handed to every other turn.
+ */
+export interface TimelineCache {
+  turns: Map<string, TurnCacheEntry>;
+}
+
+/** Fields of the source answer that the synthetic reasoning step depends on. */
+function sameReasoningSource(
+  left: AssistantMessage,
+  right: AssistantMessage,
+): boolean {
+  return (
+    left.id === right.id &&
+    left.reasoning === right.reasoning &&
+    left.streaming === right.streaming &&
+    left.durationMs === right.durationMs &&
+    left.error === right.error &&
+    left.cancelled === right.cancelled &&
+    left.model === right.model &&
+    left.usage === right.usage &&
+    left.cost === right.cost &&
+    left.firstTokenMs === right.firstTokenMs &&
+    left.createdAt === right.createdAt &&
+    left.updatedAt === right.updatedAt
+  );
+}
+
+function reuseMessageArray(
+  cached: ChatMessage[] | undefined,
+  next: ChatMessage[],
+): ChatMessage[] {
+  if (cached === undefined || cached.length !== next.length) return next;
+  for (let index = 0; index < next.length; index += 1) {
+    if (cached[index] !== next[index]) return next;
+  }
+  return cached;
+}
+
 /**
  * Splits the flat message list into turns. Everything the model did between
  * the user's question and its final answer (tool-call steps, tool results,
  * reasoning) becomes one foldable activity group; the final answer — the last
  * assistant message that requested no tools — stays visible.
+ *
+ * When a `cache` is supplied, unchanged turns (and their activity arrays) are
+ * reused by reference so memoized process rows can skip re-rendering while
+ * another turn streams.
  */
-export function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
+export function buildTimeline(
+  messages: ChatMessage[],
+  cache?: TimelineCache,
+): TimelineItem[] {
   const items: TimelineItem[] = [];
+  const nextTurns = new Map<string, TurnCacheEntry>();
   let index = 0;
 
   while (index < messages.length) {
@@ -135,65 +187,210 @@ export function buildTimeline(messages: ChatMessage[]): TimelineItem[] {
         break;
       }
     }
-    let answer =
-      answerIndex >= 0 && run[answerIndex]?.kind === "assistant"
-        ? (run[answerIndex] as AssistantMessage)
-        : undefined;
-    const activity = run.filter((_, cursor) => cursor !== answerIndex);
-    const hasTools = activity.some((entry) => entry.kind === "tool");
-    const hasReasoning =
-      Boolean(answer?.reasoning?.trim()) ||
-      activity.some(
-        (entry) => entry.kind === "assistant" && Boolean(entry.reasoning?.trim()),
-      );
 
-    if (!hasTools && !hasReasoning) {
-      for (const entry of run) {
-        // The server creates an empty streaming assistant record before the
-        // model request. Do not render it as an invisible bubble: the pending
-        // process row covers this prefill gap instead.
-        if (
-          entry.kind === "assistant" &&
-          entry.streaming &&
-          entry.text.trim() === "" &&
-          !entry.reasoning?.trim() &&
-          !entry.toolCalls?.length
-        ) {
-          continue;
+    const runKey = run[0]!.id;
+    const cached = cache?.turns.get(runKey);
+    let turnItem: TurnItem | undefined;
+    let reasoningStep: AssistantMessage | undefined;
+    let reasoningSource: AssistantMessage | undefined;
+
+    if (
+      cached !== undefined &&
+      cached.run.length === run.length &&
+      cached.answerIndex === answerIndex
+    ) {
+      let unchanged = true;
+      for (let cursor = 0; cursor < run.length; cursor += 1) {
+        if (cached.run[cursor] !== run[cursor]) {
+          unchanged = false;
+          break;
         }
-        items.push({ kind: "message", message: entry });
       }
-      continue;
+      if (unchanged) {
+        turnItem = cached.item;
+        reasoningStep = cached.reasoningStep;
+        reasoningSource = cached.reasoningSource;
+      }
     }
 
-    // The final reasoning happens just before the visible answer, so it
-    // belongs to the process too: keep only the answer text below the
-    // disclosure, and append the reasoning as the process's last step.
-    // Reasoning-only turns use the same disclosure, so they show a completed
-    // line and duration instead of a bare thinking row.
-    if (answer !== undefined && answer.reasoning?.trim()) {
-      const reasoningStep: AssistantMessage = {
-        ...answer,
-        id: `${answer.id}__process`,
-        text: "",
-        toolCalls: undefined,
-        error: undefined,
-        cancelled: false,
+    if (turnItem === undefined) {
+      let answer =
+        answerIndex >= 0 && run[answerIndex]?.kind === "assistant"
+          ? (run[answerIndex] as AssistantMessage)
+          : undefined;
+      const activity = run.filter((_, cursor) => cursor !== answerIndex);
+      const hasTools = activity.some((entry) => entry.kind === "tool");
+
+      if (!hasTools) {
+        // A turn without tool calls has no "work process" to disclose. Keep
+        // each assistant message as a normal bubble (its reasoning renders as
+        // a standalone thinking block directly above the answer text). This
+        // also keeps reasoning-only turns from being wrapped in a disclosure
+        // that would hide or reorder the thinking relative to the answer.
+        for (const entry of run) {
+          // The server creates an empty streaming assistant record before the
+          // model request. Do not render it as an invisible bubble: the pending
+          // process row covers this prefill gap instead.
+          if (
+            entry.kind === "assistant" &&
+            entry.streaming &&
+            entry.text.trim() === "" &&
+            !entry.reasoning?.trim() &&
+            !entry.toolCalls?.length
+          ) {
+            continue;
+          }
+          items.push({ kind: "message", message: entry });
+        }
+        continue;
+      }
+
+      // With tools present, the final reasoning belongs to the work process:
+      // strip it from the answer and append it as the process's last step so
+      // it folds together with the tool steps instead of showing up separately
+      // after the answer text.
+      if (answer !== undefined && answer.reasoning?.trim()) {
+        reasoningSource = answer;
+        if (
+          cached?.reasoningStep !== undefined &&
+          cached.reasoningSource !== undefined &&
+          sameReasoningSource(cached.reasoningSource, answer)
+        ) {
+          reasoningStep = cached.reasoningStep;
+        } else {
+          reasoningStep = {
+            ...answer,
+            id: `${answer.id}__process`,
+            text: "",
+            toolCalls: undefined,
+            error: undefined,
+            cancelled: false,
+          };
+        }
+        answer = { ...answer, reasoning: undefined };
+        activity.push(reasoningStep);
+      }
+
+      // Streaming answer text changes the answer object on every delta, but
+      // the tool/reasoning activity beside it is unchanged. Keep that array's
+      // identity so the process row can bail out of rendering.
+      const stableActivity = reuseMessageArray(
+        cached?.item.activity,
+        activity,
+      );
+      turnItem = {
+        kind: "turn",
+        id: activity[0]?.id ?? run[0]!.id,
+        activity: stableActivity,
+        answer,
       };
-      answer = { ...answer, reasoning: undefined };
-      activity.push(reasoningStep);
     }
 
-    items.push({
-      kind: "turn",
-      id: activity[0]?.id ?? run[0]!.id,
-      activity,
-      answer,
-    });
+    if (cache !== undefined) {
+      nextTurns.set(runKey, {
+        run,
+        answerIndex,
+        item: turnItem,
+        reasoningStep,
+        reasoningSource,
+      });
+    }
+    items.push(turnItem);
   }
 
+  if (cache !== undefined) {
+    cache.turns = nextTurns;
+  }
   return items;
 }
+
+const TimelineRows = memo(function TimelineRows({
+  timeline,
+  busy,
+  readOnly,
+  anchoredLastTurnId,
+  liveStartedAt,
+}: {
+  timeline: TimelineItem[];
+  busy: boolean;
+  readOnly: boolean;
+  anchoredLastTurnId: string | null;
+  liveStartedAt: number | undefined;
+}) {
+  const showPending = shouldShowPendingProcess({
+    busy,
+    last: timeline[timeline.length - 1],
+    anchoredLastTurnId,
+  });
+  // Place the live timer row above streaming assistant content of this run
+  // (after the user message), keeping it at the top of the work process even
+  // before tool calls arrive.
+  let pendingIndex = timeline.length;
+  while (pendingIndex > 0) {
+    const candidate = timeline[pendingIndex - 1]!;
+    if (
+      candidate.kind === "message" &&
+      candidate.message.kind === "assistant" &&
+      candidate.message.streaming
+    ) {
+      pendingIndex -= 1;
+    } else {
+      break;
+    }
+  }
+  const lastTimelineItem = timeline[timeline.length - 1];
+  const visibleAssistantStream =
+    lastTimelineItem?.kind === "message" &&
+    lastTimelineItem.message.kind === "assistant" &&
+    lastTimelineItem.message.streaming &&
+    (lastTimelineItem.message.text.trim() !== "" ||
+      (lastTimelineItem.message.reasoning?.trim() ?? "") !== "");
+  const pendingRow = showPending ? (
+    <div key="pending-process" className="flex flex-col gap-2">
+      <TurnActivity
+        messages={EMPTY}
+        busy
+        startedAt={liveStartedAt}
+        waiting={!visibleAssistantStream}
+      />
+    </div>
+  ) : null;
+
+  const rows = timeline.flatMap((item, index) => {
+    const element =
+      item.kind === "message" ? (
+        <MessageBubble key={item.message.id} message={item.message} />
+      ) : (
+        <div key={item.id} className="flex flex-col gap-2">
+          <TurnActivity
+            messages={item.activity}
+            final={item.answer}
+            readOnly={readOnly}
+            startedAt={
+              busy &&
+              index === timeline.length - 1 &&
+              item.id !== anchoredLastTurnId
+                ? liveStartedAt
+                : undefined
+            }
+            busy={
+              busy &&
+              index === timeline.length - 1 &&
+              item.id !== anchoredLastTurnId
+            }
+          />
+          {item.answer ? <MessageBubble message={item.answer} /> : null}
+        </div>
+      );
+    return showPending && index === pendingIndex
+      ? [pendingRow, element]
+      : [element];
+  });
+  if (showPending && pendingIndex >= timeline.length && pendingRow) {
+    rows.push(pendingRow);
+  }
+  return <>{rows}</>;
+});
 
 export function AgentTimeline({
   mode = "agent",
@@ -276,7 +473,11 @@ export function AgentTimeline({
     () => questions.map((question) => question.id).join("|"),
     [questions],
   );
-  const timeline = useMemo(() => buildTimeline(messages), [messages]);
+  const timelineCache = useRef<TimelineCache>({ turns: new Map() });
+  const timeline = useMemo(
+    () => buildTimeline(messages, timelineCache.current),
+    [messages],
+  );
   // A run flips the busy flag before its first message lands. Remember which
   // turn was on screen at that moment so the previous turn is not treated as
   // the live one and auto-expanded until the new turn actually appears.
@@ -294,8 +495,25 @@ export function AgentTimeline({
     previous: previousRender.current,
   });
   previousRender.current = { sessionId: session?.id ?? null, busy };
+  // Capture the moment a live run starts so the timer covers the gap from
+  // send to first event and stays continuous when pending hands off to the
+  // turn's own TurnActivity row.
+  const liveRunStart = useRef<{ sessionId: string | null; at: number } | null>(
+    null,
+  );
+  const currentSessionId = session?.id ?? null;
+  if (!busy) {
+    liveRunStart.current = null;
+  } else if (
+    liveRunStart.current === null ||
+    liveRunStart.current.sessionId !== currentSessionId
+  ) {
+    liveRunStart.current = { sessionId: currentSessionId, at: Date.now() };
+  }
+  const liveStartedAt = busy ? liveRunStart.current?.at : undefined;
 
   const updateActiveQuestion = (): void => {
+    if (!showQuestionNav) return;
     if (activeFrame.current !== null) return;
     activeFrame.current = window.requestAnimationFrame(() => {
       activeFrame.current = null;
@@ -376,7 +594,7 @@ export function AgentTimeline({
         data-conversation-scroll
         onScroll={() => {
           handlers.onScroll();
-          updateActiveQuestion();
+          if (showQuestionNav) updateActiveQuestion();
         }}
         onWheel={handlers.onWheel}
         onTouchStart={handlers.onTouchStart}
@@ -435,38 +653,13 @@ export function AgentTimeline({
           className="mx-auto flex w-full min-w-0 flex-col gap-5 pb-2"
           style={{ maxWidth: "var(--conversation-content-width, 60rem)" }}
         >
-          {timeline.map((item, index) =>
-            item.kind === "message" ? (
-              <MessageBubble
-                key={item.message.id}
-                message={item.message}
-              />
-            ) : (
-              <div key={item.id} className="flex flex-col gap-2">
-                <TurnActivity
-                  messages={item.activity}
-                  final={item.answer}
-                  busy={
-                    busy &&
-                    index === timeline.length - 1 &&
-                    item.id !== busyAnchor.current?.lastTurnId
-                  }
-                />
-                {item.answer ? (
-                  <MessageBubble message={item.answer} />
-                ) : null}
-              </div>
-            ),
-          )}
-          {shouldShowPendingProcess({
-            busy,
-            last: timeline[timeline.length - 1],
-            anchoredLastTurnId: busyAnchor.current?.lastTurnId ?? null,
-          }) ? (
-            <div key="pending-process" className="flex flex-col gap-2">
-              <TurnActivity messages={[]} busy />
-            </div>
-          ) : null}
+          <TimelineRows
+            timeline={timeline}
+            busy={busy}
+            readOnly={readOnly}
+            anchoredLastTurnId={busyAnchor.current?.lastTurnId ?? null}
+            liveStartedAt={liveStartedAt}
+          />
         </div>
       )}
       </div>

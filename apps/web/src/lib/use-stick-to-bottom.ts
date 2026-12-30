@@ -45,6 +45,7 @@ export function useStickToBottom(
   const lastScrollTop = useRef(0);
   const lastScrollHeight = useRef(0);
   const frame = useRef<number | null>(null);
+  const scrollFrame = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
 
   const pin = useCallback(() => {
@@ -56,7 +57,7 @@ export function useStickToBottom(
   }, [scrollRef]);
 
   const schedulePin = useCallback(() => {
-    if (frame.current !== null) return;
+    if (!stuck.current || frame.current !== null) return;
     frame.current = window.requestAnimationFrame(() => {
       frame.current = null;
       if (stuck.current) pin();
@@ -94,10 +95,14 @@ export function useStickToBottom(
         window.cancelAnimationFrame(frame.current);
         frame.current = null;
       }
+      if (scrollFrame.current !== null) {
+        window.cancelAnimationFrame(scrollFrame.current);
+        scrollFrame.current = null;
+      }
     };
   }, []);
 
-  const onScroll = useCallback(() => {
+  const processScroll = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
     const top = element.scrollTop;
@@ -122,6 +127,16 @@ export function useStickToBottom(
     lastScrollTop.current = top;
     lastScrollHeight.current = height;
   }, [scrollRef]);
+
+  const onScroll = useCallback(() => {
+    // Trackpad/wheel scrolling can deliver several scroll events per frame;
+    // coalescing avoids repeated scrollHeight/clientHeight layout reads.
+    if (scrollFrame.current !== null) return;
+    scrollFrame.current = window.requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      processScroll();
+    });
+  }, [processScroll]);
 
   const onWheel = useCallback(
     (event: ReactWheelEvent<HTMLDivElement>) => {

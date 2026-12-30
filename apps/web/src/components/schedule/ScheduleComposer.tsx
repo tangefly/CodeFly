@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { CalendarDays, Sparkles } from "lucide-react";
 import {
   selectCurrentLlmReady,
-  selectCurrentMessages,
+  selectCurrentUserMessageCount,
   selectCurrentScheduleSession,
   useAppStore,
-  type ChatMessage,
   type QueuedMessage,
 } from "../../lib/store.js";
 import { ComposerStatusChips } from "../ComposerStatusChips.js";
@@ -21,12 +20,11 @@ import {
 } from "../../lib/composer-images.js";
 import { cn } from "../../lib/utils.js";
 
-const EMPTY: ChatMessage[] = [];
 const EMPTY_QUEUE: QueuedMessage[] = [];
 
 export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
   const session = useAppStore(selectCurrentScheduleSession);
-  const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
+  const userMessageCount = useAppStore(selectCurrentUserMessageCount);
   const overview = useAppStore((state) => state.scheduleOverview);
   const sendSchedule = useAppStore((state) => state.sendSchedule);
   const cancelSchedule = useAppStore((state) => state.cancelSchedule);
@@ -58,13 +56,7 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
   const streaming = session ? Boolean(scheduleBusy[session.id]) : false;
   // Match the timeline's question-navigation gutter so the input card and the
   // message column share the same center and width.
-  const reserveQuestionNav =
-    Boolean(session) &&
-    messages.filter(
-      (message) =>
-        message.kind === "user" &&
-        (message.text.trim() !== "" || (message.images?.length ?? 0) > 0),
-    ).length >= 2;
+  const reserveQuestionNav = Boolean(session) && userMessageCount >= 2;
   const needsPreferences = overview !== null && !overview.preferencesConfigured;
 
   useEffect(() => {
@@ -203,10 +195,7 @@ export function ScheduleComposer({ centered = false }: { centered?: boolean }) {
           </div>
         </form>
 
-        <UsageBar
-          messages={messages}
-          reserveSpace={!centered && session !== null}
-        />
+        <UsageBar reserveSpace={!centered && session !== null} />
       </div>
     </div>
   );

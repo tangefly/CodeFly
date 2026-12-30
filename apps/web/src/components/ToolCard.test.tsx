@@ -161,4 +161,43 @@ describe("ToolCard disclosure", () => {
     expect(html).toContain("10.5555/conf.rag");
     expect(html).toContain("引用 12");
   });
+
+  it("summarizes a cleared task list without a blank disclosure", () => {
+    const message: ToolMessage = {
+      id: "tool-todo-clear",
+      kind: "tool",
+      toolCallId: "call-todo-clear",
+      toolName: "todo_write",
+      arguments: JSON.stringify({ todos: [] }),
+      content: "",
+      status: "complete",
+      createdAt: 0,
+      meta: { kind: "todo", todos: [] },
+    };
+    const html = renderToStaticMarkup(createElement(ToolCard, { message }));
+
+    expect(html).toContain("已清空");
+    expect(html).not.toContain("aria-expanded");
+  });
+
+  it("keeps failed todo_write calls from becoming a phantom plan", () => {
+    const message: ToolMessage = {
+      id: "tool-todo-error",
+      kind: "tool",
+      toolCallId: "call-todo-error",
+      toolName: "todo_write",
+      arguments: JSON.stringify({
+        todos: [{ content: "坏任务", status: "bogus" }],
+      }),
+      content: "todos[0].status: invalid enum value",
+      status: "error",
+      createdAt: 0,
+      meta: { kind: "todo" },
+    };
+    const html = renderToStaticMarkup(createElement(ToolCard, { message }));
+
+    expect(html).toContain("todos[0].status: invalid enum value");
+    expect(html).not.toContain("坏任务");
+    expect(html).not.toContain("已清空");
+  });
 });

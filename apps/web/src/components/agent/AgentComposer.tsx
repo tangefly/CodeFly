@@ -3,9 +3,8 @@ import { Sparkles } from "lucide-react";
 import {
   selectCurrentAgentSession,
   selectCurrentLlmReady,
-  selectCurrentMessages,
+  selectCurrentUserMessageCount,
   useAppStore,
-  type ChatMessage,
   type QueuedMessage,
 } from "../../lib/store.js";
 import { ComposerImageRail } from "../ComposerImageRail.js";
@@ -23,12 +22,11 @@ import {
 } from "../../lib/composer-images.js";
 import { cn } from "../../lib/utils.js";
 
-const EMPTY: ChatMessage[] = [];
 const EMPTY_QUEUE: QueuedMessage[] = [];
 
 export function AgentComposer({ centered = false }: { centered?: boolean }) {
   const session = useAppStore(selectCurrentAgentSession);
-  const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
+  const userMessageCount = useAppStore(selectCurrentUserMessageCount);
   const sendAgent = useAppStore((state) => state.sendAgent);
   const cancelAgent = useAppStore((state) => state.cancelAgent);
   const queueDraft = useAppStore((state) => state.queueDraft);
@@ -58,11 +56,6 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
   } = useComposerImages((message) => notify("error", message));
 
   const streaming = session ? Boolean(agentBusy[session.id]) : false;
-  const userMessageCount = messages.filter(
-    (message) =>
-      message.kind === "user" &&
-      (message.text.trim() !== "" || (message.images?.length ?? 0) > 0),
-  ).length;
   // Match the timeline's question-navigation gutter so the input card and the
   // message column share the same center and width.
   const reserveQuestionNav = Boolean(session) && userMessageCount >= 2;
@@ -229,10 +222,7 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
           </div>
         </form>
 
-        <UsageBar
-          messages={messages}
-          reserveSpace={!centered && session !== null}
-        />
+        <UsageBar reserveSpace={!centered && session !== null} />
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  hasUserMessage,
-  selectCurrentMessages,
+  selectCurrentHasMessages,
+  selectCurrentHasUserMessage,
   selectCurrentSessionBusy,
   useAppStore,
 } from "../../lib/store.js";
@@ -20,9 +20,10 @@ import { ScheduleTopBar } from "./ScheduleTopBar.js";
 
 /** The schedule assistant UI: memory, weekly plan and PNG/email export. */
 export function ScheduleShell() {
-  const messages = useAppStore(selectCurrentMessages);
+  const messagesLoaded = useAppStore(selectCurrentHasMessages);
+  const hasUser = useAppStore(selectCurrentHasUserMessage);
   const busy = useAppStore(selectCurrentSessionBusy);
-  const centered = messages !== undefined && !hasUserMessage(messages) && !busy;
+  const centered = messagesLoaded && !hasUser && !busy;
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   return (
     <>

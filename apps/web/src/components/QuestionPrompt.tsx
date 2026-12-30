@@ -8,11 +8,9 @@ import {
   SkipForward,
 } from "lucide-react";
 import type { AgentQuestionAnswer } from "@codefly/protocol";
-import { useAppStore, selectCurrentMessages, type ChatMessage } from "../lib/store.js";
+import { useAppStore, selectCurrentUserMessageCount } from "../lib/store.js";
 import { cn } from "../lib/utils.js";
 import { Button } from "./ui.js";
-
-const EMPTY: ChatMessage[] = [];
 
 /**
  * A blocking ask_user_question call, docked above the composer so answering
@@ -23,7 +21,7 @@ const EMPTY: ChatMessage[] = [];
 export function QuestionPrompt() {
   const pending = useAppStore((state) => state.questions[0] ?? null);
   const queueLength = useAppStore((state) => state.questions.length);
-  const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
+  const userMessageCount = useAppStore(selectCurrentUserMessageCount);
   const answerQuestion = useAppStore((state) => state.answerQuestion);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
@@ -64,12 +62,7 @@ export function QuestionPrompt() {
 
   // Keep the prompt on the same axis as the input card and message column,
   // including the question-navigation gutter both reserve at md+.
-  const reserveQuestionNav =
-    messages.filter(
-      (message) =>
-        message.kind === "user" &&
-        (message.text.trim() !== "" || (message.images?.length ?? 0) > 0),
-    ).length >= 2;
+  const reserveQuestionNav = userMessageCount >= 2;
 
   const total = pending.questions.length;
   const currentPage = Math.min(page, total - 1);

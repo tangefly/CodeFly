@@ -4,6 +4,7 @@ import {
   buildTimeline,
   resolveBusyAnchor,
   shouldShowPendingProcess,
+  type TimelineCache,
 } from "./AgentTimeline.js";
 
 const userMessage: ChatMessage = {
@@ -78,7 +79,7 @@ describe("AgentTimeline pending process", () => {
     ).toBe(false);
   });
 
-  it("hides the pending row once final answer text streams directly", () => {
+  it("keeps the live timer row while final answer text streams directly", () => {
     const timeline = buildTimeline([userMessage, streamingAnswer]);
     expect(
       shouldShowPendingProcess({
@@ -86,7 +87,7 @@ describe("AgentTimeline pending process", () => {
         last: timeline[timeline.length - 1],
         anchoredLastTurnId: null,
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("covers the gap before the new user message event arrives", () => {
@@ -187,5 +188,167 @@ describe("AgentTimeline busy anchor", () => {
         previous: { sessionId: "s1", busy: true },
       }),
     ).toBeNull();
+  });
+});
+
+describe("AgentTimeline cache", () => {
+  const earlierTool: ChatMessage = {
+    id: "tool-earlier",
+    kind: "tool",
+    toolCallId: "call-earlier",
+    toolName: "read_file",
+    arguments: "{}",
+    content: "contents",
+    status: "complete",
+    createdAt: 3,
+  };
+  const earlierAnswer: AssistantMessage = {
+    id: "answer-earlier",
+    kind: "assistant",
+    text: "first answer",
+    streaming: false,
+    createdAt: 4,
+  };
+
+  it("reuses unchanged turns and activity arrays while another turn streams", () => {
+    const cache: TimelineCache = { turns: new Map() };
+    const user2: ChatMessage = {
+      id: "u2",
+      kind: "user",
+      text: "second question",
+      createdAt: 10,
+    };
+    const liveTool: ChatMessage = {
+      id: "tool-live",
+      kind: "tool",
+      toolCallId: "call-live",
+      toolName: "run_command",
+      arguments: "{}",
+      content: "",
+      status: "running",
+      createdAt: 12,
+    };
+    const liveAnswer: AssistantMessage = {
+      id: "answer-live",
+      kind: "assistant",
+      text: "work",
+      streaming: true,
+      createdAt: 11,
+    };
+    const messages: ChatMessage[] = [
+      userMessage,
+      earlierTool,
+      earlierAnswer,
+      user2,
+      liveAnswer,
+      liveTool,
+    ];
+
+    const first = buildTimeline(messages, cache);
+    const firstTurn = first[1];
+    const firstLiveTurn = first[3];
+    expect(firstTurn?.kind).toBe("turn");
+    expect(firstLiveTurn?.kind).toBe("turn");
+
+    const updatedMessages: ChatMessage[] = [
+      ...messages.slice(0, 4),
+      { ...liveAnswer, text: "work in progress" },
+      liveTool,
+    ];
+    const second = buildTimeline(updatedMessages, cache);
+    const secondTurn = second[1];
+    const secondLiveTurn = second[3];
+
+    expect(secondTurn).toBe(firstTurn);
+    expect(secondLiveTurn?.kind).toBe("turn");
+    if (firstLiveTurn?.kind !== "turn" || secondLiveTurn?.kind !== "turn") {
+      throw new Error("expected turns");
+    }
+    expect(secondLiveTurn.activity).toBe(firstLiveTurn.activity);
+  });
+});
+
+describe("AgentTimeline reasoning presentation", () => {
+  it("keeps standalone reasoning on the answer message when there are no tools", () => {
+    const answer: AssistantMessage = {
+      id: "a1",
+      kind: "assistant",
+      text: "正文回答",
+      reasoning: "先想一下",
+      streaming: false,
+      createdAt: 2,
+    };
+    const timeline = buildTimeline([userMessage, answer]);
+
+    expect(timeline).toHaveLength(2);
+    expect(timeline[1]).toEqual({ kind: "message", message: answer });
+  });
+
+  it("keeps a reasoning-only answer standalone instead of creating a turn", () => {
+    const answer: AssistantMessage = {
+      id: "a1",
+      kind: "assistant",
+      text: "",
+      reasoning: "只有思考",
+      streaming: false,
+      createdAt: 2,
+    };
+    const timeline = buildTimeline([userMessage, answer]);
+
+    expect(timeline).toHaveLength(2);
+    expect(timeline[1]).toEqual({ kind: "message", message: answer });
+  });
+
+  it("folds final reasoning into the tool activity when tools ran", () => {
+    const tool: ChatMessage = {
+      id: "t1",
+      kind: "tool",
+      toolCallId: "call-1",
+      toolName: "read_file",
+      arguments: "{}",
+      content: "contents",
+      status: "complete",
+      createdAt: 2,
+    };
+    const answer: AssistantMessage = {
+      id: "a1",
+      kind: "assistant",
+      text: "正文回答",
+      reasoning: "总结一下",
+      streaming: false,
+      createdAt: 3,
+    };
+    const timeline = buildTimeline([userMessage, tool, answer]);
+
+    expect(timeline).toHaveLength(2);
+    const turn = timeline[1];
+    if (turn?.kind !== "turn") throw new Error("expected turn");
+    expect(turn.answer?.text).toBe("正文回答");
+    expect(turn.answer?.reasoning).toBeUndefined();
+    expect(turn.activity).toHaveLength(2);
+    expect(turn.activity[1]).toMatchObject({
+      id: "a1__process",
+      reasoning: "总结一下",
+      text: "",
+    });
+  });
+
+  it("keeps the live timer row while reasoning streams standalone", () => {
+    const streaming: AssistantMessage = {
+      id: "a1",
+      kind: "assistant",
+      text: "",
+      reasoning: "正在思考",
+      streaming: true,
+      createdAt: 2,
+    };
+    const timeline = buildTimeline([userMessage, streaming]);
+    expect(
+      shouldShowPendingProcess({
+        busy: true,
+        last: timeline[timeline.length - 1],
+        anchoredLastTurnId: null,
+      }),
+    ).toBe(true);
   });
 });

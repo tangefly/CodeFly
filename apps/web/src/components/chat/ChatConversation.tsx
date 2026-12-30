@@ -49,6 +49,7 @@ export function ChatConversation() {
   );
 
   const updateActiveQuestion = (): void => {
+    if (!showQuestionNav) return;
     if (activeFrame.current !== null) return;
     activeFrame.current = window.requestAnimationFrame(() => {
       activeFrame.current = null;
@@ -129,7 +130,7 @@ export function ChatConversation() {
         data-conversation-scroll
         onScroll={() => {
           handlers.onScroll();
-          updateActiveQuestion();
+          if (showQuestionNav) updateActiveQuestion();
         }}
         onWheel={handlers.onWheel}
         onTouchStart={handlers.onTouchStart}

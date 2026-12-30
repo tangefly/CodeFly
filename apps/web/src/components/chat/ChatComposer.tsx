@@ -3,9 +3,8 @@ import { Sparkles } from "lucide-react";
 import {
   selectCurrentChatSession,
   selectCurrentLlmReady,
-  selectCurrentMessages,
+  selectCurrentUserMessageCount,
   useAppStore,
-  type ChatMessage,
 } from "../../lib/store.js";
 import {
   handleComposerPaste,
@@ -18,11 +17,10 @@ import { ModelSelect } from "../ModelSelect.js";
 import { SessionHero } from "../SessionHero.js";
 import { UsageBar } from "../UsageBar.js";
 
-const EMPTY: ChatMessage[] = [];
 
 export function ChatComposer({ centered = false }: { centered?: boolean }) {
   const session = useAppStore(selectCurrentChatSession);
-  const messages = useAppStore(selectCurrentMessages) ?? EMPTY;
+  const userMessageCount = useAppStore(selectCurrentUserMessageCount);
   const sendChat = useAppStore((state) => state.sendChat);
   const cancelChat = useAppStore((state) => state.cancelChat);
   const openLlmSettings = useAppStore((state) => state.openLlmSettings);
@@ -45,13 +43,7 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
   const streaming = session ? Boolean(chatBusy[session.id]) : false;
   // Keep the composer aligned with the message column, which reserves a
   // right gutter for the question navigation once it is visible.
-  const reserveQuestionNav =
-    Boolean(session) &&
-    messages.filter(
-      (message) =>
-        message.kind === "user" &&
-        (message.text.trim() !== "" || (message.images?.length ?? 0) > 0),
-    ).length >= 2;
+  const reserveQuestionNav = Boolean(session) && userMessageCount >= 2;
 
   useEffect(() => {
     const element = textareaRef.current;
@@ -159,10 +151,7 @@ export function ChatComposer({ centered = false }: { centered?: boolean }) {
           </div>
         </form>
 
-        <UsageBar
-          messages={messages}
-          reserveSpace={!centered && session !== null}
-        />
+        <UsageBar reserveSpace={!centered && session !== null} />
       </div>
     </div>
   );

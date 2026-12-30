@@ -3,7 +3,11 @@ import {
   DEFAULT_CONTEXT_WINDOW,
   type ContextUsageBreakdown,
 } from "@codefly/protocol";
-import { useAppStore, type ChatMessage } from "../lib/store.js";
+import {
+  selectCurrentMessages,
+  useAppStore,
+  type ChatMessage,
+} from "../lib/store.js";
 import { cn } from "../lib/utils.js";
 import {
   computeConversationSize,
@@ -198,26 +202,42 @@ function ContextRatioRing({
  * input card never shifts when usage appears. A compact context-ring sits on
  * the right edge, mirroring dsh's composer context meter.
  */
+const EMPTY_MESSAGES: ChatMessage[] = [];
+
 export function UsageBar({
   messages,
+  sessionId,
   reserveSpace = false,
   wrapStats = false,
 }: {
-  messages: ChatMessage[];
+  /** Explicit messages for embedded views; omit to follow the current session. */
+  messages?: ChatMessage[];
+  /** Follow a specific session's messages when `messages` is omitted. */
+  sessionId?: string;
   reserveSpace?: boolean;
   /** Wrap statistic items in narrow panels while keeping the ring on the right. */
   wrapStats?: boolean;
 }) {
   const llmSettings = useAppStore((state) => state.llmSettings);
+  const storeMessages = useAppStore((state) => {
+    if (messages !== undefined) return undefined;
+    return sessionId === undefined
+      ? selectCurrentMessages(state)
+      : state.messages[sessionId];
+  });
+  const resolvedMessages = messages ?? storeMessages ?? EMPTY_MESSAGES;
   const sessionUsage = useMemo(
-    () => computeSessionUsage(messages),
-    [messages],
+    () => computeSessionUsage(resolvedMessages),
+    [resolvedMessages],
   );
   const conversationSize = useMemo(
-    () => computeConversationSize(messages),
-    [messages],
+    () => computeConversationSize(resolvedMessages),
+    [resolvedMessages],
   );
-  const sessionCost = useMemo(() => computeSessionCost(messages), [messages]);
+  const sessionCost = useMemo(
+    () => computeSessionCost(resolvedMessages),
+    [resolvedMessages],
+  );
 
   if (!sessionUsage) {
     return reserveSpace ? (

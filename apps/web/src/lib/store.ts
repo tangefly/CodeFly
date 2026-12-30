@@ -428,6 +428,7 @@ const agentAborters = new Map<string, AbortController>();
 const paperAborters = new Map<string, AbortController>();
 const scheduleAborters = new Map<string, AbortController>();
 const loadedSessionIds = new Set<string>();
+const deletedSessionIds = new Set<string>();
 
 function abortersForKind(kind: SessionKind): Map<string, AbortController> {
   if (kind === "chat") return chatAborters;
@@ -583,13 +584,22 @@ function patchAssistant(
   messageId: string,
   updater: (message: AssistantMessage) => AssistantMessage,
 ): Partial<AppState> {
-  return withMessages(state, sessionId, (list) =>
-    list.map((message) =>
-      message.id === messageId && message.kind === "assistant"
-        ? updater(message)
-        : message,
-    ),
-  );
+  return withMessages(state, sessionId, (list) => {
+    // Streaming deltas almost always target the newest message; scan backward
+    // and copy once instead of mapping every message in long transcripts.
+    let index = -1;
+    for (let cursor = list.length - 1; cursor >= 0; cursor -= 1) {
+      const message = list[cursor]!;
+      if (message.id === messageId && message.kind === "assistant") {
+        index = cursor;
+        break;
+      }
+    }
+    if (index < 0) return list;
+    const next = list.slice();
+    next[index] = updater(list[index] as AssistantMessage);
+    return next;
+  });
 }
 
 function upsertPaper(list: PaperRecord[], paper: PaperRecord): PaperRecord[] {
@@ -730,7 +740,13 @@ function upsertStoredMessages(
     for (const record of records) {
       const message = storedToUi(record, live);
       if (!message) continue;
-      const index = next.findIndex((candidate) => candidate.id === message.id);
+      let index = -1;
+      for (let cursor = next.length - 1; cursor >= 0; cursor -= 1) {
+        if (next[cursor]!.id === message.id) {
+          index = cursor;
+          break;
+        }
+      }
       if (index < 0) next.push(message);
       else next[index] = { ...next[index], ...message } as ChatMessage;
     }
@@ -746,11 +762,94 @@ interface RunStreamContext {
 
 export function agentTasksForSession(
   state: AppState,
-  session: AgentSession,
+  session: AgentSession | PaperSession | ScheduleSession,
 ): AgentTask[] {
   const rootSessionId = session.rootSessionId ?? session.id;
   return Object.values(state.agentTasks).filter(
     (task) => task.rootSessionId === rootSessionId,
+  );
+}
+
+function currentDelegationSession(
+  state: AppState,
+): AgentSession | PaperSession | ScheduleSession | null {
+  const current = state.sessions.find(
+    (candidate) => candidate.id === state.currentSessionId,
+  );
+  return current !== undefined && current.kind !== "chat" ? current : null;
+}
+
+function collectSessionTreeIds(
+  sessions: readonly Session[],
+  rootId: string,
+): Set<string> {
+  const ids = new Set<string>([rootId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const session of sessions) {
+      if (ids.has(session.id)) continue;
+      if (
+        session.parentSessionId !== undefined &&
+        ids.has(session.parentSessionId)
+      ) {
+        ids.add(session.id);
+        changed = true;
+      }
+    }
+  }
+  return ids;
+}
+
+function taskTouchesSessions(
+  task: AgentTask,
+  sessionIds: ReadonlySet<string>,
+): boolean {
+  return (
+    sessionIds.has(task.rootSessionId) ||
+    sessionIds.has(task.parentSessionId) ||
+    sessionIds.has(task.childSessionId)
+  );
+}
+
+/** Session ids the server deletes together with rootId, including task children. */
+function collectRemovedSessionIds(
+  state: AppState,
+  rootId: string,
+): Set<string> {
+  const ids = collectSessionTreeIds(state.sessions, rootId);
+  for (const task of Object.values(state.agentTasks)) {
+    if (!taskTouchesSessions(task, ids)) continue;
+    ids.add(task.childSessionId);
+    for (const id of collectSessionTreeIds(state.sessions, task.childSessionId)) {
+      ids.add(id);
+    }
+  }
+  return ids;
+}
+
+function sessionTreeIsBusy(
+  state: AppState,
+  sessionIds: ReadonlySet<string>,
+): boolean {
+  for (const id of sessionIds) {
+    if (
+      state.chatBusy[id] ||
+      state.agentBusy[id] ||
+      state.paperBusy[id] ||
+      state.scheduleBusy[id] ||
+      chatAborters.has(id) ||
+      agentAborters.has(id) ||
+      paperAborters.has(id) ||
+      scheduleAborters.has(id)
+    ) {
+      return true;
+    }
+  }
+  return Object.values(state.agentTasks).some(
+    (task) =>
+      (task.status === "pending" || task.status === "running") &&
+      taskTouchesSessions(task, sessionIds),
   );
 }
 
@@ -802,6 +901,7 @@ export const useAppStore = create<AppState>()((set, get) => {
     const load = api
       .getSession(sessionId)
       .then(({ session }) => {
+        if (deletedSessionIds.has(session.id)) return;
         set((current) => {
           const exists = current.sessions.some(
             (candidate) => candidate.id === session.id,
@@ -1814,49 +1914,71 @@ export const useAppStore = create<AppState>()((set, get) => {
     const state = get();
     const target = state.sessions.find((session) => session.id === sessionId);
     if (!target) return false;
-    if (
-      state.chatBusy[sessionId] ||
-      state.agentBusy[sessionId] ||
-      state.paperBusy[sessionId] ||
-      state.scheduleBusy[sessionId] ||
-      chatAborters.has(sessionId) ||
-      agentAborters.has(sessionId) ||
-      paperAborters.has(sessionId) ||
-      scheduleAborters.has(sessionId)
-    ) {
-      get().notify("info", "当前会话正在执行回合，请先停止后再删除");
+    const removedIds = collectRemovedSessionIds(state, sessionId);
+    if (sessionTreeIsBusy(state, removedIds)) {
+      get().notify("info", "当前会话或子任务正在执行回合，请先停止后再删除");
       return false;
     }
 
     try {
       await api.deleteSession(sessionId);
     } catch (error) {
-      get().notify("error", asApiError(error).message);
-      return false;
+      const apiError = asApiError(error);
+      if (apiError.code !== "SESSION_NOT_FOUND") {
+        get().notify("error", apiError.message);
+        return false;
+      }
     }
 
-    loadedSessionIds.delete(sessionId);
-    const remaining = get().sessions.filter((session) => session.id !== sessionId);
-    const wasCurrent = get().currentSessionId === sessionId;
+    for (const id of removedIds) {
+      loadedSessionIds.delete(id);
+      deletedSessionIds.add(id);
+      sessionLoads.delete(id);
+    }
+    const currentState = get();
+    const wasCurrent =
+      currentState.currentSessionId !== null &&
+      removedIds.has(currentState.currentSessionId);
+    const remaining = currentState.sessions.filter(
+      (session) => !removedIds.has(session.id),
+    );
     const nextId = wasCurrent
-      ? (remaining.find((session) => session.kind === target.kind)?.id ?? null)
-      : get().currentSessionId;
+      ? (remaining.find((session) =>
+          sessionMatchesMode(session, target.kind),
+        )?.id ?? null)
+      : currentState.currentSessionId;
+    const removedTaskIds = new Set(
+      Object.entries(currentState.agentTasks)
+        .filter(([, task]) => taskTouchesSessions(task, removedIds))
+        .map(([id]) => id),
+    );
 
     set((current) => {
       const messages = { ...current.messages };
-      delete messages[sessionId];
       const chatBusy = { ...current.chatBusy };
-      delete chatBusy[sessionId];
       const agentBusy = { ...current.agentBusy };
-      delete agentBusy[sessionId];
       const paperBusy = { ...current.paperBusy };
-      delete paperBusy[sessionId];
       const scheduleBusy = { ...current.scheduleBusy };
-      delete scheduleBusy[sessionId];
       const queuedMessages = { ...current.queuedMessages };
-      delete queuedMessages[sessionId];
+      for (const id of removedIds) {
+        delete messages[id];
+        delete chatBusy[id];
+        delete agentBusy[id];
+        delete paperBusy[id];
+        delete scheduleBusy[id];
+        delete queuedMessages[id];
+      }
+      const agentTasks = { ...current.agentTasks };
+      for (const id of removedTaskIds) delete agentTasks[id];
+      const selectedAgentTaskId =
+        current.ui.selectedAgentTaskId !== null &&
+        removedTaskIds.has(current.ui.selectedAgentTaskId)
+          ? null
+          : current.ui.selectedAgentTaskId;
       return {
-        sessions: remaining,
+        sessions: current.sessions.filter(
+          (session) => !removedIds.has(session.id),
+        ),
         currentSessionId: nextId,
         messages,
         chatBusy,
@@ -1864,17 +1986,27 @@ export const useAppStore = create<AppState>()((set, get) => {
         paperBusy,
         scheduleBusy,
         queuedMessages,
+        agentTasks,
         approvals: current.approvals.filter(
-          (approval) => approval.sessionId !== sessionId,
+          (approval) => !removedIds.has(approval.sessionId),
         ),
-        ui: wasCurrent
-          ? {
-              ...current.ui,
-              fileViewerOpen: false,
-              fileViewerTarget: null,
-              fileViewerTabs: [],
-            }
-          : current.ui,
+        questions: current.questions.filter(
+          (question) => !removedIds.has(question.sessionId),
+        ),
+        ui: {
+          ...current.ui,
+          selectedAgentTaskId,
+          closedAgentTaskIds: current.ui.closedAgentTaskIds.filter(
+            (id) => !removedTaskIds.has(id),
+          ),
+          ...(wasCurrent
+            ? {
+                fileViewerOpen: false,
+                fileViewerTarget: null,
+                fileViewerTabs: [],
+              }
+            : {}),
+        },
       };
     });
 
@@ -1889,22 +2021,19 @@ export const useAppStore = create<AppState>()((set, get) => {
     const state = get();
     const targets = state.sessions.filter(
       (session) =>
-        session.kind === "agent" && session.workspaceRoot === workspaceRoot,
+        session.kind === "agent" &&
+        session.workspaceRoot === workspaceRoot &&
+        session.origin !== "subagent",
     );
     if (targets.length === 0) return false;
 
-    const busy = targets.some(
-      (session) =>
-        state.chatBusy[session.id] ||
-        state.agentBusy[session.id] ||
-        state.paperBusy[session.id] ||
-        state.scheduleBusy[session.id] ||
-        chatAborters.has(session.id) ||
-        agentAborters.has(session.id) ||
-        paperAborters.has(session.id) ||
-        scheduleAborters.has(session.id),
-    );
-    if (busy) {
+    const removedIds = new Set<string>();
+    for (const session of targets) {
+      for (const id of collectRemovedSessionIds(state, session.id)) {
+        removedIds.add(id);
+      }
+    }
+    if (sessionTreeIsBusy(state, removedIds)) {
       get().notify(
         "info",
         "工作区内有会话正在执行回合，请先停止后再删除",
@@ -2937,10 +3066,7 @@ export const useAppStore = create<AppState>()((set, get) => {
 
   openAgentTaskPanel: (taskId) => {
     const state = get();
-    const current = state.sessions.find(
-      (candidate) => candidate.id === state.currentSessionId,
-    );
-    const session = current?.kind === "agent" ? current : null;
+    const session = currentDelegationSession(state);
     const tasks = session === null ? [] : agentTasksForSession(state, session);
     const selected =
       tasks.find((task) => task.id === taskId) ??
@@ -2959,7 +3085,37 @@ export const useAppStore = create<AppState>()((set, get) => {
         closedAgentTaskIds,
       },
     }));
-    if (session !== null) void get().loadAgentTasks(session.id);
+    if (session !== null) {
+      const rootSessionId = session.rootSessionId ?? session.id;
+      void get()
+        .loadAgentTasks(session.id)
+        .then(() => {
+          if (taskId === undefined) return;
+          const latest = get();
+          const task = latest.agentTasks[taskId];
+          const activeSession = currentDelegationSession(latest);
+          if (
+            task === undefined ||
+            activeSession === null ||
+            (activeSession.rootSessionId ?? activeSession.id) !== rootSessionId
+          ) {
+            return;
+          }
+          if (latest.ui.selectedAgentTaskId === taskId) return;
+          set((currentState) => ({
+            ui: {
+              ...currentState.ui,
+              fileViewerOpen: true,
+              rightPanelTab: "agents",
+              selectedAgentTaskId: taskId,
+              closedAgentTaskIds: currentState.ui.closedAgentTaskIds.filter(
+                (id) => id !== taskId,
+              ),
+            },
+          }));
+          void get().ensureMessagesLoaded(task.childSessionId);
+        });
+    }
     if (selected !== undefined) {
       void get().ensureMessagesLoaded(selected.childSessionId);
     }
@@ -2985,10 +3141,7 @@ export const useAppStore = create<AppState>()((set, get) => {
     if (state.ui.closedAgentTaskIds.includes(taskId)) return;
     const closedAgentTaskIds = [...state.ui.closedAgentTaskIds, taskId];
     const closed = new Set(closedAgentTaskIds);
-    const current = state.sessions.find(
-      (candidate) => candidate.id === state.currentSessionId,
-    );
-    const session = current?.kind === "agent" ? current : null;
+    const session = currentDelegationSession(state);
     const allTasks = session === null ? [] : agentTasksForSession(state, session);
     const sorted = [...allTasks].sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
@@ -3031,6 +3184,36 @@ export const useAppStore = create<AppState>()((set, get) => {
 /** True once the user has sent at least one message in the conversation. */
 export function hasUserMessage(messages: ChatMessage[] | undefined): boolean {
   return messages?.some((message) => message.kind === "user") ?? false;
+}
+
+/** Whether the selected session has loaded its message list. */
+export function selectCurrentHasMessages(state: AppState): boolean {
+  return selectCurrentMessages(state) !== undefined;
+}
+
+/** Boolean view so shells do not re-render on every streamed content delta. */
+export function selectCurrentHasUserMessage(state: AppState): boolean {
+  return hasUserMessage(selectCurrentMessages(state));
+}
+
+/**
+ * Number of visible user questions in the selected session. Components that
+ * only reserve the question-navigation gutter subscribe to this number instead
+ * of the full message array.
+ */
+export function selectCurrentUserMessageCount(state: AppState): number {
+  const messages = selectCurrentMessages(state);
+  if (messages === undefined) return 0;
+  let count = 0;
+  for (const message of messages) {
+    if (
+      message.kind === "user" &&
+      (message.text.trim() !== "" || (message.images?.length ?? 0) > 0)
+    ) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 export function selectCurrentSession(state: AppState): Session | null {

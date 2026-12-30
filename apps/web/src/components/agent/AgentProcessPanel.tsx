@@ -5,12 +5,16 @@ import type {
   AgentTask,
   PaperSession,
   ScheduleSession,
+  TodoItem,
 } from "@codefly/protocol";
-import { useAppStore, type ChatMessage } from "../../lib/store.js";
+import { useShallow } from "zustand/react/shallow";
+import { useAppStore } from "../../lib/store.js";
+import { latestTodoItems } from "../../lib/todo.js";
 import { UsageBar } from "../UsageBar.js";
+import { TodoPanel } from "../TodoPanel.js";
 import { AgentTimeline } from "./AgentTimeline.js";
 
-const EMPTY_MESSAGES: ChatMessage[] = [];
+const EMPTY_TODOS: readonly TodoItem[] = [];
 
 export function AgentProcessPanel({
   session,
@@ -38,12 +42,20 @@ export function AgentProcessPanel({
   );
 
   const childSessionId = task?.childSessionId;
-  const childMessages =
-    useAppStore((state) =>
-      childSessionId === undefined
-        ? undefined
-        : state.messages[childSessionId],
-    ) ?? EMPTY_MESSAGES;
+  // Subscribe to the derived task list rather than the full child transcript:
+  // streamed tokens should only re-render the timeline, not this whole panel.
+  const childTodos = useAppStore(
+    useShallow((state) => {
+      const messages =
+        childSessionId === undefined
+          ? undefined
+          : state.messages[childSessionId];
+      return (
+        (messages === undefined ? undefined : latestTodoItems(messages)) ??
+        EMPTY_TODOS
+      );
+    }),
+  );
   const childSession = useAppStore((state) =>
     childSessionId === undefined
       ? undefined
@@ -104,6 +116,7 @@ export function AgentProcessPanel({
         />
       ) : (
         <>
+          <TodoPanel key={task.childSessionId} todos={childTodos} />
           <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
             <AgentTimeline
               mode={session.kind}
@@ -113,7 +126,7 @@ export function AgentProcessPanel({
             />
           </div>
           <div className="shrink-0">
-            <UsageBar messages={childMessages} wrapStats />
+            <UsageBar sessionId={task.childSessionId} wrapStats />
           </div>
         </>
       )}

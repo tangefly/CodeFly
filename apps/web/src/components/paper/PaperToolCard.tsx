@@ -19,7 +19,7 @@ import type {
 import type { ToolMessage } from "../../lib/store.js";
 import { useAppStore } from "../../lib/store.js";
 import { PAPER_TOOL_LABEL } from "../../lib/tool-labels.js";
-import { cn, formatDuration } from "../../lib/utils.js";
+import { cn } from "../../lib/utils.js";
 import { ProcessRow } from "../ProcessRow.js";
 import { Button } from "../ui.js";
 
@@ -238,9 +238,6 @@ export function PaperToolCard({ message }: { message: ToolMessage }) {
             <span className="text-danger/80">失败</span>
           ) : null}
           {message.status === "cancelled" ? <span>已取消</span> : null}
-          {typeof meta.durationMs === "number" ? (
-            <span>{formatDuration(meta.durationMs)}</span>
-          ) : null}
         </>
       }
       status={message.status === "running" ? "running" : undefined}

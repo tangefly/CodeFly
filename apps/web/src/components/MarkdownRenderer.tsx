@@ -246,27 +246,24 @@ function useThrottledText(text: string, intervalMs: number): string {
   return intervalMs > 0 ? display : text;
 }
 
-export const MarkdownRenderer = memo(function MarkdownRenderer({
+/**
+ * The expensive markdown/Streamdown tree. Memoized separately from the
+ * throttle wrapper so raw streamed-token prop updates that do not advance the
+ * throttled text skip parsing the document again.
+ */
+const MarkdownContent = memo(function MarkdownContent({
   text,
-  streaming = false,
-  lineNumbers = false,
+  streaming,
+  lineNumbers,
   codeBlockMaxHeight,
   onLocalFileOpen,
 }: {
   text: string;
-  streaming?: boolean;
-  lineNumbers?: boolean;
+  streaming: boolean;
+  lineNumbers: boolean;
   codeBlockMaxHeight?: number | string;
   onLocalFileOpen?: (path: string) => void;
 }) {
-  const renderedText = useThrottledText(
-    text,
-    streaming ? STREAM_RENDER_INTERVAL_MS : 0,
-  );
-  const normalizedText = useMemo(
-    () => normalizeMathDelimiters(renderedText),
-    [renderedText],
-  );
   const components = useMemo<Components | undefined>(() => {
     if (!onLocalFileOpen) return undefined;
     const DefaultLink = defaultComponents.a;
@@ -301,22 +298,55 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   }, [onLocalFileOpen]);
 
   return (
+    <Streamdown
+      components={components}
+      rehypePlugins={rehypePlugins}
+      plugins={{ code: codePlugin, math: mathPlugin, cjk }}
+      shikiTheme={["github-light", "github-dark"]}
+      isAnimating={streaming}
+      controls={streamdownControls}
+      linkSafety={linkSafety}
+      lineNumbers={lineNumbers}
+      codeBlockMaxHeight={codeBlockMaxHeight}
+      // Streamdown defaults to a 300px scroll box; let tables grow naturally.
+      tableMaxHeight={Number.POSITIVE_INFINITY}
+    >
+      {text}
+    </Streamdown>
+  );
+});
+
+export const MarkdownRenderer = memo(function MarkdownRenderer({
+  text,
+  streaming = false,
+  lineNumbers = false,
+  codeBlockMaxHeight,
+  onLocalFileOpen,
+}: {
+  text: string;
+  streaming?: boolean;
+  lineNumbers?: boolean;
+  codeBlockMaxHeight?: number | string;
+  onLocalFileOpen?: (path: string) => void;
+}) {
+  const renderedText = useThrottledText(
+    text,
+    streaming ? STREAM_RENDER_INTERVAL_MS : 0,
+  );
+  const normalizedText = useMemo(
+    () => normalizeMathDelimiters(renderedText),
+    [renderedText],
+  );
+
+  return (
     <div className="sd-prose">
-      <Streamdown
-        components={components}
-        rehypePlugins={rehypePlugins}
-        plugins={{ code: codePlugin, math: mathPlugin, cjk }}
-        shikiTheme={["github-light", "github-dark"]}
-        isAnimating={streaming}
-        controls={streamdownControls}
-        linkSafety={linkSafety}
+      <MarkdownContent
+        text={normalizedText}
+        streaming={streaming}
         lineNumbers={lineNumbers}
         codeBlockMaxHeight={codeBlockMaxHeight}
-        // Streamdown defaults to a 300px scroll box; let tables grow naturally.
-        tableMaxHeight={Number.POSITIVE_INFINITY}
-      >
-        {normalizedText}
-      </Streamdown>
+        onLocalFileOpen={onLocalFileOpen}
+      />
     </div>
   );
 });

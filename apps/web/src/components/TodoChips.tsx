@@ -1,51 +1,46 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, ListTodo, Loader2 } from "lucide-react";
-import type { TodoItem, TodoStatus } from "@codefly/protocol";
+import type { TodoItem } from "@codefly/protocol";
+import { useShallow } from "zustand/react/shallow";
 import {
   selectCurrentMessages,
   useAppStore,
   type ChatMessage,
 } from "../lib/store.js";
-import { latestTodoItems } from "../lib/todo.js";
+import {
+  latestTodoItems,
+  todoActiveSummary,
+  todoChipLabel,
+  todoCounts,
+  todoSummaryText,
+} from "../lib/todo.js";
 import { cn } from "../lib/utils.js";
+import { TodoChecklist } from "./TodoChecklist.js";
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
-
-function TodoStatusIcon({ status }: { status: TodoStatus }) {
-  if (status === "completed") {
-    return (
-      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-success/40 bg-success/15 text-success">
-        <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
-      </span>
-    );
-  }
-  if (status === "in_progress") {
-    return (
-      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-link/50 bg-link/10 text-link">
-        <Loader2 className="h-2.5 w-2.5 animate-spin" />
-      </span>
-    );
-  }
-  return (
-    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-link/25">
-      <span className="h-1 w-1 rounded-full bg-link/50" />
-    </span>
-  );
-}
+const EMPTY_TODOS: TodoItem[] = [];
 
 export function TodoChips() {
-  const messages = useAppStore(selectCurrentMessages) ?? EMPTY_MESSAGES;
+  const todos = useAppStore(
+    useShallow((state) => {
+      const messages = selectCurrentMessages(state);
+      return (
+        (messages === undefined ? undefined : latestTodoItems(messages)) ??
+        EMPTY_TODOS
+      );
+    }),
+  );
   const currentSessionId = useAppStore((state) => state.currentSessionId);
-  const todos = useMemo(() => latestTodoItems(messages), [messages]);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const popoverId = useId();
 
   useEffect(() => {
     setOpen(false);
   }, [currentSessionId]);
 
   useEffect(() => {
-    if (todos === undefined || todos.length === 0) setOpen(false);
+    if (todos.length === 0) setOpen(false);
   }, [todos]);
 
   useEffect(() => {
@@ -69,16 +64,16 @@ export function TodoChips() {
     };
   }, [open]);
 
-  if (todos === undefined || todos.length === 0) return null;
+  if (todos.length === 0) return null;
 
-  const completed = todos.filter((todo) => todo.status === "completed").length;
-  const inProgress = todos.some((todo) => todo.status === "in_progress");
-  const allCompleted = completed === todos.length;
-  const label = allCompleted
-    ? `已完成 ${completed}/${todos.length}`
-    : inProgress
-      ? `进行中 ${completed}/${todos.length}`
-      : `计划 ${completed}/${todos.length}`;
+  const counts = todoCounts(todos);
+  const allCompleted = counts.completed === counts.total;
+  const hasInProgress = counts.inProgress > 0;
+  const label = todoChipLabel(todos);
+  const activePreview = todoActiveSummary(todos);
+  const accessibleLabel = activePreview
+    ? `${label}，当前：${activePreview}，查看计划清单`
+    : `${label}，查看计划清单`;
 
   return (
     <div
@@ -89,28 +84,19 @@ export function TodoChips() {
     >
       {open ? (
         <div
-          id="todo-chips-popover"
+          id={popoverId}
           role="dialog"
           aria-label="计划清单"
-          className="absolute bottom-full left-1/2 z-30 mb-2 w-[min(28rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-2xl border border-link/20 bg-elevated/95 p-3 shadow-2xl backdrop-blur"
+          className="absolute bottom-full left-1/2 z-30 mb-2 w-[min(28rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-2xl border border-border/70 bg-elevated/95 p-3 shadow-2xl backdrop-blur"
         >
-          <div className="max-h-72 space-y-1 overflow-y-auto">
-            {todos.map((todo: TodoItem, index) => (
-              <div
-                key={`${index}-${todo.content}`}
-                className="flex items-start gap-2.5 rounded-lg px-1.5 py-1.5 text-[13px] leading-5"
-              >
-                <TodoStatusIcon status={todo.status} />
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 break-words",
-                    todo.status === "completed" && "text-muted-foreground/60",
-                  )}
-                >
-                  {todo.content}
-                </span>
-              </div>
-            ))}
+          <div className="mb-1.5 flex min-w-0 items-center gap-2 border-b border-border/50 px-1 pb-2 text-[12px] leading-4">
+            <span className="shrink-0 font-medium text-foreground/85">任务</span>
+            <span className="min-w-0 truncate text-muted-foreground">
+              {todoSummaryText(todos)}
+            </span>
+          </div>
+          <div className="max-h-72 overflow-y-auto">
+            <TodoChecklist todos={todos} size="md" />
           </div>
         </div>
       ) : null}
@@ -119,34 +105,31 @@ export function TodoChips() {
         type="button"
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-controls="todo-chips-popover"
-        title="查看计划清单"
+        aria-controls={open ? popoverId : undefined}
+        aria-label={accessibleLabel}
+        title={activePreview ? `${label} · ${activePreview} · 查看计划清单` : "查看计划清单"}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-full border px-2 text-[11px] shadow-sm backdrop-blur transition-colors",
+          "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[12px] shadow-sm backdrop-blur transition-colors",
           open
-            ? "border-link/45 bg-link/10 text-foreground"
-            : "border-link/20 bg-link/5 text-muted-foreground hover:border-link/40 hover:bg-link/10 hover:text-foreground",
+            ? "border-border bg-muted/70 text-foreground"
+            : "border-border/70 bg-card/80 text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground",
         )}
       >
-        <span
-          className={cn(
-            "flex h-4 w-4 shrink-0 items-center justify-center rounded-full",
-            allCompleted ? "bg-success/15 text-success" : "bg-link/10 text-link",
-          )}
-        >
+        <span aria-hidden="true" className="flex shrink-0 items-center justify-center">
           {allCompleted ? (
-            <Check className="h-3 w-3" strokeWidth={2.5} />
-          ) : inProgress ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
+            <Check className="h-3.5 w-3.5 text-success" strokeWidth={2} />
+          ) : hasInProgress ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground/70" />
           ) : (
-            <ListTodo className="h-3 w-3" />
+            <ListTodo className="h-3.5 w-3.5 text-muted-foreground/70" />
           )}
         </span>
         <span className="whitespace-nowrap">{label}</span>
         <ChevronDown
+          aria-hidden="true"
           className={cn(
-            "h-3 w-3 shrink-0 text-muted-foreground/60 transition-transform",
+            "h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-transform",
             open && "rotate-180",
           )}
         />
