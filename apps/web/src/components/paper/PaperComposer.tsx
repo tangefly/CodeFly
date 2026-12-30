@@ -8,7 +8,7 @@ import {
   type ChatMessage,
   type QueuedMessage,
 } from "../../lib/store.js";
-import { AgentTaskChips } from "../agent/AgentTaskChips.js";
+import { ComposerStatusChips } from "../ComposerStatusChips.js";
 import { ComposerImageRail } from "../ComposerImageRail.js";
 import { ComposerQueue } from "../ComposerQueue.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
@@ -131,7 +131,7 @@ export function PaperComposer({ centered = false }: { centered?: boolean }) {
           onEdit={editQueuedMessage}
         />
 
-        <AgentTaskChips />
+        <ComposerStatusChips />
 
         <form
           onSubmit={(event) => {

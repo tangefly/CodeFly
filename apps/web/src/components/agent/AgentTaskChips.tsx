@@ -83,11 +83,6 @@ export function AgentTaskChips() {
     (state) => state.openAgentTaskPanel,
   );
   const cancelAgentTask = useAppStore((state) => state.cancelAgentTask);
-  const fileViewerOpen = useAppStore((state) => state.ui.fileViewerOpen);
-  const rightPanelTab = useAppStore((state) => state.ui.rightPanelTab);
-  const selectedAgentTaskId = useAppStore(
-    (state) => state.ui.selectedAgentTaskId,
-  );
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const rootRef = useRef<HTMLDivElement>(null);
@@ -173,22 +168,14 @@ export function AgentTaskChips() {
           <div className="max-h-72 space-y-0.5 overflow-y-auto">
             {orderedTasks.map((task) => {
               const running = isAgentTaskActive(task.status);
-              const selected =
-                fileViewerOpen &&
-                rightPanelTab === "agents" &&
-                selectedAgentTaskId === task.id;
               return (
                 <div
                   key={task.id}
-                  className={cn(
-                    "flex items-center gap-2 rounded-xl px-2 py-1.5 transition-colors duration-150",
-                    selected ? "bg-primary/[0.07]" : "hover:bg-muted/35",
-                  )}
+                  className="flex items-center gap-2 rounded-xl px-2 py-1.5 transition-colors duration-150 hover:bg-primary/10"
                 >
                   <button
                     type="button"
                     role="menuitem"
-                    aria-current={selected ? "true" : undefined}
                     title={`${task.title} · ${task.id}`}
                     className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                     onClick={() => {

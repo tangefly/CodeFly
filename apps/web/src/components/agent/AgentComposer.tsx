@@ -9,7 +9,7 @@ import {
   type QueuedMessage,
 } from "../../lib/store.js";
 import { ComposerImageRail } from "../ComposerImageRail.js";
-import { AgentTaskChips } from "./AgentTaskChips.js";
+import { ComposerStatusChips } from "../ComposerStatusChips.js";
 import { ComposerQueue } from "../ComposerQueue.js";
 import { ComposerSendButton } from "../ComposerSendButton.js";
 import { ModelSelect } from "../ModelSelect.js";
@@ -161,7 +161,7 @@ export function AgentComposer({ centered = false }: { centered?: boolean }) {
           </div>
         ) : null}
 
-        <AgentTaskChips />
+        <ComposerStatusChips />
 
         <form
           onSubmit={(event) => {

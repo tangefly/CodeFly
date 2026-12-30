@@ -6,8 +6,11 @@ import type {
   PaperSession,
   ScheduleSession,
 } from "@codefly/protocol";
-import { useAppStore } from "../../lib/store.js";
+import { useAppStore, type ChatMessage } from "../../lib/store.js";
+import { UsageBar } from "../UsageBar.js";
 import { AgentTimeline } from "./AgentTimeline.js";
+
+const EMPTY_MESSAGES: ChatMessage[] = [];
 
 export function AgentProcessPanel({
   session,
@@ -35,6 +38,12 @@ export function AgentProcessPanel({
   );
 
   const childSessionId = task?.childSessionId;
+  const childMessages =
+    useAppStore((state) =>
+      childSessionId === undefined
+        ? undefined
+        : state.messages[childSessionId],
+    ) ?? EMPTY_MESSAGES;
   const childSession = useAppStore((state) =>
     childSessionId === undefined
       ? undefined
@@ -86,23 +95,28 @@ export function AgentProcessPanel({
       className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       data-agent-process-panel
     >
-      <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-        {childSession === undefined ? (
-          <PanelEmpty
-            loading={!sessionMissing}
-            text={
-              sessionMissing ? "找不到子 Agent 会话" : "正在加载子 Agent 会话…"
-            }
-          />
-        ) : (
-          <AgentTimeline
-            mode={session.kind}
-            sessionId={task.childSessionId}
-            readOnly
-            busyOverride={busy}
-          />
-        )}
-      </div>
+      {childSession === undefined ? (
+        <PanelEmpty
+          loading={!sessionMissing}
+          text={
+            sessionMissing ? "找不到子 Agent 会话" : "正在加载子 Agent 会话…"
+          }
+        />
+      ) : (
+        <>
+          <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+            <AgentTimeline
+              mode={session.kind}
+              sessionId={task.childSessionId}
+              readOnly
+              busyOverride={busy}
+            />
+          </div>
+          <div className="shrink-0">
+            <UsageBar messages={childMessages} wrapStats />
+          </div>
+        </>
+      )}
     </div>
   );
 }

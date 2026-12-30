@@ -201,9 +201,12 @@ function ContextRatioRing({
 export function UsageBar({
   messages,
   reserveSpace = false,
+  wrapStats = false,
 }: {
   messages: ChatMessage[];
   reserveSpace?: boolean;
+  /** Wrap statistic items in narrow panels while keeping the ring on the right. */
+  wrapStats?: boolean;
 }) {
   const llmSettings = useAppStore((state) => state.llmSettings);
   const sessionUsage = useMemo(
@@ -229,8 +232,18 @@ export function UsageBar({
   const contextUsed = sessionUsage.contextTokens ?? conversationSize.tokens;
 
   return (
-    <div className="mt-1.5 flex h-5 items-center gap-x-3 px-1">
-      <div className="flex min-w-0 flex-1 items-center gap-x-3 overflow-x-auto whitespace-nowrap font-mono text-[11px] leading-4 text-muted-foreground/55 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div
+      className={cn(
+        "mt-1.5 flex gap-x-3 px-1",
+        wrapStats ? "min-h-5 items-start" : "h-5 items-center",
+      )}
+    >
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-x-3 whitespace-nowrap font-mono text-[11px] leading-4 text-muted-foreground/55 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          wrapStats ? "flex-wrap gap-y-1" : "overflow-x-auto",
+        )}
+      >
         {sessionCost.length > 0 ? (
           <span className="flex shrink-0 items-center gap-x-2">
             <span className="font-sans text-foreground/70">花费</span>

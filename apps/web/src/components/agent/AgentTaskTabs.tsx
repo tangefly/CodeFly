@@ -1,6 +1,5 @@
 import { Bot, Loader2, X } from "lucide-react";
 import type { AgentTask } from "@codefly/protocol";
-import { cn } from "../../lib/utils.js";
 import {
   AGENT_TASK_STATUS_LABEL,
   agentTaskAccentColor,
@@ -35,12 +34,7 @@ export function AgentTaskTabs({
         return (
           <div
             key={task.id}
-            className={cn(
-              "flex h-7 min-w-0 max-w-48 shrink-0 items-center rounded-md border border-transparent",
-              active
-                ? "border-border bg-muted text-foreground"
-                : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-            )}
+            className="flex h-7 min-w-0 max-w-48 shrink-0 items-center rounded-md border border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground"
           >
             <button
               type="button"
